@@ -44,6 +44,11 @@ on:
         required: false
         type: string
         default: 'true'
+      timeout_minutes:
+        description: 'Minutes each of lint, audit and test may run before the job is cancelled; a project that needs more raises it'
+        required: false
+        type: number
+        default: 5
     secrets:
       WARD_KEY:
         required: false
@@ -57,7 +62,7 @@ jobs:
     name: lint
     if: ${{ inputs.skip_lint != 'true' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 25
+    timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -77,7 +82,7 @@ jobs:
     name: audit
     if: ${{ inputs.skip_audit != 'true' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 25
+    timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -97,7 +102,7 @@ jobs:
     name: test
     if: ${{ inputs.skip_test != 'true' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 25
+    timeout-minutes: ${{ inputs.timeout_minutes }}
     services:
       postgres:
         image: ${{ contains(inputs.services, 'postgres') && 'postgres:16-alpine' || '' }}
