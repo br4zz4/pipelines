@@ -69,15 +69,18 @@ runs:
         export-key: ${{ inputs.export-key }}
         scopes: ${{ inputs.scopes != '' && inputs.scopes || format('{0}:secrets.{1}.{2}.{3}', inputs.environment == 'production' && format('{0}::restricted', inputs.vault) || inputs.vault, inputs.module, inputs.side, inputs.environment) }}
 
-    - name: toolchain
-      uses: jdx/mise-action@v4
-      with:
-        working_directory: ${{ inputs.dir }}
-
     - name: local-cache
       id: local-cache
       shell: bash
       run: sh "${{ github.action_path }}/local-cache.sh"
+
+    - name: toolchain
+      uses: jdx/mise-action@v4
+      with:
+        working_directory: ${{ inputs.dir }}
+        # runner com cache local: o toolchain já vive na imagem/no hostPath; salvar o cache
+        # do mise no GitHub (centenas de MB por job) só atrasa o fim do job
+        cache: ${{ steps.local-cache.outputs.enabled != 'true' }}
 
     - name: cache
       if: steps.local-cache.outputs.enabled != 'true'
