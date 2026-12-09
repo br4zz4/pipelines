@@ -111,6 +111,52 @@ hook_exports_cache_dir() {
   if grep -qxF -- "${expected}" "${WORK}/out"; then ok "hook exports CI_CACHE_DIR"; else ko "hook exports CI_CACHE_DIR: want '${expected}' got '$(cat "${WORK}/out")'"; fi
 }
 
+hook_local_cache_dir() {
+  # arrange
+  m="$(mkmodule hook-local-cache)"
+  lc="$(new_dir hook-local-cache-root)"
+  printf '#!/bin/sh\necho "$CI_CACHE_DIR"\n' > "${m}/ci/checks/build.sh"
+  # act
+  status=0
+  (cd "${m}" && env STEP=build MODULE=core CI_LOCAL_CACHE="${lc}" sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  expected="${lc}/core-$(basename "${m}")"
+  # assert
+  check_status "hook local cache run" "${status}" 0
+  if grep -qxF -- "${expected}" "${WORK}/out"; then ok "hook exports local CI_CACHE_DIR"; else ko "hook exports local CI_CACHE_DIR: want '${expected}' got '$(cat "${WORK}/out")'"; fi
+  if [ -d "${expected}" ]; then ok "hook creates local cache dir"; else ko "hook creates local cache dir: ${expected}"; fi
+}
+
+hook_local_cache_missing_dir() {
+  # arrange
+  m="$(mkmodule hook-local-cache-missing)"
+  printf '#!/bin/sh\necho "$CI_CACHE_DIR"\n' > "${m}/ci/checks/build.sh"
+  missing="${WORK}/hook-local-cache-nonexistent"
+  # act
+  status=0
+  (cd "${m}" && env STEP=build MODULE=core CI_LOCAL_CACHE="${missing}" sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  expected="$(cd "${m}" && pwd)/.ci-cache"
+  # assert
+  check_status "hook missing local cache run" "${status}" 0
+  if grep -qxF -- "${expected}" "${WORK}/out"; then ok "hook falls back to .ci-cache when CI_LOCAL_CACHE is missing"; else ko "hook falls back to .ci-cache when CI_LOCAL_CACHE is missing: want '${expected}' got '$(cat "${WORK}/out")'"; fi
+  if [ ! -e "${missing}" ]; then ok "hook does not create a missing CI_LOCAL_CACHE"; else ko "hook does not create a missing CI_LOCAL_CACHE"; fi
+}
+
+hook_local_cache_diff_only() {
+  # arrange
+  m="$(mkrun hook-local-cache-diff)"
+  lc="$(new_dir hook-local-cache-diff-root)"
+  printf '#!/bin/sh\necho "diff-cache=$CI_CACHE_DIR"\n' > "${m}/run/test.diff"
+  chmod 755 "${m}/run/test.diff"
+  # act
+  status=0
+  (cd "${m}" && env STEP=test DIFF_ONLY=true MODULE=core CI_LOCAL_CACHE="${lc}" sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  expected="${lc}/core-$(basename "${m}")"
+  # assert
+  check_status "hook diff-only local cache exit" "${status}" 0
+  check_has "hook diff-only announces run/test.diff" "${WORK}/out" "== run/test.diff"
+  check_has "hook diff-only receives local CI_CACHE_DIR" "${WORK}/out" "diff-cache=${expected}"
+}
+
 hook_missing_script() {
   # arrange
   m="$(mkmodule hook-missing)"
@@ -1832,6 +1878,9 @@ hook_runs_non_executable
 hook_runs_executable
 hook_propagates_exit
 hook_exports_cache_dir
+hook_local_cache_dir
+hook_local_cache_missing_dir
+hook_local_cache_diff_only
 hook_missing_script
 TAG="${ROOT}/actions/tag/tag.sh"
 TAG_ZONE="America/Sao_Paulo"
