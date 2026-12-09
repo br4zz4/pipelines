@@ -53,12 +53,12 @@ on:
         description: Runner label of the light jobs
         required: false
         type: string
-        default: blacksmith-2vcpu-ubuntu-2404
+        default: ubuntu-24.04
       runner_large:
         description: Runner label of the heavy jobs (test, image, regression, e2e)
         required: false
         type: string
-        default: blacksmith-4vcpu-ubuntu-2404
+        default: ubuntu-24.04
       runner_production:
         description: Runner label of the production deploy jobs; never a self-hosted runner
         required: false
