@@ -10,6 +10,17 @@ set -eu
 STEP="${STEP:?STEP is not set}"
 OPTIONAL=""
 
+# CI_CACHE_DIR: a persistent runner cache (CI_LOCAL_CACHE, e.g. a hostPath on a
+# self-hosted runner) wins over the workspace one that actions/cache restores.
+# Scoped per module side so repos and modules never share a directory.
+if [ -n "${CI_LOCAL_CACHE:-}" ] && [ -d "$CI_LOCAL_CACHE" ] && [ -w "$CI_LOCAL_CACHE" ]; then
+  CI_CACHE_DIR="${CI_LOCAL_CACHE}/${MODULE:-module}-$(basename "$(pwd)")"
+  mkdir -p "$CI_CACHE_DIR"
+else
+  CI_CACHE_DIR="$(pwd)/.ci-cache"
+fi
+export CI_CACHE_DIR
+
 case "$STEP" in
   lint|audit|test|regression|e2e|build|validate|plan) CONTEXT=checks ;;
   apply|deployment|verify)                 CONTEXT=deploy ;;
@@ -24,9 +35,9 @@ if [ "$STEP" = "test" ] && [ "${DIFF_ONLY:-false}" = "true" ]; then
   fi
   echo "== run/test.diff"
   if [ -x "run/test.diff" ]; then
-    CI_CACHE_DIR="$(pwd)/.ci-cache" ./run/test.diff
+    ./run/test.diff
   else
-    CI_CACHE_DIR="$(pwd)/.ci-cache" sh run/test.diff
+    sh run/test.diff
   fi
   exit 0
 fi
@@ -47,9 +58,6 @@ if [ -z "$RUN_SCRIPT" ] && [ ! -f "ci/${CONTEXT}/${STEP}.sh" ]; then
   esac
   exit 1
 fi
-
-CI_CACHE_DIR="$(pwd)/.ci-cache"
-export CI_CACHE_DIR
 
 HERE="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 OUTPUT_LOG="tmp/artifacts/output.log"

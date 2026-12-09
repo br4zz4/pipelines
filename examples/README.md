@@ -86,6 +86,11 @@ by `mise.toml` and all lockfiles of the side. The scope is the module side
 (`<module>-code-…` or `<module>-infra-…`), so `lint`, `audit` and `test` share the
 same cache. A `restore-keys` fallback allows partial hits when lockfiles change.
 
+**Self-hosted runners** — when the runner exports `CI_LOCAL_CACHE` (a writable,
+persistent directory such as a hostPath), the `cache` step is skipped and
+`CI_CACHE_DIR` becomes `$CI_LOCAL_CACHE/<module>-<side dir>`. Nothing is uploaded
+to GitHub; hooks keep using `$CI_CACHE_DIR` unchanged.
+
 **Dependency managers** — point the manager's install path at `$CI_CACHE_DIR`:
 ```sh
 # Ruby
