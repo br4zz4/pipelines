@@ -1,0 +1,14 @@
+name: deploy
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ${{ github.event_name == 'push' && 'brazza-2gb' || 'ubuntu-24.04' }}
+    steps:
+      - name: Deploy
+        run: make deploy

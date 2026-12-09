@@ -105,6 +105,10 @@ A pre-release tag is cut with `sh tasks/release.sh <name> --push`: it is a
 commit with every internal reference rewritten to the tag, so a consumer on the pre-release
 never reaches code of `v3`.
 
+## Runners
+
+A project chooses where its jobs run with `runners` in `.github/modules.json` (`small`, `large`, `production`; see `docs/contract.md`). The pipeline fixes the size of each job, the project maps sizes to runner labels, and a production Deploy always uses the `production` label. Without `runners` the Blacksmith labels stay. To fall back from self-hosted runners, declare `blacksmith-*` labels and render again.
+
 ## Promote
 
 A project that adds `"promote": {}` (or `"promote": {"max_per_day": 10}`) to `.github/modules.json`

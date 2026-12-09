@@ -1,0 +1,9 @@
+name: ci
+on: pull_request
+jobs:
+  core:
+    name: core
+    runs-on: ${{ inputs.runner_production }}
+    steps:
+      - name: Test
+        run: make test

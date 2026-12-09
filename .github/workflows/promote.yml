@@ -39,6 +39,21 @@ on:
         required: false
         type: number
         default: 0
+      runner_small:
+        description: Runner label of the light jobs
+        required: false
+        type: string
+        default: blacksmith-2vcpu-ubuntu-2404
+      runner_large:
+        description: Runner label of the heavy jobs (test, image, regression, e2e)
+        required: false
+        type: string
+        default: blacksmith-4vcpu-ubuntu-2404
+      runner_production:
+        description: Runner label of the production deploy jobs; never a self-hosted runner
+        required: false
+        type: string
+        default: blacksmith-2vcpu-ubuntu-2404
     secrets:
       WARD_KEY:
         required: false
@@ -50,7 +65,7 @@ permissions:
 jobs:
   regression:
     name: regression
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ inputs.runner_large }}
     timeout-minutes: 60
     services:
       postgres:
@@ -94,7 +109,7 @@ jobs:
           if-no-files-found: ignore
   e2e:
     name: e2e
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ${{ inputs.runner_large }}
     timeout-minutes: 30
     steps:
       - name: checkout
@@ -129,7 +144,7 @@ jobs:
     name: promote
     needs: [ regression, e2e ]
     if: ${{ needs.regression.result == 'success' && needs.e2e.result == 'success' }}
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ${{ inputs.runner_small }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -151,7 +166,7 @@ jobs:
     name: notify
     needs: [ regression, e2e, promote ]
     if: ${{ always() }}
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ${{ inputs.runner_small }}
     timeout-minutes: 5
     steps:
       - name: checkout

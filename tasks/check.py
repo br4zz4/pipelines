@@ -182,17 +182,52 @@ def check_workflow(path):
                 set((job.get("with") or {}).keys()),
                 set((job.get("secrets") or {}).keys()),
             )
-        runner = job.get("runs-on")
-        if runner is not None and not is_blacksmith(runner):
-            fail(where, f"`runs-on: {runner}` is not a blacksmith runner tag")
+        runner_problem(where, job.get("runs-on"), set(), os.path.basename(path) == "deploy.yml")
 
 
 PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'staging'}}"
 
 
-def is_blacksmith(runner):
+RUNNER_EXPRESSION = re.compile(r"^\$\{\{(.*)\}\}$", re.DOTALL)
+RUNNER_INPUTS = {"runner_small", "runner_large", "runner_production", "environment"}
+EXPRESSION_INPUT = re.compile(r"inputs\.([A-Za-z0-9_]+)")
+EXPRESSION_REST = re.compile(r"inputs\.[A-Za-z0-9_]+|'[a-z0-9-]*'|==|!=|&&|\|\||[()]|\s")
+
+
+def allowed_runner(value, declared, production=False):
+    value = str(value)
+    if value.startswith(("blacksmith-", "ubuntu-")) or value in declared:
+        return True
+    expression = RUNNER_EXPRESSION.match(value.strip())
+    if not expression:
+        return False
+    body = expression.group(1)
+    names = set(EXPRESSION_INPUT.findall(body))
+    if "runner_production" in names and not production:
+        return False
+    if not names & {"runner_small", "runner_large", "runner_production"}:
+        return False
+    return names <= RUNNER_INPUTS and EXPRESSION_REST.sub("", body) == ""
+
+
+def runner_problem(where, runner, declared, production=False):
+    if runner is None:
+        return
     values = [runner] if isinstance(runner, str) else list(runner or [])
-    return all(str(value).startswith("blacksmith-") for value in values)
+    if not all(allowed_runner(value, declared, production) for value in values):
+        fail(where, f"`runs-on: {runner}` is not a known runner (blacksmith-*, ubuntu-*, inputs.runner_*, or a label declared in modules.json runners)")
+
+
+def declared_runners(directory):
+    try:
+        with open(f"{directory}/.github/modules.json", encoding="utf-8") as handle:
+            registry = json.load(handle)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return set()
+    runners = registry.get("runners")
+    if not isinstance(runners, dict):
+        return set()
+    return {value for key, value in runners.items() if key != "production" and isinstance(value, str)}
 
 
 def node20_problems(origin, text):
@@ -366,9 +401,11 @@ def check_consumers(directory):
     paths = sorted(glob.glob(f"{directory}/.github/workflows/*.yml"))
     if not paths:
         fail(directory, "no workflows found")
+    declared = declared_runners(directory)
     for path in paths:
         for job_id, job in (load(path).get("jobs") or {}).items():
             where = f"{path}#{job_id}"
+            runner_problem(where, job.get("runs-on"), declared, os.path.basename(path) == "deploy.yml")
             if job.get("uses"):
                 check_uses(
                     where,

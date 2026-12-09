@@ -2,6 +2,7 @@
 set -eu
 
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
+HERE="${ROOT}/tests/check"
 CHECK="${ROOT}/tasks/check.py"
 FIXTURES="${ROOT}/tests/check/fixtures"
 WORK="$(mktemp -d)"
@@ -103,6 +104,80 @@ expect_violation bad-node20-actions ci.yml 'ci.yml: action jdx/mise-action@v2 ta
 expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/upload-artifact@v4 targets Node 20; use actions/upload-artifact@v6$'
 expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/download-artifact@v4 targets Node 20; use actions/download-artifact@v7$'
 expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/setup-node@v4 targets Node 20; use actions/setup-node@v6$'
+
+
+run_consumer() {
+  name="${1}"
+  rm -rf "${WORK}/project"
+  mkdir -p "${WORK}/project"
+  cp -R "${FIXTURES}/${name}/.github" "${WORK}/project/.github"
+  status=0
+  "${PY}" "${CHECK}" --consumers "${WORK}/project" >"${WORK}/out" 2>"${WORK}/err" || status=$?
+}
+
+run_consumer green-runner-declared
+if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
+  pass "green-runner-declared"
+else
+  fail "green-runner-declared: runners declared in modules.json must be accepted, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
+run_consumer green-runner-expression
+if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
+  pass "green-runner-expression"
+else
+  fail "green-runner-expression: inputs.runner_* expressions must be accepted, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
+run_consumer bad-runner-expression
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml#deploy' "${WORK}/out"; then
+  pass "bad-runner-expression"
+else
+  fail "bad-runner-expression: expected exit 1 pointing at deploy.yml#deploy, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
+run_consumer bad-runner-unknown
+if [ "${status}" -eq 1 ] \
+  && grep -q '^::error::.*ci.yml#core' "${WORK}/out" \
+  && grep -q 'self-hosted-mystery' "${WORK}/out" \
+  && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+  pass "bad-runner-unknown"
+else
+  fail "bad-runner-unknown: expected exit 1 pointing at ci.yml#core, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
+for bad in bad-runner-production-outside-deploy bad-runner-environment-alone bad-runner-production-label; do
+  run_consumer "${bad}"
+  if [ "${status}" -eq 1 ] && grep -q '^::error::.*ci.yml#core' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+    pass "${bad}"
+  else
+    fail "${bad}: expected exit 1 pointing at ci.yml#core, got ${status}"
+    cat "${WORK}/out" "${WORK}/err"
+  fi
+done
+
+run_consumer green-runner-declared
+rm -f "${WORK}/project/.github/modules.json"
+status=0
+"${PY}" "${CHECK}" --consumers "${WORK}/project" >"${WORK}/out" 2>"${WORK}/err" || status=$?
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*ci.yml#core' "${WORK}/out"; then
+  pass "declared label is rejected without runners in modules.json"
+else
+  fail "declared label is rejected without runners in modules.json, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
+echo "# the reusable workflows of this repo follow the runner size table"
+if "${PY}" "${HERE}/runner_table.py" "${ROOT}/.github/workflows" >"${WORK}/table" 2>&1; then
+  pass "runner inputs and runs-on match the size table"
+else
+  fail "runner inputs and runs-on match the size table"
+  cat "${WORK}/table"
+fi
 
 echo "${PASSED} passed, ${FAILED} failed"
 [ "${FAILED}" -eq 0 ]

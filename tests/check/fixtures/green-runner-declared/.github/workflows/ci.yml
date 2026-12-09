@@ -1,0 +1,15 @@
+name: ci
+on: pull_request
+jobs:
+  core:
+    name: core
+    runs-on: brazza-2gb
+    steps:
+      - name: Test
+        run: make test
+  heavy:
+    name: heavy
+    runs-on: brazza-6gb
+    steps:
+      - name: Test
+        run: make test

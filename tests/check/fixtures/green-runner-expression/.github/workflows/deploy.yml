@@ -1,0 +1,20 @@
+name: deploy
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      runner_small:
+        type: string
+        required: false
+      runner_production:
+        type: string
+        required: false
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
+    steps:
+      - name: Deploy
+        run: make deploy
