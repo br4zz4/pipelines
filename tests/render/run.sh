@@ -505,16 +505,15 @@ for fx in four-modules single-module no-restricted; do
 done
 
 echo "# runners: the default is the GitHub-hosted runner"
-for fx in promote; do
-  "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/hosted-${fx}" >/dev/null 2>&1 || true
-  if [ -f "${WORK}/hosted-${fx}/pr.yml" ] \
-    && "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/hosted-${fx}" ubuntu-24.04 \
-    && ! grep -rq 'runs-on: blacksmith' "${WORK}/hosted-${fx}"; then
-    pass "${fx} without runners puts ubuntu-24.04 in every generated runs-on"
-  else
-    fail "${fx} without runners puts ubuntu-24.04 in every generated runs-on"
-  fi
-done
+fx=promote
+"${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/hosted-${fx}" >/dev/null 2>&1 || true
+if [ -f "${WORK}/hosted-${fx}/pr.yml" ] \
+  && "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/hosted-${fx}" ubuntu-24.04 \
+  && ! grep -rq 'runs-on: blacksmith' "${WORK}/hosted-${fx}"; then
+  pass "${fx} without runners puts ubuntu-24.04 in every generated runs-on"
+else
+  fail "${fx} without runners puts ubuntu-24.04 in every generated runs-on"
+fi
 mkdir -p "${WORK}/hosted-call/.github"
 cp -R "${FIXTURES}/promote/.ward" "${WORK}/hosted-call/.ward"
 printf '{"modules": {"core": {}}, "promote": {"max_per_day": 3}, "runners": {}}\n' > "${WORK}/hosted-call/.github/modules.json"
