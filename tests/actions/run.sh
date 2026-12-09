@@ -758,7 +758,7 @@ deploy_lean_job() {
   # assert
   if [ -s "${block}" ]; then ok "deploy.yml declares ${job}"; else ko "deploy.yml declares ${job}"; fi
   check_lacks "deploy ${job} has no services" "${block}" "services:"
-  check_has "deploy ${job} runs on 2 vCPU" "${block}" "runs-on: blacksmith-2vcpu-ubuntu-2404"
+  check_has "deploy ${job} runs on the production or small runner" "${block}" "runs-on: \${{ inputs.environment == 'production' && inputs.runner_production || inputs.runner_small }}"
   check_lacks "deploy ${job} does not run on 4 vCPU" "${block}" "blacksmith-4vcpu-ubuntu-2404"
 }
 
@@ -951,7 +951,7 @@ deploy_optional_job() {
   if [ -s "${block}" ]; then ok "deploy.yml declares ${job}"; else ko "deploy.yml declares ${job}"; fi
   check_has "deploy ${job} name" "${block}" "name: ${job}"
   check_has "deploy ${job} environment" "${block}" "environment: \${{ inputs.environment == 'production' && 'production' || 'staging' }}"
-  check_has "deploy ${job} runs on 2 vCPU" "${block}" "runs-on: blacksmith-2vcpu-ubuntu-2404"
+  check_has "deploy ${job} runs on the production or small runner" "${block}" "runs-on: \${{ inputs.environment == 'production' && inputs.runner_production || inputs.runner_small }}"
   check_has "deploy ${job} checks out submodules" "${block}" "submodules: recursive"
   check_has "deploy ${job} checks out the tag" "${block}" "ref: \${{ inputs.tag }}"
   check_has "deploy ${job} uses the step action" "${block}" "uses: br4zz4/pipelines/actions/step@v3"
@@ -2491,7 +2491,7 @@ print(d["jobs"]["e2e"]["runs-on"])'
   # act
   got="$(yaml_eval "${expr}" "${PROMOTE_WORKFLOW}")"
   # assert
-  if [ "${got}" = "blacksmith-2vcpu-ubuntu-2404" ]; then ok "promote e2e runs on blacksmith-2vcpu-ubuntu-2404"; else ko "promote e2e runs on blacksmith-2vcpu-ubuntu-2404: got '${got}'"; fi
+  if [ "${got}" = "\${{ inputs.runner_large }}" ]; then ok "promote e2e runs on runner_large"; else ko "promote e2e runs on runner_large: got '${got}'"; fi
 }
 
 promote_job_graph() {

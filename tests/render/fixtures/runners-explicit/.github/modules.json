@@ -1,0 +1,1 @@
+{"shared": [".github/"], "modules": {"core": {}}, "promote": {"max_per_day": 10}, "runners": {"small": "brazza-2gb", "large": "brazza-6gb", "production": "blacksmith-4vcpu-ubuntu-2404"}}

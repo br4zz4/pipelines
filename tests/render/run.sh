@@ -477,6 +477,122 @@ else
   fail "registry with packages renders the same workflows as without"
 fi
 
+echo "# runners: without the key nothing changes"
+for fx in four-modules single-module no-restricted promote sentry; do
+  "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/norunners-${fx}" >/dev/null 2>&1 || true
+  if [ -f "${WORK}/norunners-${fx}/pr.yml" ] && ! grep -rq 'runner_' "${WORK}/norunners-${fx}"; then
+    pass "${fx} renders no runner_ input"
+  else
+    fail "${fx} renders no runner_ input"
+  fi
+done
+if [ -f "${WORK}/norunners-promote/pr.yml" ]; then
+  for f in pr.yml main.yml build.yml deploy.yml promote.yml; do
+    if cmp -s "${WORK}/norunners-promote/${f}" "${FIXTURES}/promote/expected/${f}"; then
+      pass "promote ${f} without runners keeps the expected bytes"
+    else
+      fail "promote ${f} without runners keeps the expected bytes"
+    fi
+  done
+fi
+for fx in four-modules single-module no-restricted; do
+  if [ -f "${WORK}/norunners-${fx}/pr.yml" ] \
+    && (cd "${WORK}/norunners-${fx}" && cksum pr.yml main.yml build.yml deploy.yml) | cmp -s - "${HERE}/golden/${fx}.cksum"; then
+    pass "${fx} without runners matches the golden checksums"
+  else
+    fail "${fx} without runners matches the golden checksums"
+  fi
+done
+
+echo "# runners: declared small and large"
+RUNNERS="${FIXTURES}/runners"
+status=0
+"${PY}" "${RENDER}" --root "${RUNNERS}" --out "${WORK}/runners" >/dev/null 2>"${WORK}/err-runners" || status=$?
+if [ "${status}" -eq 0 ] && [ "$(ls "${WORK}/runners" | tr '\n' ' ')" = "build.yml deploy.yml main.yml pr.yml promote.yml " ]; then
+  pass "runners fixture renders the five workflows with exit 0"
+else
+  fail "runners fixture renders the five workflows with exit 0 (status=${status})"
+fi
+if "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/runners" brazza-2gb; then
+  pass "every generated runs-on is the small runner"
+else
+  fail "every generated runs-on is the small runner"
+  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/runners" brazza-2gb || true
+fi
+if ! grep -rq 'runs-on: blacksmith' "${WORK}/runners"; then
+  pass "no generated job keeps a blacksmith runs-on"
+else
+  fail "no generated job keeps a blacksmith runs-on"
+fi
+if "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners" brazza-2gb brazza-6gb blacksmith-2vcpu-ubuntu-2404; then
+  pass "every reusable call ends its with: in runner_small, runner_large, runner_production (production defaults)"
+else
+  fail "every reusable call ends its with: in runner_small, runner_large, runner_production (production defaults)"
+  "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners" brazza-2gb brazza-6gb blacksmith-2vcpu-ubuntu-2404 || true
+fi
+if grep -q '^      runner_small: brazza-2gb$' "${WORK}/runners/build.yml" \
+  && grep -q '^      runner_large: brazza-6gb$' "${WORK}/runners/build.yml" \
+  && grep -q '^      runner_production: blacksmith-2vcpu-ubuntu-2404$' "${WORK}/runners/deploy.yml"; then
+  pass "runner inputs are written as plain scalars"
+else
+  fail "runner inputs are written as plain scalars"
+fi
+"${PY}" "${RENDER}" --root "${RUNNERS}" --out "${WORK}/runners2" >/dev/null 2>&1 || true
+if [ -f "${WORK}/runners/pr.yml" ] && diff -r "${WORK}/runners" "${WORK}/runners2" >/dev/null; then
+  pass "runners render is deterministic"
+else
+  fail "runners render is deterministic"
+fi
+
+echo "# runners: production declared"
+"${PY}" "${RENDER}" --root "${FIXTURES}/runners-explicit" --out "${WORK}/runners-explicit" >/dev/null 2>&1 || true
+if [ -f "${WORK}/runners-explicit/pr.yml" ] \
+  && "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/runners-explicit" brazza-2gb \
+  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners-explicit" brazza-2gb brazza-6gb blacksmith-4vcpu-ubuntu-2404; then
+  pass "declared production reaches runner_production"
+else
+  fail "declared production reaches runner_production"
+fi
+
+echo "# runners: only small declared fills the defaults"
+mkdir -p "${WORK}/runners-small/.github"
+cp -R "${RUNNERS}/.ward" "${WORK}/runners-small/.ward"
+printf '{"modules": {"core": {}}, "promote": {"max_per_day": 3}, "runners": {"small": "brazza-2gb"}}\n' > "${WORK}/runners-small/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/runners-small" --out "${WORK}/runners-small-out" >/dev/null 2>&1 || true
+if [ -f "${WORK}/runners-small-out/pr.yml" ] \
+  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners-small-out" brazza-2gb blacksmith-4vcpu-ubuntu-2404 blacksmith-2vcpu-ubuntu-2404; then
+  pass "missing large and production fall back to the defaults"
+else
+  fail "missing large and production fall back to the defaults"
+fi
+
+echo "# runners: --ref does not touch runners"
+"${PY}" "${RENDER}" --root "${RUNNERS}" --out "${WORK}/runners-beta" --ref v1-beta >/dev/null 2>&1 || true
+if [ -f "${WORK}/runners-beta/build.yml" ] \
+  && grep -q '^      runner_large: brazza-6gb$' "${WORK}/runners-beta/build.yml" \
+  && grep -q 'workflows/build.yml@v1-beta' "${WORK}/runners-beta/build.yml"; then
+  pass "runner inputs survive --ref"
+else
+  fail "runner inputs survive --ref"
+fi
+
+echo "# invalid runners config"
+for case in runners-unknown-key runners-empty-value runners-non-string runners-not-object runners-bad-chars; do
+  status=0
+  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
+    >/dev/null 2>"${WORK}/err-${case}" || status=$?
+  if [ "${status}" -eq 2 ] && head -n 1 "${WORK}/err-${case}" | grep -q '^render: runners:' && [ ! -e "${WORK}/inv-${case}/pr.yml" ]; then
+    pass "invalid ${case} exits 2 with 'render: runners:'"
+  else
+    fail "invalid ${case} exits 2 with 'render: runners:' (status=${status}: $(head -n 1 "${WORK}/err-${case}"))"
+  fi
+done
+if grep -q 'small' "${WORK}/err-runners-unknown-key" && grep -q 'large' "${WORK}/err-runners-unknown-key" && grep -q 'production' "${WORK}/err-runners-unknown-key"; then
+  pass "unknown runners key names the accepted keys"
+else
+  fail "unknown runners key names the accepted keys"
+fi
+
 echo
 echo "passed=${PASSED} failed=${FAILED}"
 [ "${FAILED}" -eq 0 ] || exit 1
