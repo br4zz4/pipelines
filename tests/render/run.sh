@@ -577,7 +577,7 @@ else
 fi
 
 echo "# invalid runners config"
-for case in runners-unknown-key runners-empty-value runners-non-string runners-not-object runners-bad-chars; do
+for case in runners-unknown-key runners-empty-value runners-non-string runners-not-object runners-bad-chars runners-production-selfhosted; do
   status=0
   "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
     >/dev/null 2>"${WORK}/err-${case}" || status=$?
@@ -591,6 +591,12 @@ if grep -q 'small' "${WORK}/err-runners-unknown-key" && grep -q 'large' "${WORK}
   pass "unknown runners key names the accepted keys"
 else
   fail "unknown runners key names the accepted keys"
+fi
+
+if grep -qi 'production' "${WORK}/err-runners-production-selfhosted" && grep -qi 'hosted' "${WORK}/err-runners-production-selfhosted"; then
+  pass "self-hosted production runner error names production and hosted"
+else
+  fail "self-hosted production runner error names production and hosted"
 fi
 
 echo

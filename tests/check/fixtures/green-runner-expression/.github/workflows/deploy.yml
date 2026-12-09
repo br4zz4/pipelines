@@ -14,7 +14,7 @@ on:
 jobs:
   deploy:
     name: deploy
-    runs-on: ${{ inputs.environment == 'production' && inputs.runner_production || inputs.runner_small }}
+    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
     steps:
       - name: Deploy
         run: make deploy

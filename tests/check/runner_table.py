@@ -4,7 +4,7 @@ import sys
 import yaml
 
 INPUTS = ("runner_small", "runner_large", "runner_production")
-DEPLOY_EXPRESSION = "${{inputs.environment=='production'&&inputs.runner_production||inputs.runner_small}}"
+DEPLOY_EXPRESSION = "${{inputs.environment=='production'&&(inputs.runner_production||'blacksmith-2vcpu-ubuntu-2404')||inputs.runner_small}}"
 TABLE = {
     "code": {"lint": "small", "audit": "small", "test": "large"},
     "infra": {"validate": "small", "plan": "small"},

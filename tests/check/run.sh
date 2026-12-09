@@ -150,6 +150,16 @@ else
   cat "${WORK}/out" "${WORK}/err"
 fi
 
+for bad in bad-runner-production-outside-deploy bad-runner-environment-alone bad-runner-production-label; do
+  run_consumer "${bad}"
+  if [ "${status}" -eq 1 ] && grep -q '^::error::.*ci.yml#core' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+    pass "${bad}"
+  else
+    fail "${bad}: expected exit 1 pointing at ci.yml#core, got ${status}"
+    cat "${WORK}/out" "${WORK}/err"
+  fi
+done
+
 run_consumer green-runner-declared
 rm -f "${WORK}/project/.github/modules.json"
 status=0
