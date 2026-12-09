@@ -607,7 +607,7 @@ s = next((s for s in d["jobs"]["preflight"]["steps"] if s.get("name") == "stagin
 print("uses=" + str(s.get("uses")))
 print("environment=" + str((s.get("with") or {}).get("environment")))' "${DEPLOY_WORKFLOW}" 2>/dev/null)"
   # assert
-  case "${got}" in *"uses=br4zz4/pipelines/actions/resolve@v2"*) ok "deploy staging record resolves";; *) ko "deploy staging record resolves: '${got}'";; esac
+  case "${got}" in *"uses=br4zz4/pipelines/actions/resolve@v3"*) ok "deploy staging record resolves";; *) ko "deploy staging record resolves: '${got}'";; esac
   case "${got}" in *"environment=\${{ inputs.require_promoted && 'promoted' || 'staging' }}"*) ok "deploy staging record uses promoted when require_promoted";; *) ko "deploy staging record uses promoted when require_promoted: '${got}'";; esac
 }
 
@@ -954,7 +954,7 @@ deploy_optional_job() {
   check_has "deploy ${job} runs on 2 vCPU" "${block}" "runs-on: blacksmith-2vcpu-ubuntu-2404"
   check_has "deploy ${job} checks out submodules" "${block}" "submodules: recursive"
   check_has "deploy ${job} checks out the tag" "${block}" "ref: \${{ inputs.tag }}"
-  check_has "deploy ${job} uses the step action" "${block}" "uses: br4zz4/pipelines/actions/step@v2"
+  check_has "deploy ${job} uses the step action" "${block}" "uses: br4zz4/pipelines/actions/step@v3"
   check_has "deploy ${job} step input" "${block}" "step: ${job}"
   check_has "deploy ${job} side infra" "${block}" "side: infra"
   check_has "deploy ${job} dir" "${block}" "dir: \${{ inputs.infra_dir }}"
@@ -1055,7 +1055,7 @@ for n, job in d["jobs"].items():
   check_has "deploy record exposes target output" "${WORK}/rollback-job" "record_output_target=\${{ steps.rollback.outputs.target }}"
   check_has "deploy record exposes detail output" "${WORK}/rollback-job" "record_output_detail=\${{ steps.rollback.outputs.detail }}"
   check_has "deploy declares rollback_of" "${WORK}/rollback-job" "rollback_of_default=''"
-  check_has "deploy rollback step uses the rollback action" "${WORK}/rollback-job" "uses=br4zz4/pipelines/actions/rollback@v2"
+  check_has "deploy rollback step uses the rollback action" "${WORK}/rollback-job" "uses=br4zz4/pipelines/actions/rollback@v3"
   check_has "deploy rollback environment" "${WORK}/rollback-job" "with_environment=\${{ inputs.environment }}"
   check_has "deploy rollback module" "${WORK}/rollback-job" "with_module=\${{ inputs.module }}"
   check_has "deploy rollback tag" "${WORK}/rollback-job" "with_tag=\${{ inputs.tag }}"
@@ -1085,7 +1085,7 @@ for s in d["jobs"]["preflight"]["steps"]:
         print("force=" + str(s["with"].get("force")))' "${DEPLOY_WORKFLOW}" > "${WORK}/rollback-pre" 2>/dev/null || true
   # assert
   check_has "deploy preflight requirements strict" "${WORK}/rollback-pre" "strict=\${{ inputs.rollback_of == '' }}"
-  check_has "deploy rollback target resolves" "${WORK}/rollback-pre" "target_uses=br4zz4/pipelines/actions/resolve@v2"
+  check_has "deploy rollback target resolves" "${WORK}/rollback-pre" "target_uses=br4zz4/pipelines/actions/resolve@v3"
   check_has "deploy rollback target runs on rollback_of" "${WORK}/rollback-pre" "target_if=inputs.rollback_of != ''"
   check_has "deploy rollback target environment" "${WORK}/rollback-pre" "target_environment=\${{ inputs.environment }}"
   check_has "deploy rollback target module" "${WORK}/rollback-pre" "target_module=\${{ inputs.module }}"
@@ -1155,7 +1155,7 @@ for j in ("deployment", "migrate", "rollout", "verify"):
 print("record_if=" + str(d["jobs"]["record"].get("if")))' "${DEPLOY_WORKFLOW}" > "${WORK}/gating" 2>/dev/null || true
   # assert
   check_has "deploy preflight apply needed step id" "${WORK}/gating" "step_id=apply"
-  check_has "deploy preflight apply needed action" "${WORK}/gating" "step_uses=br4zz4/pipelines/actions/apply-needed@v2"
+  check_has "deploy preflight apply needed action" "${WORK}/gating" "step_uses=br4zz4/pipelines/actions/apply-needed@v3"
   check_has "deploy preflight apply output" "${WORK}/gating" "pre_out=\${{ steps.apply.outputs.needed }}"
   check_has "deploy apply is conditional and never runs on a rollback" "${WORK}/gating" "apply_if=\${{ needs.preflight.outputs.apply == 'true' && inputs.rollback_of == '' }}"
   for j in deployment migrate rollout verify; do
@@ -1201,7 +1201,7 @@ for s in d["runs"]["steps"]:
   got="$(yaml_eval "${expr}" "${APPLY_NEEDED_ACTION}")"
   printf '%s\n' "${got}" > "${WORK}/previous-step"
   # assert
-  check_has "apply-needed resolves the previous release" "${WORK}/previous-step" "uses=br4zz4/pipelines/actions/resolve@v2"
+  check_has "apply-needed resolves the previous release" "${WORK}/previous-step" "uses=br4zz4/pipelines/actions/resolve@v3"
   if grep -qx "if=" "${WORK}/previous-step"; then ok "apply-needed resolves in every environment"; else ko "apply-needed resolves in every environment: $(cat "${WORK}/previous-step")"; fi
 }
 
@@ -1293,26 +1293,6 @@ deploy_promote_step_fails_after_deadline() {
   check_has "promote step reports the dispatch failure" "${p}/out" "::error::promote dispatch failed for 30s"
   if [ "$(cat "${p}/clock")" -le 1033 ]; then ok "promote step gives up within the 30s window"; else ko "promote step gives up within the 30s window: clock $(cat "${p}/clock")"; fi
   if [ "$(cat "${p}/clock")" -ge 1030 ]; then ok "promote step retries for the whole 30s window"; else ko "promote step retries for the whole 30s window: clock $(cat "${p}/clock")"; fi
-}
-
-deploy_has_incident_job_on_production_failure() {
-  # arrange
-  job="${WORK}/deploy-incident-job"
-  awk '/^  incident:/{r=1} r&&/^  [a-z]/&&!/^  incident:/{r=0} r{print}' "${ROOT}/.github/workflows/deploy.yml" > "${job}"
-  # assert
-  check_has "deploy has an incident job" "${job}" "  incident:"
-  check_has "incident needs every deploy job through verify" "${job}" "needs: [ preflight, apply, deployment, migrate, rollout, verify ]"
-  check_has "incident runs always" "${job}" "always()"
-  check_has "incident runs only in production" "${job}" "inputs.environment == 'production'"
-  check_has "incident requires promote_enabled" "${job}" "inputs.promote_enabled"
-  check_has "incident requires a failed need" "${job}" "contains(needs.*.result, 'failure')"
-  check_has "incident sets up ward" "${job}" "br4zz4/setup-ward@"
-  check_has "incident calls the critical action" "${job}" "br4zz4/pipelines/actions/critical@"
-  check_has "incident runs the incident command" "${job}" "command: incident"
-  check_has "incident passes the module" "${job}" 'module: ${{ inputs.module }}'
-  check_has "incident passes the tag" "${job}" 'tag: ${{ inputs.tag }}'
-  check_has "incident passes the run url" "${job}" "run_url:"
-  check_has "incident passes the pipelines token" "${job}" "GH_PIPELINES_TOKEN"
 }
 
 step_declares_previous_tag_input() {
@@ -1739,7 +1719,7 @@ build_sentry_release() {
   check_has "build declares sentry_url" "${d}" "sentry_url='' string False"
   check_has "build image passes sentry-release" "${d}" "image_sentry_release=\${{ inputs.sentry_org != '' && format('{0}@{1}', inputs.sentry_project, inputs.tag) || '' }}"
   check_has "build release has the sentry-release step after stamp" "${d}" "release_steps=checkout secrets stamp sentry-release"
-  check_has "build sentry-release uses the action" "${d}" "sr_uses=br4zz4/pipelines/actions/sentry-release@v2"
+  check_has "build sentry-release uses the action" "${d}" "sr_uses=br4zz4/pipelines/actions/sentry-release@v3"
   check_has "build sentry-release only with sentry_org" "${d}" "sr_if=inputs.sentry_org != ''"
   check_has "build sentry-release command" "${d}" "sr_command=release"
   check_has "build sentry-release org" "${d}" "sr_org=\${{ inputs.sentry_org }}"
@@ -1805,7 +1785,7 @@ deploy_sentry_mark() {
   check_has "deploy declares sentry_project" "${d}" "sentry_project='' string False"
   check_has "deploy declares sentry_url" "${d}" "sentry_url='' string False"
   check_has "record keeps its steps and adds the sentry ones after" "${d}" "record_steps=record rollback promote checkout secrets sentry-release"
-  check_has "record step is unchanged" "${d}" "record_uses=br4zz4/pipelines/actions/record@v2"
+  check_has "record step is unchanged" "${d}" "record_uses=br4zz4/pipelines/actions/record@v3"
   check_has "record step has no condition" "${d}" "record_if=None"
   check_has "rollback condition is unchanged" "${d}" "rollback_if=\${{ !cancelled() && inputs.rollback_of == '' && (needs.deployment.result == 'failure' || needs.migrate.result == 'failure' || needs.rollout.result == 'failure' || needs.verify.result == 'failure') }}"
   check_has "deploy checkout uses checkout" "${d}" "checkout_uses=actions/checkout@v7"
@@ -1818,7 +1798,7 @@ deploy_sentry_mark() {
   check_has "deploy secrets vault" "${d}" "secrets_vault=\${{ inputs.vault }}"
   check_has "deploy secrets key" "${d}" "secrets_key=\${{ secrets.WARD_KEY }}"
   check_has "deploy secrets scope is ci.common" "${d}" "secrets_scopes=\${{ inputs.vault }}:secrets.ci.common"
-  check_has "deploy sentry-release uses the action" "${d}" "sr_uses=br4zz4/pipelines/actions/sentry-release@v2"
+  check_has "deploy sentry-release uses the action" "${d}" "sr_uses=br4zz4/pipelines/actions/sentry-release@v3"
   check_has "deploy sentry-release only with key and green verify" "${d}" "sr_if=${cond}"
   check_has "deploy sentry-release command" "${d}" "sr_command=deploy"
   check_has "deploy sentry-release org" "${d}" "sr_org=\${{ inputs.sentry_org }}"
@@ -2193,271 +2173,62 @@ notify_promote_annotation_levels() {
   check_lacks "notify promoted is not an error" "${n}/out" "::error"
 }
 
-notify_autofix_case() {
+notify_triage_case() {
   label="${1}"
   status_value="${2}"
   marker="${3}"
   level="${4}"
   # arrange
-  n="$(new_dir "notify-autofix-${label}")"
-  mv "$(mkcurl "notify-autofix-${label}-bin")" "${n}/bin"
+  n="$(new_dir "notify-triage-${label}")"
+  mv "$(mkcurl "notify-triage-${label}-bin")" "${n}/bin"
   # act
-  run_notify "${n}" "STATUS=${status_value}" KIND=autofix ENVIRONMENT=issue TAG_INPUT="#12"
+  run_notify "${n}" "STATUS=${status_value}" KIND=triage ENVIRONMENT=issue TAG_INPUT="#12"
   # assert
-  check_status "notify autofix ${label} exit" "$(cat "${n}/status")" 0
-  check_has "notify autofix ${label} message" "${n}/out" "${marker} autofix api #12 -> issue: ${status_value}"
-  check_has "notify autofix ${label} summary" "${n}/summary" "${marker} autofix api #12 -> issue"
-  check_has "notify autofix ${label} level" "${n}/out" "::${level} title=autofix api issue::"
+  check_status "notify triage ${label} exit" "$(cat "${n}/status")" 0
+  check_has "notify triage ${label} message" "${n}/out" "${marker} triage api #12 -> issue: ${status_value}"
+  check_has "notify triage ${label} summary" "${n}/summary" "${marker} triage api #12 -> issue"
+  check_has "notify triage ${label} level" "${n}/out" "::${level} title=triage api issue::"
 }
 
-notify_autofix_markers_distinct() {
+notify_triage_markers_distinct() {
   # arrange
-  n="$(new_dir notify-autofix-markers)"
-  mv "$(mkcurl notify-autofix-markers-bin)" "${n}/bin"
+  n="$(new_dir notify-triage-markers)"
+  mv "$(mkcurl notify-triage-markers-bin)" "${n}/bin"
   # act
-  run_notify "${n}" "STATUS=opened" KIND=autofix ENVIRONMENT=issue TAG_INPUT="#12"
+  run_notify "${n}" "STATUS=opened" KIND=triage ENVIRONMENT=issue TAG_INPUT="#12"
   # assert
   check_lacks "notify opened has no gave up marker" "${n}/out" "🏳️"
   check_lacks "notify opened has no rejected marker" "${n}/out" "🚫"
   check_lacks "notify opened has no failed marker" "${n}/out" "❌"
-  run_notify "${n}" "STATUS=gave up" KIND=autofix ENVIRONMENT=issue TAG_INPUT="#12"
+  run_notify "${n}" "STATUS=gave up" KIND=triage ENVIRONMENT=issue TAG_INPUT="#12"
   check_lacks "notify gave up has no opened marker" "${n}/out" "🔧"
   check_lacks "notify gave up has no rejected marker" "${n}/out" "🚫"
-  run_notify "${n}" "STATUS=rejected" KIND=autofix ENVIRONMENT=issue TAG_INPUT="#12"
+  run_notify "${n}" "STATUS=rejected" KIND=triage ENVIRONMENT=issue TAG_INPUT="#12"
   check_lacks "notify rejected has no opened marker" "${n}/out" "🔧"
   check_lacks "notify rejected has no gave up marker" "${n}/out" "🏳️"
 }
 
-notify_autofix_invalid_status() {
+notify_triage_invalid_status() {
   # arrange
-  n="$(new_dir notify-autofix-bad)"
-  mv "$(mkcurl notify-autofix-bad-bin)" "${n}/bin"
+  n="$(new_dir notify-triage-bad)"
+  mv "$(mkcurl notify-triage-bad-bin)" "${n}/bin"
   # act
-  run_notify "${n}" "STATUS=weird" KIND=autofix ENVIRONMENT=issue TAG_INPUT="#12"
+  run_notify "${n}" "STATUS=weird" KIND=triage ENVIRONMENT=issue TAG_INPUT="#12"
   # assert
-  check_status "notify invalid status still fails with kind autofix" "$(cat "${n}/status")" 1
+  check_status "notify invalid status still fails with kind triage" "$(cat "${n}/status")" 1
 }
 
-notify_autofix_failed_is_error() {
+notify_triage_failed_is_error() {
   # arrange
-  n="$(new_dir notify-autofix-failed)"
-  mv "$(mkcurl notify-autofix-failed-bin)" "${n}/bin"
+  n="$(new_dir notify-triage-failed)"
+  mv "$(mkcurl notify-triage-failed-bin)" "${n}/bin"
   # act
-  run_notify "${n}" "STATUS=failed" KIND=autofix ENVIRONMENT=issue TAG_INPUT="#12"
+  run_notify "${n}" "STATUS=failed" KIND=triage ENVIRONMENT=issue TAG_INPUT="#12"
   # assert
-  check_status "notify autofix failed exit" "$(cat "${n}/status")" 0
-  check_has "notify autofix failed is an error" "${n}/out" "::error title=autofix api issue::"
+  check_status "notify triage failed exit" "$(cat "${n}/status")" 0
+  check_has "notify triage failed is an error" "${n}/out" "::error title=triage api issue::"
 }
 
-AUTOFIX_WORKFLOW="${ROOT}/.github/workflows/autofix.yml"
-
-autofix_dump() {
-  python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-j = d["jobs"]
-on = d.get("on", d.get(True))
-wc = on["workflow_call"]
-print("jobs=" + " ".join(j))
-for k in ("vault", "issue", "event", "sender", "max_per_day", "modules"):
-    i = wc["inputs"].get(k)
-    print("input_" + k + "=" + ("MISSING" if i is None else str(i.get("type")) + " " + str(i.get("default"))))
-print("secrets=" + " ".join(sorted(wc.get("secrets") or {})))
-def steps(n):
-    return j.get(n, {}).get("steps", [])
-for n, v in j.items():
-    needs = v.get("needs")
-    needs = [needs] if isinstance(needs, str) else sorted(needs or [])
-    print(n + "_needs=" + " ".join(needs))
-    print(n + "_if=" + str(v.get("if")))
-    print(n + "_name=" + str(v.get("name")))
-    print(n + "_timeout=" + str(v.get("timeout-minutes")))
-    print(n + "_permissions=" + str(sorted((v.get("permissions") or {}).items())))
-    print(n + "_environment=" + str("environment" in v))
-    print(n + "_matrix=" + str("matrix" in (v.get("strategy") or {})))
-    print(n + "_outputs=" + " ".join(sorted(v.get("outputs") or {})))
-    print(n + "_unnamed=" + str(sum(1 for s in v.get("steps", []) if not s.get("name"))))
-    print(n + "_uses=" + " ".join(s.get("uses", "-") for s in v.get("steps", [])))
-    print(n + "_stepnames=" + "|".join(str(s.get("name")) for s in v.get("steps", [])))
-    print(n + "_services=" + " ".join(sorted(v.get("services") or {})))
-for n in ("select", "fix", "verify", "publish"):
-    for s in steps(n):
-        u = s.get("uses", "")
-        w = s.get("with") or {}
-        if u.startswith("actions/upload-artifact"):
-            print(n + "_upload_" + str(w.get("name")) + "_if=" + str(s.get("if")))
-            print(n + "_upload_" + str(w.get("name")) + "_path=" + " ".join(str(w.get("path")).split()))
-        if u.startswith("actions/download-artifact"):
-            print(n + "_download_" + str(w.get("name")))
-        if u.startswith("actions/checkout"):
-            print(n + "_checkout_persist=" + str(w.get("persist-credentials")))
-for s in steps("select"):
-    if s.get("uses", "").startswith("br4zz4/pipelines/actions/issue"):
-        print("select_issue_id=" + str(s.get("id")))
-        print("select_issue_token=" + str((s.get("with") or {}).get("token")))
-for s in steps("fix"):
-    if s.get("uses", "").startswith("br4zz4/pipelines/actions/agent"):
-        print("fix_agent_key=" + str((s.get("with") or {}).get("key")))
-for s in steps("verify"):
-    u = s.get("uses", "")
-    w = s.get("with") or {}
-    tag = str(s.get("name")) + ":" + u.split("@")[0].replace("br4zz4/pipelines/", "") + ":" + str(w.get("command")) + str(w.get("scope", "")) 
-    print("verify_step=" + tag + " id=" + str(s.get("id")) + " coe=" + str(s.get("continue-on-error")) + " export=" + str(w.get("export-key")) + " step=" + str(w.get("step")) + " env=" + str(w.get("environment")))
-    if w.get("scopes"):
-        print("verify_scopes=" + " ".join(str(w["scopes"]).split()))
-    if "red" in str(s.get("name")) and s.get("run"):
-        print("verify_red_check_if=" + str(s.get("if")))
-        print("verify_red_check_run=" + str(s.get("run")))
-    if s.get("id") == "reason":
-        e = s.get("env") or {}
-        print("verify_reason_env=" + " ".join(k + "=" + str(v) for k, v in sorted(e.items())))
-        print("verify_reason_run=" + " ".join(str(s.get("run")).split()))
-for s in steps("publish"):
-    u = s.get("uses", "")
-    w = s.get("with") or {}
-    if u.startswith("br4zz4/pipelines/actions/publish"):
-        for k, v in sorted(w.items()):
-            print("publish_with_" + k + "=" + str(v))
-    if u.startswith("br4zz4/pipelines/actions/notify"):
-        print("notify_if=" + str(s.get("if")))
-        for k, v in sorted(w.items()):
-            print("notify_with_" + k + "=" + str(v))
-    if u.startswith("br4zz4/setup-ward"):
-        print("publish_ward_scopes=" + " ".join(str((w.get("scopes"))).split()))
-print("publish_last=" + (steps("publish")[-1].get("name") if steps("publish") else "none"))' "${AUTOFIX_WORKFLOW}" > "${WORK}/autofix-dump" 2>"${WORK}/autofix-err" || true
-}
-
-autofix_workflow_shape() {
-  # arrange
-  autofix_dump
-  d="${WORK}/autofix-dump"
-  # assert
-  check_has "autofix declares the literal jobs" "${d}" "jobs=select fix verify publish"
-  check_has "autofix input vault" "${d}" "input_vault=string"
-  check_has "autofix input issue" "${d}" "input_issue=string"
-  check_has "autofix input event" "${d}" "input_event=string"
-  check_has "autofix input sender" "${d}" "input_sender=string"
-  check_has "autofix input max_per_day number default 0" "${d}" "input_max_per_day=number 0"
-  check_has "autofix input modules" "${d}" "input_modules=string"
-  check_has "autofix secret WARD_KEY" "${d}" "secrets=WARD_KEY"
-  for j in select fix verify publish; do
-    check_has "autofix ${j} name is literal" "${d}" "${j}_name=${j}"
-    check_has "autofix ${j} has no unnamed step" "${d}" "${j}_unnamed=0"
-    check_has "autofix ${j} has no environment" "${d}" "${j}_environment=False"
-    check_has "autofix ${j} has no matrix" "${d}" "${j}_matrix=False"
-  done
-}
-
-autofix_select_job() {
-  # arrange
-  autofix_dump
-  d="${WORK}/autofix-dump"
-  # assert
-  check_has "autofix select permissions" "${d}" "select_permissions=[('actions', 'read'), ('contents', 'read'), ('issues', 'write'), ('pull-requests', 'read')]"
-  check_has "autofix select uses the issue action" "${d}" "select_uses=br4zz4/pipelines/actions/issue"
-  check_has "autofix select outputs" "${d}" "select_outputs=code_dir issue module outcome reason services title url"
-  check_has "autofix select issue token is github.token" "${d}" 'select_issue_token=${{ github.token }}'
-  check_has "autofix select uploads the issue artifact" "${d}" "select_upload_issue_if="
-  check_has "autofix select issue artifact path" "${d}" "select_upload_issue_path=.autofix/issue.json"
-  check_has "autofix select uploads only when selected" "${d}" "outcome == 'selected'"
-}
-
-autofix_fix_job() {
-  # arrange
-  autofix_dump
-  d="${WORK}/autofix-dump"
-  # assert
-  check_has "autofix fix needs select" "${d}" "fix_needs=select"
-  check_has "autofix fix runs only when selected" "${d}" "fix_if=\${{ needs.select.outputs.outcome == 'selected' }}"
-  check_has "autofix fix timeout is 30 minutes" "${d}" "fix_timeout=30"
-  check_has "autofix fix permissions are contents read" "${d}" "fix_permissions=[('contents', 'read')]"
-  check_has "autofix fix declares postgres and redis services" "${d}" "fix_services=postgres redis"
-  check_has "autofix fix downloads the issue artifact" "${d}" "fix_download_issue"
-  check_has "autofix fix calls the agent action" "${d}" "br4zz4/pipelines/actions/agent"
-  check_has "autofix fix agent key is WARD_KEY" "${d}" 'fix_agent_key=${{ secrets.WARD_KEY }}'
-  check_has "autofix fix uploads the autofix artifact always" "${d}" "fix_upload_autofix_if=\${{ always() }}"
-  check_has "autofix fix artifact carries result and patch" "${d}" "fix_upload_autofix_path=.autofix/result.json .autofix/fix.patch"
-  check_has "autofix fix outputs" "${d}" "fix_outputs=status summary"
-}
-
-autofix_verify_job() {
-  # arrange
-  autofix_dump
-  d="${WORK}/autofix-dump"
-  # assert
-  check_has "autofix verify needs select and fix" "${d}" "verify_needs=fix select"
-  check_has "autofix verify runs only when fixed" "${d}" "verify_if=\${{ needs.fix.outputs.status == 'fixed' }}"
-  check_has "autofix verify permissions are contents read" "${d}" "verify_permissions=[('contents', 'read')]"
-  check_has "autofix verify downloads the autofix artifact" "${d}" "verify_download_autofix"
-  check_has "autofix verify outputs" "${d}" "verify_outputs=reason result"
-  check_has "autofix verify scope patch step" "${d}" "id=scope coe=True"
-  check_has "autofix verify red step runs with continue-on-error" "${d}" "id=red coe=True"
-  check_has "autofix verify test step does not export the key" "${d}" "export=false step=test env=test"
-  check_has "autofix verify lint step" "${d}" "step=lint"
-  check_has "autofix verify red scopes ci.test" "${d}" ":secrets.ci.test"
-  check_has "autofix verify red scopes module code.test" "${d}" "secrets.\${{ needs.select.outputs.module }}.code.test"
-  check_has "autofix verify fails when the regression test passes before the fix" "${d}" "regression test passed before the fix"
-  check_has "autofix verify red tests step has id red_tests" "${d}" "red tests:actions/patch:tests id=red_tests"
-  check_has "autofix verify green patch step has id green_patch" "${d}" "green patch:actions/patch:full id=green_patch"
-  check_has "autofix verify reason reads red_tests outcome" "${d}" 'RED_TESTS=${{ steps.red_tests.outcome }}'
-  check_has "autofix verify reason reads green_patch outcome" "${d}" 'GREEN_PATCH=${{ steps.green_patch.outcome }}'
-  check_has "autofix verify reason covers patch not applying" "${d}" 'GREEN_PATCH}" = failure'
-  check_has "autofix verify reason has patch does not apply" "${d}" 'reason="patch does not apply"'
-  check_has "autofix verify reason covers tests not applying" "${d}" 'RED_TESTS}" = failure'
-  check_has "autofix verify reason has tests do not apply" "${d}" 'reason="tests do not apply"'
-  check_has "autofix verify red check depends on red outcome" "${d}" "steps.red.outcome == 'success'"
-}
-
-autofix_verify_order() {
-  # arrange
-  autofix_dump
-  names="$(grep '^verify_stepnames=' "${WORK}/autofix-dump" | cut -d= -f2-)"
-  # assert
-  got="$(printf '%s' "${names}" | python3 -I -c 'import sys
-n = sys.stdin.read().split("|")
-def i(x):
-    m = [k for k, v in enumerate(n) if x in v]
-    return m[0] if m else -1
-scope, red, green = i("scope"), i("red"), i("green")
-print("ordered" if -1 not in (scope, red, green) and scope < red < green else "unordered")' 2>&1)"
-  case "${got}" in ordered) ok "autofix verify runs scope, red, green in order";; *) ko "autofix verify order: '${names}'";; esac
-}
-
-autofix_publish_job() {
-  # arrange
-  autofix_dump
-  d="${WORK}/autofix-dump"
-  # assert
-  check_has "autofix publish needs select fix verify" "${d}" "publish_needs=fix select verify"
-  check_has "autofix publish if always and not skipped or blocked" "${d}" "publish_if=\${{ always() && needs.select.outputs.outcome != 'skipped' && needs.select.outputs.outcome != 'blocked' && needs.select.outputs.issue != '' }}"
-  check_has "autofix publish checkout does not persist credentials" "${d}" "publish_checkout_persist=False"
-  check_has "autofix publish loads ci.common" "${d}" "publish_ward_scopes=\${{ inputs.vault }}:secrets.ci.common"
-  check_has "autofix publish downloads the autofix artifact" "${d}" "publish_download_autofix"
-  check_has "autofix publish select_outcome" "${d}" 'publish_with_select_outcome=${{ needs.select.outputs.outcome }}'
-  check_has "autofix publish select_reason" "${d}" 'publish_with_select_reason=${{ needs.select.outputs.reason }}'
-  check_has "autofix publish fix_status" "${d}" 'publish_with_fix_status=${{ needs.fix.outputs.status }}'
-  check_has "autofix publish fix_summary" "${d}" 'publish_with_fix_summary=${{ needs.fix.outputs.summary }}'
-  check_has "autofix publish verify_result" "${d}" 'publish_with_verify_result=${{ needs.verify.result }}'
-  check_has "autofix publish verify_reason" "${d}" 'publish_with_verify_reason=${{ needs.verify.outputs.reason }}'
-  check_has "autofix publish base_ref" "${d}" 'publish_with_base_ref=${{ github.ref_name }}'
-  check_has "autofix publish token from env" "${d}" 'publish_with_token=${{ env.GH_PIPELINES_TOKEN }}'
-  check_has "autofix publish run_url" "${d}" "publish_with_run_url="
-  check_has "autofix publish uses publish then notify" "${d}" "br4zz4/pipelines/actions/publish"
-}
-
-autofix_notify_step() {
-  # arrange
-  autofix_dump
-  d="${WORK}/autofix-dump"
-  # assert
-  check_has "autofix notify is the last publish step" "${d}" "publish_last=notify"
-  check_has "autofix notify runs always" "${d}" "notify_if=\${{ always() }}"
-  check_has "autofix notify kind" "${d}" "notify_with_kind=autofix"
-  check_has "autofix notify environment is issue" "${d}" "notify_with_environment=issue"
-  check_has "autofix notify module falls back to unknown when select resolved no module" "${d}" "notify_with_module=\${{ needs.select.outputs.module != '' && needs.select.outputs.module || 'unknown' }}"
-  check_has "autofix notify tag carries the issue number" "${d}" 'notify_with_tag=#${{ needs.select.outputs.issue }}'
-  check_has "autofix notify status reads the publish outcome" "${d}" "notify_with_status="
-  check_has "autofix notify status falls back to failed" "${d}" "'failed'"
-}
 
 notify_action_declares_kind() {
   # arrange
@@ -2723,58 +2494,26 @@ print(d["jobs"]["e2e"]["runs-on"])'
   if [ "${got}" = "blacksmith-2vcpu-ubuntu-2404" ]; then ok "promote e2e runs on blacksmith-2vcpu-ubuntu-2404"; else ko "promote e2e runs on blacksmith-2vcpu-ubuntu-2404: got '${got}'"; fi
 }
 
-promote_report_downloads() {
+promote_job_graph() {
   # arrange
   expr='import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
-steps = d["jobs"]["report"]["steps"]
-downloads = [s for s in steps if str(s.get("uses", "")).startswith("actions/download-artifact@")]
-print("patterns=" + str(any("pattern" in (s.get("with") or {}) for s in steps)))
-print("downloads=" + str(len(downloads)))
-for hook in ("regression", "e2e"):
-    found = [s for s in downloads if (s.get("with") or {}).get("name") == "failures-" + hook]
-    print(hook + "_download=" + str(len(found)))
-    if not found:
-        continue
-    step = found[0]
-    path = step["with"].get("path")
-    print(hook + "_path=" + str(path))
-    print(hook + "_if=" + str(step.get("if")))
-    print(hook + "_continue=" + str(step.get("continue-on-error")))
-    critical = [s for s in steps if str(s.get("uses", "")).startswith("br4zz4/pipelines/actions/critical@") and (s.get("with") or {}).get("hook") == hook]
-    print(hook + "_critical=" + str(len(critical)))
-    if critical:
-        w = critical[0]["with"]
-        print(hook + "_failures_coherent=" + str(w.get("failures") == str(path) + "/failures.md"))
-        print(hook + "_output_coherent=" + str(w.get("output") == str(path) + "/output.log"))
-        print(hook + "_critical_if=" + str(critical[0].get("if")))
-paths = [(s.get("with") or {}).get("path") for s in downloads]
-print("distinct_paths=" + str(len(set(paths)) == len(paths)))
-print("uploads=" + ",".join(sorted(str((s.get("with") or {}).get("name")) for j in ("regression", "e2e") for s in d["jobs"][j]["steps"] if str(s.get("uses", "")).startswith("actions/upload-artifact@"))))'
+j = d["jobs"]
+print("jobs=" + " ".join(sorted(j)))
+print("promote_needs=" + ",".join(sorted(j["promote"]["needs"])))
+print("notify_needs=" + ",".join(sorted(j["notify"]["needs"])))'
   # act
   got="$(yaml_eval "${expr}" "${PROMOTE_WORKFLOW}")"
-  echo "${got}" > "${WORK}/report-dump"
+  printf '%s\n' "${got}" > "${WORK}/promote-graph"
   # assert
-  check_has "promote report has no download with a pattern" "${WORK}/report-dump" "patterns=False"
-  check_has "promote report has exactly two downloads" "${WORK}/report-dump" "downloads=2"
-  check_has "promote report downloads distinct paths" "${WORK}/report-dump" "distinct_paths=True"
-  check_has "promote regression and e2e upload the artifacts the report downloads" "${WORK}/report-dump" "failures-e2e,failures-regression"
-  for hook in regression e2e; do
-    check_has "promote report downloads failures-${hook} by name" "${WORK}/report-dump" "${hook}_download=1"
-    check_has "promote report downloads failures-${hook} into failures/${hook}" "${WORK}/report-dump" "${hook}_path=failures/${hook}"
-    check_has "promote report downloads failures-${hook} only when ${hook} failed" "${WORK}/report-dump" "${hook}_if=\${{ needs.${hook}.result == 'failure' }}"
-    check_has "promote report download of ${hook} tolerates a missing artifact" "${WORK}/report-dump" "${hook}_continue=True"
-    check_has "promote report has one critical ${hook} step" "${WORK}/report-dump" "${hook}_critical=1"
-    check_has "promote critical ${hook} failures input matches the download path" "${WORK}/report-dump" "${hook}_failures_coherent=True"
-    check_has "promote critical ${hook} output input matches the download path" "${WORK}/report-dump" "${hook}_output_coherent=True"
-    check_has "promote critical ${hook} runs only when ${hook} failed" "${WORK}/report-dump" "${hook}_critical_if=\${{ needs.${hook}.result == 'failure' }}"
-  done
+  check_has "promote has exactly the regression, e2e, promote and notify jobs" "${WORK}/promote-graph" "jobs=e2e notify promote regression"
+  check_has "promote job needs regression and e2e" "${WORK}/promote-graph" "promote_needs=e2e,regression"
+  check_has "notify job needs regression, e2e and promote" "${WORK}/promote-graph" "notify_needs=e2e,promote,regression"
 }
 
 PACKAGES_PY="${ROOT}/actions/packages/packages.py"
 PACKAGES_SH="${ROOT}/actions/packages/packages.sh"
 PACKAGES_ACTION="${ROOT}/actions/packages/action.yml"
-AUTOFIX_WORKFLOW="${ROOT}/.github/workflows/autofix.yml"
 
 packages_fakebin() {
   b="${1}/bin"
@@ -3059,30 +2798,9 @@ print("order=" + str(bool(ok)))'
   # act
   got="$(yaml_eval "${expr}" "${STEP_ACTION}")"
   # assert
-  case "${got}" in *"uses=br4zz4/pipelines/actions/packages@v2"*) ok "step has a packages step using actions/packages@v2";; *) ko "step has a packages step using actions/packages@v2: '${got}'";; esac
+  case "${got}" in *"uses=br4zz4/pipelines/actions/packages@v3"*) ok "step has a packages step using actions/packages@v3";; *) ko "step has a packages step using actions/packages@v3: '${got}'";; esac
   case "${got}" in *'hooks=${{ inputs.step }}'*) ok "step packages hooks reads inputs.step";; *) ko "step packages hooks reads inputs.step: '${got}'";; esac
   case "${got}" in *"order=True"*) ok "step packages runs after cache and before setup";; *) ko "step packages runs after cache and before setup: '${got}'";; esac
-}
-
-autofix_fix_wires_packages() {
-  # arrange
-  expr='import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-steps = d["jobs"]["fix"]["steps"]
-names = [s.get("name") for s in steps]
-p = [s for s in steps if s.get("name") == "packages"]
-print("uses=" + (str(p[0].get("uses")) if p else "missing"))
-print("hooks=" + (str((p[0].get("with") or {}).get("hooks")) if p else "missing"))
-print("save=" + (str((p[0].get("with") or {}).get("save")) if p else "missing"))
-ok = p and "checkout" in names and "agent" in names and names.index("checkout") < names.index("packages") < names.index("agent")
-print("order=" + str(bool(ok)))'
-  # act
-  got="$(yaml_eval "${expr}" "${AUTOFIX_WORKFLOW}")"
-  # assert
-  case "${got}" in *"uses=br4zz4/pipelines/actions/packages@v2"*) ok "autofix fix has a packages step using actions/packages@v2";; *) ko "autofix fix has a packages step using actions/packages@v2: '${got}'";; esac
-  case "${got}" in *"hooks=lint,test"*) ok "autofix fix packages hooks are lint,test";; *) ko "autofix fix packages hooks are lint,test: '${got}'";; esac
-  case "${got}" in *"save=false"*) ok "autofix fix packages does not save the cache";; *) ko "autofix fix packages does not save the cache: '${got}'";; esac
-  case "${got}" in *"order=True"*) ok "autofix fix packages runs after checkout and before agent";; *) ko "autofix fix packages runs after checkout and before agent: '${got}'";; esac
 }
 
 hook_step_unset
@@ -3140,19 +2858,12 @@ notify_kind_defaults_to_deploy
 notify_invalid_status_with_promote_kind
 notify_promote_annotation_levels
 notify_action_declares_kind
-notify_autofix_case opened opened "🔧" notice
-notify_autofix_case gave-up "gave up" "🏳️" notice
-notify_autofix_case rejected rejected "🚫" notice
-notify_autofix_markers_distinct
-notify_autofix_invalid_status
-notify_autofix_failed_is_error
-autofix_workflow_shape
-autofix_select_job
-autofix_fix_job
-autofix_verify_job
-autofix_verify_order
-autofix_publish_job
-autofix_notify_step
+notify_triage_case opened opened "🔧" notice
+notify_triage_case gave-up "gave up" "🏳️" notice
+notify_triage_case rejected rejected "🚫" notice
+notify_triage_markers_distinct
+notify_triage_invalid_status
+notify_triage_failed_is_error
 deploy_lean_job verify
 deploy_lean_job record
 deploy_services_input_only
@@ -3175,7 +2886,6 @@ deploy_record_dispatches_promote_on_staging_success
 deploy_promote_step_retries_dispatch
 deploy_promote_step_first_attempt_has_no_wait
 deploy_promote_step_fails_after_deadline
-deploy_has_incident_job_on_production_failure
 step_exports_previous_tag_to_hook
 deploy_preflight_outputs_previous
 deploy_jobs_pass_previous_tag
@@ -3244,12 +2954,11 @@ packages_sh_cold
 packages_sh_without_apt
 packages_action_wiring
 step_wires_packages
-autofix_fix_wires_packages
 workers_values
 workers_registry_missing
 step_wires_workers
 promote_e2e_runner
-promote_report_downloads
+promote_job_graph
 
 echo "${PASSED} passed, ${FAILED} failed"
 [ "${FAILED}" -eq 0 ]

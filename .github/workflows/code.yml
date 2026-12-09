@@ -69,7 +69,7 @@ jobs:
         with:
           submodules: recursive
       - name: lint
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: code
@@ -89,7 +89,7 @@ jobs:
         with:
           submodules: recursive
       - name: audit
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: code
@@ -135,7 +135,7 @@ jobs:
             echo "sha=" >> "${GITHUB_OUTPUT}"
           fi
       - name: test
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: code

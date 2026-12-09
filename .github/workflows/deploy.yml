@@ -3,7 +3,6 @@
 # and production only raises what staging recorded. It never builds.
 #
 #   preflight ─► apply ─► deployment ∥ migrate ─► rollout ─► verify ─► record ─► notify
-#                                                                              └► incident
 #
 # `record` also dispatches this same workflow on the failed ref with `rollback_to`
 # when the release failed: the deploy then raises the last release recorded green,
@@ -114,13 +113,13 @@ jobs:
           RESTRICTED_KEY: ${{ secrets.WARD_KEY_RESTRICTED }}
         run: test -n "${RESTRICTED_KEY}" || { echo "::error::production needs the restricted vault key, so create the WARD_KEY_<NS>_RESTRICTED secret in the repository and a ::restricted vault"; exit 1; }
       - name: requirements
-        uses: br4zz4/pipelines/actions/requirements@v2
+        uses: br4zz4/pipelines/actions/requirements@v3
         with:
           tag: ${{ inputs.tag }}
           strict: ${{ inputs.rollback_of == '' }}
       - name: staging record
         if: inputs.environment == 'production'
-        uses: br4zz4/pipelines/actions/resolve@v2
+        uses: br4zz4/pipelines/actions/resolve@v3
         with:
           environment: ${{ inputs.require_promoted && 'promoted' || 'staging' }}
           module: ${{ inputs.module }}
@@ -131,14 +130,14 @@ jobs:
         run: echo "forced - promote skipped for ${{ inputs.tag }}" >> "${GITHUB_STEP_SUMMARY}"
       - name: rollback target
         if: inputs.rollback_of != ''
-        uses: br4zz4/pipelines/actions/resolve@v2
+        uses: br4zz4/pipelines/actions/resolve@v3
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
           tag: ${{ inputs.tag }}
       - name: apply needed
         id: apply
-        uses: br4zz4/pipelines/actions/apply-needed@v2
+        uses: br4zz4/pipelines/actions/apply-needed@v3
         with:
           force: ${{ inputs.rollback_of != '' }}
           environment: ${{ inputs.environment }}
@@ -158,7 +157,7 @@ jobs:
           submodules: recursive
           ref: ${{ inputs.tag }}
       - name: apply
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -187,7 +186,7 @@ jobs:
           submodules: recursive
           ref: ${{ inputs.tag }}
       - name: deployment
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -213,7 +212,7 @@ jobs:
           submodules: recursive
           ref: ${{ inputs.tag }}
       - name: migrate
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -239,7 +238,7 @@ jobs:
           submodules: recursive
           ref: ${{ inputs.tag }}
       - name: rollout
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -269,7 +268,7 @@ jobs:
           ref: ${{ inputs.tag }}
       - name: verify
         id: verify
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -304,7 +303,7 @@ jobs:
       detail: ${{ steps.rollback.outputs.detail }}
     steps:
       - name: record
-        uses: br4zz4/pipelines/actions/record@v2
+        uses: br4zz4/pipelines/actions/record@v3
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
@@ -315,7 +314,7 @@ jobs:
       - name: rollback
         id: rollback
         if: ${{ !cancelled() && inputs.rollback_of == '' && (needs.deployment.result == 'failure' || needs.migrate.result == 'failure' || needs.rollout.result == 'failure' || needs.verify.result == 'failure') }}
-        uses: br4zz4/pipelines/actions/rollback@v2
+        uses: br4zz4/pipelines/actions/rollback@v3
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
@@ -350,7 +349,7 @@ jobs:
           scopes: ${{ inputs.vault }}:secrets.ci.common
       - name: sentry-release
         if: inputs.sentry_org != '' && needs.verify.result == 'success'
-        uses: br4zz4/pipelines/actions/sentry-release@v2
+        uses: br4zz4/pipelines/actions/sentry-release@v3
         with:
           command: deploy
           org: ${{ inputs.sentry_org }}
@@ -361,32 +360,6 @@ jobs:
           app_url: ${{ needs.verify.outputs.url }}
           vault: ${{ inputs.vault }}
           token: ${{ env.SENTRY_AUTH_TOKEN }}
-  incident:
-    name: incident
-    needs: [ preflight, apply, deployment, migrate, rollout, verify ]
-    if: ${{ always() && inputs.environment == 'production' && inputs.promote_enabled && contains(needs.*.result, 'failure') }}
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 5
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          submodules: recursive
-      - name: secrets
-        uses: br4zz4/setup-ward@v1
-        with:
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}
-          scopes: ${{ inputs.vault }}:secrets.ci.common
-      - name: incident
-        uses: br4zz4/pipelines/actions/critical@v2
-        with:
-          command: incident
-          module: ${{ inputs.module }}
-          tag: ${{ inputs.tag }}
-          run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          token: ${{ env.GH_PIPELINES_TOKEN }}
   notify:
     name: notify
     needs: [ preflight, apply, deployment, migrate, rollout, verify, record ]
@@ -433,7 +406,7 @@ jobs:
             fi
           fi
       - name: notify
-        uses: br4zz4/pipelines/actions/notify@v2
+        uses: br4zz4/pipelines/actions/notify@v3
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}

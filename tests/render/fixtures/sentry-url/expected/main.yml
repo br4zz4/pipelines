@@ -17,7 +17,7 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v2
+        uses: br4zz4/pipelines/actions/conform@v3
         with:
           mode: check
           vault: has_warranty
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - name: detect
         id: detect
-        uses: br4zz4/pipelines/actions/detect@v2
+        uses: br4zz4/pipelines/actions/detect@v3
   split:
     name: build / split
     needs: [ conform, detect ]
@@ -56,7 +56,7 @@ jobs:
           key: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
           scopes: has_warranty:secrets.ci.common
       - name: split
-        uses: br4zz4/pipelines/actions/split@v2
+        uses: br4zz4/pipelines/actions/split@v3
         with:
           changes: ${{ needs.detect.outputs.changes }}
           token: ${{ env.GH_PIPELINES_TOKEN }}

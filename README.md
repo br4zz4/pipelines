@@ -96,14 +96,14 @@ flowchart LR
    never reports.
 
 Run the generator by hand with
-`python3 actions/conform/render.py --root <project> [--ref v2]`: `--ref` is the tag of this
+`python3 actions/conform/render.py --root <project> [--ref v3]`: `--ref` is the tag of this
 repository the workflows call, and `conform` passes the tag it was itself called with.
 The `::restricted` vault is optional until a project has production secrets; without it a
 production dispatch stops in `preflight` asking for the restricted key.
 
 A pre-release tag is cut with `sh tasks/release.sh <name> --push`: it is a
 commit with every internal reference rewritten to the tag, so a consumer on the pre-release
-never reaches code of `v2`.
+never reaches code of `v3`.
 
 ## Promote
 
@@ -113,7 +113,6 @@ staging deploy starts no promote. It runs for the release tag and sends that sam
 
 ```
 deploy (staging, tag push) ─► promote: regression ∥ e2e ─┬─► promoted ─► deploy (production)
-                                                          └─► failed ───► Critical issue
 ```
 
 - **`regression`** — hook `run/regression` (or `ci/checks/regression.sh`): the whole suite and the
@@ -132,10 +131,6 @@ deploy (staging, tag push) ─► promote: regression ∥ e2e ─┬─► promo
 - **Outcomes** — `promoted` (records an `promoted` deployment and dispatches the production deploy),
   `superseded` (a newer release is green in staging, or production already runs a newer one),
   `capped` (`max_per_day` promotions in the last 24 hours) and `failed`.
-- **Critical issue** — a failed hook opens `bug: <module> <hook> failed on <tag>` labelled
-  `urgency:critical` and `module:<m>` (the same open issue gets a comment instead of a new one).
-  When an `autofix` pull request landed since the last promoted release it also gets
-  `autofix:blocked`. A failed production deploy opens the same issue, always `autofix:blocked`.
 - **Production** — with `promote` on, the production `preflight` requires the `promoted` record;
   a manual dispatch needs `force: true`. The GitHub environment `production` must not require
   reviewers, or the automatic dispatch waits for an approval.
@@ -166,43 +161,6 @@ Sentry.init { |config| config.release = ENV["SENTRY_RELEASE"] }
 
 A Sentry failure never fails a Build or a Deploy. Without the key, the workflows are generated exactly as before.
 
-## Autofix
-
-A project that adds an `autofix` key to `.github/modules.json` fixes its Critical issues by itself. Every issue labelled
-`urgency:critical` (and `module:<m>`) is handed, masked, to an isolated Claude agent; the pipeline opens a pull request only
-after proving that the regression test fails before the fix and passes after it, and turns on automerge:
-
-```json
-{
-  "sentry": { "org": "brazza-tech", "project": "has_warranty" },
-  "autofix": { "max_per_day": 20, "sentry": { "min_events": 5 } }
-}
-```
-
-`autofix.sentry` is optional: it adds `sentry-intake.yml`, which turns recent Sentry errors into Critical issues (it needs the
-top-level `sentry` key). Outcomes are `opened`, `gave up`, `rejected` and `failed`; the last three comment on the issue and label
-it `autofix:failed`. `autofix:blocked` keeps a human in charge. See [docs/contract.md](docs/contract.md#autofix) for the rules.
-
-Manual steps for the owner:
-
-1. Turn on "Allow auto-merge" in the repository settings and require `check/pr` in the ruleset of `main`.
-2. Put `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) in `<ns>:secrets.ci.agent`.
-3. Keep `<ns>:secrets.ci.test` and `<ns>:secrets.<m>.code.test` to test values only.
-4. For the intake, put `SENTRY_AUTH_TOKEN` (an Internal Integration token: `project:read`, `event:read`, `event:write` for the intake note, plus `project:releases` and `org:read` for the releases) in `<ns>:secrets.ci.common`, next to `GH_PIPELINES_TOKEN`.
-5. Make sure each app reports `SENTRY_RELEASE` so the release names the module.
-6. The isolation of the ward key needs a `br4zz4/setup-ward` that supports `export-key`.
-
-## Fix run
-
-A project that adds a `fix` key to `.github/modules.json` (`"fix": {"max_per_day": 10}`) gets a generated `fix.yml`: an agent
-(the `anthropics/claude-code-action`, billed to the Claude subscription of `CLAUDE_CODE_OAUTH_TOKEN` in `<ns>:secrets.ci.agent`) that answers
-`@claude` in an issue or pull request, and takes over an issue labelled `fix:requested` (capped per day). It may touch what the Autofix may not (`e2e/`,
-`modules/<m>/infra`, `.project/`), never `.github/workflows/` or `.ward/`, and always ends in a draft pull request that a person reviews: no auto-merge.
-
-With the `fix` key, the Autofix hands the Critical issue over (label `fix:requested`, comment `[autofix] handed off to fix`) when it gives up,
-is rejected by the verify, fails, or finds the issue `autofix:blocked`. A failed Promote now quotes the tail of the hook output in the issue when the hook wrote no
-`failures.md`. The Claude GitHub App must be installed on the repository. See [docs/contract.md](docs/contract.md#fix-run).
-
 ## Enforcement
 
 `conform` is the first job of every run. It regenerates the workflows from the
@@ -229,12 +187,12 @@ everywhere else it only reports.
 | `infra.yml` | reusable | `validate` and `plan` of one module's infra side, in parallel |
 | `build.yml` | reusable | the checks, image and release tag of one module, started by a build tag |
 | `deploy.yml` | reusable | the deploy track of one release in one environment |
-| `promote.yml` | reusable | `regression` and `e2e` of a staging release, then `promote` or a Critical issue |
+| `promote.yml` | reusable | `regression` and `e2e` of a staging release, then `promote` |
 | `self.yml` | — | this repository checks itself |
 
 Actions: `conform` (and `render.py`), `detect`, `split`, `target`, `releases`, `rollback`, `reuse`, `step`
 (secrets → toolchain → cache → setup → hook), `hook`, `tag` (next name), `stamp` (publish the release tag),
-`requirements`, `resolve`, `record`, `notify`, `gate`, `promote`, `critical`.
+`requirements`, `resolve`, `record`, `notify`, `gate`, `promote`.
 
 ## Requirements
 

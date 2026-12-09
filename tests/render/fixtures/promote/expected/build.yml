@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v2
+        uses: br4zz4/pipelines/actions/conform@v3
         with:
           mode: check
           vault: has_warranty
@@ -46,14 +46,14 @@ jobs:
           persist-credentials: false
       - name: target
         id: target
-        uses: br4zz4/pipelines/actions/target@v2
+        uses: br4zz4/pipelines/actions/target@v3
   build:
     name: build
     needs: [ conform, target ]
     concurrency:
       group: build-${{ needs.target.outputs.module }}
       cancel-in-progress: true
-    uses: br4zz4/pipelines/.github/workflows/build.yml@v2
+    uses: br4zz4/pipelines/.github/workflows/build.yml@v3
     with:
       module: ${{ needs.target.outputs.module }}
       vault: has_warranty

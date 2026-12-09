@@ -1,6 +1,6 @@
 # Contract
 
-What a repository must provide for `br4zz4/pipelines@v2` to run it, and what the
+What a repository must provide for `br4zz4/pipelines@v3` to run it, and what the
 pipelines guarantee in return. Everything is convention plus one file:
 `.github/modules.json`.
 
@@ -47,13 +47,7 @@ modules/<m>/infra/ci/deploy/{apply,deployment,migrate,rollout,verify}.sh
 | `promote.max_per_day` | integer ≥ 1, promotions allowed per 24 hours; absent means no limit. An unknown key is a render error |
 | `sentry` | object; its presence turns on the Sentry release and deploy marks (see Sentry releases); absent changes nothing |
 | `sentry.org`, `sentry.project` | required with `sentry`; slug `[a-z0-9][a-z0-9_-]*`. Every module of the project reports to the same Sentry project |
-| `sentry.url` | optional, default `https://sentry.io`; `https://…` without a trailing slash. An unknown key in `sentry` is a render error |
-| `autofix` | object; its presence turns on the generated `autofix.yml` (see Autofix); absent changes nothing |
-| `autofix.max_per_day` | integer ≥ 0, autofix runs allowed per 24 hours; absent or `0` means no limit |
-| `autofix.sentry` | object; its presence turns on the generated `sentry-intake.yml`; requires the top-level `sentry` key, which supplies `org`, `project` and `url` |
-| `autofix.sentry.schedule` | cron with 5 fields; default `0 * * * *` |
-| `autofix.sentry.environments` | non-empty list of Sentry environments; default `["production", "staging"]` |
-| `autofix.sentry.min_events` | integer ≥ 1, events in the last 24 hours; default `5`. An unknown key in `autofix` or `autofix.sentry` (`org`, `project` and `url` included) is a render error |
+| `sentry.url` | optional, default `https://sentry.io`; `https://…` without a trailing slash. An unknown key in `sentry` is a render error. The keys `autofix` and `fix`, removed in v3, are a render error |
 
 A module name matches `[a-z][a-z0-9_]*`: it is the tag prefix and a job id. The
 project namespace `<ns>` is read from `.ward/config.yaml`; the GitHub secrets are
@@ -217,15 +211,12 @@ releases ┴─► core: preflight ─► apply ─┬─► deployment ─┬�
 Generated only when the registry has the `promote` key.
 
 ```
-workflow_dispatch(tag) ─► target ─► promote.yml: regression ∥ e2e ─┬─► promote ─┐
-                                                                 └─► report ──┴─► notify
+workflow_dispatch(tag) ─► target ─► promote.yml: regression ∥ e2e ─► promote ─► notify
 ```
 
 - The `record` job of `deploy` dispatches `promote.yml` with the `tag` input only after a staging deploy verified
   green (`promote_enabled`, not a rollback). A failed staging deploy dispatches nothing, so no promote run exists.
   `promote.yml` has no `workflow_run` trigger: `workflow_dispatch` is the only way in.
-- The `incident` job lives in `deploy.yml` (reusable): with `promote_enabled`, when a production deploy has any
-  failed job, it opens the Critical issue through `actions/critical` (`command: incident`).
 - `target` reads the `tag` input, checks its shape and module, and takes the
   `release_url` from the green staging record; without one it fails with `verify wrote no release_url for <tag>`.
 - `regression` and `e2e` run in parallel; the concurrency group `promote-<module>` cancels a run in progress.
@@ -233,10 +224,6 @@ workflow_dispatch(tag) ─► target ─► promote.yml: regression ∥ e2e ─�
   not this tag, or production already runs a newer one, compared as date then integer `NNN`), `capped` (`max_per_day`
   releases promoted in the last 24 hours) or `promoted`: it records a `promoted` deployment (payload `{module, tag}`)
   and dispatches `deploy.yml` on the tag with `environment=production`.
-- `report` runs when a hook failed and opens (or comments on) the Critical issue
-  `bug: <module> <hook> failed on <tag>`, labelled `urgency:critical` and `module:<m>`, plus `autofix:blocked` when a
-  pull request labelled `autofix` was merged since the last promoted release. It uses `GH_PIPELINES_TOKEN`, so the
-  `labeled` event starts workflows. The `incident` job of `deploy` does the same for a failed production deploy, always `autofix:blocked`.
 - `regression` and `e2e` never see `GH_PIPELINES_TOKEN` or `secrets.ci.common`; `tasks/check.py` enforces it.
 - `notify` reports `promoted`, `superseded`, `capped` or `failed`.
 
@@ -268,120 +255,11 @@ fails the Build or the Deploy, and the token is masked before any call.
 - The `build` hook is the bridge to the app: it passes `SENTRY_RELEASE` to the image (`--build-arg`) and the app uses it as the
   SDK `release`.
 
-## Autofix
-
-Only with the `autofix` key in the registry. `render.py` writes `autofix.yml` and, with `autofix.sentry`, `sentry-intake.yml`;
-`conform` compares both and does not count them as extra workflows. Without the key the other workflows render byte for byte as before.
-
-**`autofix.yml`** runs on `issues: labeled` and `workflow_dispatch(issue)`. Its job `autofix` runs only when the label is
-`urgency:critical` (or on a dispatch) and calls the reusable `autofix.yml` with `vault`, `issue`, `event`, `sender`, `max_per_day`
-and `modules` (`{"<m>":{"code":"<dir>","services":"<csv>"}}`). The concurrency group is `autofix-<issue>` with
-`cancel-in-progress: false`, so two runs of one issue queue and different issues run in parallel.
-
-```
-select ─► fix ─► verify ─► publish
-```
-
-| job | secrets it sees | what it does |
-|---|---|---|
-| `select` | `GITHUB_TOKEN` with `contents: read`, `issues: write`, `pull-requests: read`, `actions: read` | validates the issue, dedups, applies the cap, resolves the module, writes the masked `.autofix/issue.json` (artifact `issue`); `issues: write` is for its refusal comments |
-| `fix` | `<ns>:secrets.ci.agent` (`CLAUDE_CODE_OAUTH_TOKEN`), `<ns>:secrets.ci.test`, `<ns>:secrets.<m>.code.test` | runs Claude Code, writes `.autofix/result.json` and `.autofix/fix.patch` (artifact `autofix`) |
-| `verify` | `<ns>:secrets.ci.test`, `<ns>:secrets.<m>.code.test` | clean checkout, scope, red, green, lint |
-| `publish` | `<ns>:secrets.ci.common` (`GH_PIPELINES_TOKEN`, `NOTIFY_WEBHOOK_URL`) | branch, pull request and automerge, or a comment and a label; `notify` |
-
-**Isolation.** `select`, `fix` and `verify` never see `GH_PIPELINES_TOKEN`, `SENTRY_AUTH_TOKEN` or `secrets.ci.common`. `fix` and
-`verify` read their ward scopes with `export-key: 'false'`, so `WARD_KEY_<NS>` is not exported; every checkout uses
-`persist-credentials: false`; `select`, `fix`, `verify` and `publish` declare `contents: read` (`select` adds `issues: write`,
-`pull-requests: read` and `actions: read`). `agent.sh` fails with `agent environment leaks <name>` when `GH_PIPELINES_TOKEN`,
-`SENTRY_AUTH_TOKEN`, `GITHUB_TOKEN` or a `WARD_KEY_*` is set, or the git remote carries a credential. `ci-hook` runs a copy of the
-base `run/<step>` (or `ci/checks/<step>.sh`) for `lint` and `test` only, without `CLAUDE_CODE_OAUTH_TOKEN`. `tasks/check.py`
-enforces these rules on the reusable. `export-key` isolates the key only when `br4zz4/setup-ward` supports the input; with an
-older version the input is ignored and the key stays exported.
-
-**Selection.** In order, each refusal ends `select` as `skipped` (a reason in the summary) or `rejected` (a comment too):
-not an open `urgency:critical` issue; the sender needs `write`, `maintain` or
-`admin` (comment `[autofix] ignored: <login> cannot trigger the autofix`); `autofix:blocked` → outcome `blocked` (`blocked: needs a human`; handed off when the project has the `fix` key); exactly one `module:<m>` naming a module of the project
-(comment `[autofix] rejected: missing module:<m> label` or `unknown module '<m>'`); a pull request with head `fix/issue-<n>` in any
-state → `already attempted`; with `max_per_day > 0`, `autofix / fix` runs of the last 24 hours `>=` the cap → `daily cap
-reached (<n>/<max>)`. A dispatch skips the last two. `issue.json` keeps `number`, `title`, `body`, `labels` and the 20 last comments
-by `OWNER`, `MEMBER` or `COLLABORATOR`, every string masked; the body is cut at 20 000 characters and a comment at 4 000.
-
-**Patch scope** (`actions/patch`, `scope`). The patch is refused when it is empty (`empty patch`), touches `.github/`, `.ward/`, a
-`ci/` or `run/` directory, `mise.toml` or `<code_dir>/e2e/` (`forbidden path <file>`), touches a file outside `<code_dir>/`
-(`outside module <file>`), or when `result.json` lists no regression test (`empty tests`) or a test that is not in the patch
-(`test <file> not in patch`).
-
-**Proof, red → green** (`verify`). The `tests` command applies only the regression tests of `result.json` and runs the `test` hook: it must
-fail (`regression test passed before the fix` otherwise). The `full` command resets the checkout, applies the whole patch, and
-`test` (`test failed with the fix`) and `lint` (`lint failed with the fix`) must pass. A pull request exists only after both.
-
-**Outcomes** (`publish`, `if: always()` once `select` chose or rejected the issue):
-
-| outcome | when | effect |
-|---|---|---|
-| `opened` | `verify` succeeded | pushes `fix/issue-<n>` with `GH_PIPELINES_TOKEN` (so `check/pr` starts), opens the pull request with the label `autofix` and `Fixes #<n>` against the ref of the run, enables `gh pr merge --auto --merge`, comments `[autofix] opened <pr url>` |
-| `gave up` | the agent returned `gave_up` | comment `[autofix] gave up: <summary>`, label `autofix:failed` |
-| `rejected` | `select` rejected the issue or `verify` refused the patch | comment `[autofix] rejected: <reason> (<run url>)`, label `autofix:failed` |
-| `failed` | `fix` failed, timed out (30 minutes) or wrote no valid `result.json`, or `publish` errored | comment `[autofix] failed (<run url>)`, label `autofix:failed` |
-
-**Automerge** needs "Allow auto-merge" in the repository settings and `check/pr` required by the ruleset of `main`. Without the
-setting the pull request still opens and the comment becomes `[autofix] opened <pr url> (auto-merge unavailable: enable "Allow
-auto-merge")`. The merge closes the issue through `Fixes #<n>`. `notify` runs `if: always()` with `kind: autofix` and the outcome.
-
-**`sentry-intake.yml`** (with `autofix.sentry`) runs on the cron and `workflow_dispatch`, with the group `sentry-intake`, and has one job `intake`
-that reads `<ns>:secrets.ci.common` and calls `actions/sentry` with `org`, `project` and `url` from the top-level `sentry`,
-`environments` (csv), `min_events` and `modules`. It lists `GET {url}/api/0/organizations/{org}/issues/?project={project}` (unresolved,
-`level:[error,fatal]`, `firstSeen:-24h`, `times_seen:>=min_events`, `sort=freq`) and opens at most **5** Critical issues per run, most
-frequent first. The module is the first part of the `release` of the latest event; a release naming no module gets the note
-`[intake] skipped: release '<release>' names no module`. The issue is `bug: <SHORT-ID> <title>` (80 characters) labelled `urgency:critical`,
-`module:<m>` and `sentry`, opened with `GH_PIPELINES_TOKEN` so the `labeled` event starts the autofix.
-
-- **PII allow-list.** Only the issue fields `shortId`, `title`, `culprit`, `level`, `platform`, `count`, `firstSeen`, `lastSeen`; the event `release`,
-  `environment`, the tags `transaction`, `handled`, `mechanism`, `level`, `runtime`, `runtime.name`; exceptions (`type`, masked `value`, `mechanism.type`, frames with
-  `filename`, `module`, `function`, `lineno`, `colno`, `in_app` and the source context lines); the last 30 breadcrumbs
-  (`timestamp`, `category`, `level`, `message`). `user`, `ip_address`, `cookies`, `headers`, `request.data` and frame `vars` never
-  reach the issue, and every string goes through the same `mask` as the `critical` action (e-mails become `<email>`).
-- **Dedup.** The Sentry issue is skipped when a GitHub issue, open or closed, already carries its short id in the title, or when a
-  note starting with `[intake]` is there. The GitHub check is the reliable one.
-- **Note, best effort.** The note `[intake] #<n> <url>` on the Sentry issue needs a token allowed to comment; an organization
-  token gets a `403`, which is only a warning. Do not rely on it.
-- No candidate: `nothing to intake` in the summary.
-
-Ward: `SENTRY_AUTH_TOKEN` and `GH_PIPELINES_TOKEN` live in `<ns>:secrets.ci.common`; `CLAUDE_CODE_OAUTH_TOKEN` in `<ns>:secrets.ci.agent`. The test scopes
-hold only test values.
-
-## Fix run
-
-A project that adds `"fix": {"max_per_day": 10}` (default 10; 0 means no cap) to `.github/modules.json` gets a generated, self-contained
-`fix.yml` (the Claude GitHub App only accepts a workflow file identical to the one on the default branch, so it is not a `workflow_call`).
-It runs the `anthropics/claude-code-action` with `CLAUDE_CODE_OAUTH_TOKEN` read from `<ns>:secrets.ci.agent`.
-
-| trigger | condition | cap |
-|---|---|---|
-| `issue_comment` created, `pull_request_review_comment` created, `pull_request_review` submitted | body mentions `@claude`; the action itself requires `write` on the repository | none |
-| `issues` labeled | label `fix:requested` on an open issue | `fix.max_per_day` Fix runs per 24 hours, counted by the runs of `fix.yml` (`event=issues`, paged, the current run excluded) whose job `fix` ran its step `agent`; an unreadable API skips the run |
-
-- `actions/fix-run` decides (`select.py`), then loads `<ns>:secrets.ci.agent` and, when exactly one `module:<m>` label names a module
-  (or the project has one module), the toolchain, `<ns>:secrets.ci.test`, `<ns>:secrets.<m>.code.test` and `ci-hook`.
-- The agent may change the module code (including `e2e/`), `modules/<m>/infra` and `.project/`; it is denied `Edit`/`Write` on
-  `.github/workflows/**` and `.ward/**` and `gh pr merge`. `conform` fails any change to a generated workflow.
-- Mentions are defanged (`@x` → `@ x`) in every comment the pipeline posts, and `fix.yml` ignores comments starting with `[autofix]` or `[fix]`.
-- Output: a draft pull request from a branch `agent/…` with `Refs #<issue>`, or commits on the pull request it was mentioned in.
-  Never auto-merge, never the `autofix` label.
-- Git: the agent only reads (`status`, `diff`, `log`, `show`, `fetch`); it commits and pushes through the wrappers of the `claude-code-action`, which push only the session branch (the branch of the pull request it was mentioned in, or `agent/…`). A pull request from `agent/*` that changes `.ward/` fails `detect` (`the branch … changes .ward/`).
-- Only the mention `@claude` and the step `anthropics/claude-code-action` name the vendor.
-
-**Handoff.** A project with the `fix` key renders `handoff: true` in `autofix.yml`. The job `handoff` (needs `select`, `publish`) runs the
-action `handoff` with `GH_PIPELINES_TOKEN` (a PAT, so the `labeled` event starts `fix.yml`) when `select` ended `blocked`, or `select` ended
-`selected` and `publish` ended `gave up`, `rejected` or `failed`. It labels the issue `fix:requested` and comments
-`[autofix] handed off to fix`. A `select` refusal (`rejected`: missing or unknown module, sender without permission) is never handed off.
-
 ## Hook output
 
 For `regression` and `e2e`, `actions/hook` tees the output of the hook to its own stdout and writes it to
 `<code_dir>/tmp/artifacts/output.log` after replacing every environment value of 8 or more characters whose name matches
-`PASSWORD|PASS|PWD|SECRET|TOKEN|KEY|URL|DSN|CREDENTIAL|AUTH|COOKIE|PRIVATE` (except `GITHUB_SERVER_URL`, `GITHUB_API_URL`, `GITHUB_GRAPHQL_URL`) with `<redacted>`; the exit code of the hook is kept. The artifact `failures-<hook>` carries it. `critical open` quotes
-`failures.md` when there is one, else the last 300 lines of `output.log` (masked, at most 20 000 characters) under `## output`.
+`PASSWORD|PASS|PWD|SECRET|TOKEN|KEY|URL|DSN|CREDENTIAL|AUTH|COOKIE|PRIVATE` (except `GITHUB_SERVER_URL`, `GITHUB_API_URL`, `GITHUB_GRAPHQL_URL`) with `<redacted>`; the exit code of the hook is kept. The artifacts `failures-<hook>` carry it, for whoever investigates the failed run.
 
 ## Gate — `check/pr`
 
@@ -422,8 +300,6 @@ The ward is the source of truth. GitHub holds `WARD_KEY_<NS>` and
 |---|---|
 | conform (fix), tag, notify | `<ns>:secrets.ci.common` — `GH_PIPELINES_TOKEN`, `NOTIFY_WEBHOOK_URL` |
 | Sentry release and deploy marks | `<ns>:secrets.ci.common` — `SENTRY_AUTH_TOKEN`, an Internal Integration (or organization) token with `project:releases` and `org:read`; missing only warns |
-| Autofix `publish` and the Sentry intake | `<ns>:secrets.ci.common` — `GH_PIPELINES_TOKEN`, `SENTRY_AUTH_TOKEN` (the intake; needs `project:read`, `event:read` and `event:write`, the last one to leave its note on the Sentry issue) |
-| Autofix `fix` | `<ns>:secrets.ci.agent` — `CLAUDE_CODE_OAUTH_TOKEN`, plus the test scopes, read with `export-key: 'false'` |
 | jobs in `test` / `staging` | `<ns>:secrets.ci.<env>` and `<ns>:secrets.<m>.<code\|infra>.<env>` |
 | jobs in `production` | `<ns>::restricted:secrets.ci.production` and `<ns>::restricted:secrets.<m>.<code\|infra>.production` |
 
@@ -480,7 +356,7 @@ the registry, read as `fromJSON(needs.detect.outputs.changes).core.any`.
   GitHub's limit.
 - A job-level `if` reads only `github`, `needs`, `inputs` and `vars`.
 - Relative `uses:` resolve against the caller's repository, so internal references are
-  absolute (`br4zz4/pipelines/...@v2`). The one exception is `./.github/actions/setup`,
+  absolute (`br4zz4/pipelines/...@v3`). The one exception is `./.github/actions/setup`,
   which must resolve in the project.
 - A reusable workflow cannot read `secrets` in a composite action, so actions take
   tokens as inputs.
@@ -488,7 +364,8 @@ the registry, read as `fromJSON(needs.detect.outputs.changes).core.any`.
   `tasks/check.py` enforces it, together with the naming rules, the closed workflow
   set and the retired names.
 - `examples/` is static documentation; a project copies and owns what it needs.
-- **Versioning:** the published tag is `v2`. The format of the generated workflows
-  does not change inside `v2`; a change to it is a new major version. `v1` is frozen at its last commit with no
-  maintenance branch: a project migrates by regenerating with `--ref v2` and deleting `ci/deploy/rollback.sh`
-  (and its `rollback=` output). A dispatch on a tag from before the migration runs the `deploy.yml` of that tag.
+- **Versioning:** the published tag is `v3`. The format of the generated workflows
+  does not change inside `v3`; a change to it is a new major version. `v2` is frozen at its last commit with no
+  maintenance branch: a project migrates from `v2` by regenerating with `--ref v3` and deleting the `autofix` and `fix` keys of
+  `.github/modules.json` (`conform` flags `autofix.yml`, `fix.yml` and `sentry-intake.yml` as outside the standard, so delete them; the agents that fix Critical
+  issues now live in Paperclip, outside this repository). A dispatch on a tag from before the migration runs the `deploy.yml` of that tag.
