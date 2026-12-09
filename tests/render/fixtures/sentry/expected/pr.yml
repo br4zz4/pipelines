@@ -11,7 +11,7 @@ concurrency:
 jobs:
   conform:
     name: conform
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: checkout
@@ -28,7 +28,7 @@ jobs:
           key: ${{ github.event.pull_request.head.repo.full_name == github.repository && secrets.WARD_KEY_HAS_WARRANTY || '' }}
   detect:
     name: detect
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       changes: ${{ steps.detect.outputs.changes }}
@@ -46,7 +46,7 @@ jobs:
     name: core / changes
     needs: [ conform, detect ]
     if: ${{ fromJSON(needs.detect.outputs.changes).core.any }}
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       code: ${{ fromJSON(needs.detect.outputs.changes).core.code }}
@@ -83,7 +83,7 @@ jobs:
     name: engine / changes
     needs: [ conform, detect ]
     if: ${{ fromJSON(needs.detect.outputs.changes).engine.any }}
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       code: ${{ fromJSON(needs.detect.outputs.changes).engine.code }}
@@ -120,7 +120,7 @@ jobs:
     name: events / changes
     needs: [ conform, detect ]
     if: ${{ fromJSON(needs.detect.outputs.changes).events.any }}
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       code: ${{ fromJSON(needs.detect.outputs.changes).events.code }}
@@ -157,7 +157,7 @@ jobs:
     name: gateway / changes
     needs: [ conform, detect ]
     if: ${{ fromJSON(needs.detect.outputs.changes).gateway.any }}
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       code: ${{ fromJSON(needs.detect.outputs.changes).gateway.code }}
@@ -194,7 +194,7 @@ jobs:
     name: check/pr
     if: ${{ always() }}
     needs: [ conform, detect, core-changes, core-code, core-infra, engine-changes, engine-code, engine-infra, events-changes, events-code, events-infra, gateway-changes, gateway-code, gateway-infra ]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: gate
