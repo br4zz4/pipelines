@@ -107,7 +107,7 @@ never reaches code of `v3`.
 
 ## Runners
 
-A project chooses where its jobs run with `runners` in `.github/modules.json` (`small`, `large`, `production`; see `docs/contract.md`). The pipeline fixes the size of each job, the project maps sizes to runner labels, and a production Deploy always uses the `production` label. Without `runners` the Blacksmith labels stay. To fall back from self-hosted runners, declare `blacksmith-*` labels and render again.
+A project chooses where its jobs run with `runners` in `.github/modules.json` (`small`, `large`, `production`; see `docs/contract.md`). The pipeline fixes the size of each job, the project maps sizes to runner labels, and a production Deploy always uses the `production` label. Without `runners`, `small` and `large` are GitHub-hosted `ubuntu-24.04` (free for public repositories) and `production` stays on Blacksmith. To fall back from self-hosted runners, declare `blacksmith-*` labels and render again.
 
 ## Promote
 

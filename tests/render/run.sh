@@ -504,6 +504,27 @@ for fx in four-modules single-module no-restricted; do
   fi
 done
 
+echo "# runners: the default is the GitHub-hosted runner"
+fx=promote
+"${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/hosted-${fx}" >/dev/null 2>&1 || true
+if [ -f "${WORK}/hosted-${fx}/pr.yml" ] \
+  && "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/hosted-${fx}" ubuntu-24.04 \
+  && ! grep -rq 'runs-on: blacksmith' "${WORK}/hosted-${fx}"; then
+  pass "${fx} without runners puts ubuntu-24.04 in every generated runs-on"
+else
+  fail "${fx} without runners puts ubuntu-24.04 in every generated runs-on"
+fi
+mkdir -p "${WORK}/hosted-call/.github"
+cp -R "${FIXTURES}/promote/.ward" "${WORK}/hosted-call/.ward"
+printf '{"modules": {"core": {}}, "promote": {"max_per_day": 3}, "runners": {}}\n' > "${WORK}/hosted-call/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/hosted-call" --out "${WORK}/hosted-call-out" >/dev/null 2>&1 || true
+if [ -f "${WORK}/hosted-call-out/pr.yml" ] \
+  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/hosted-call-out" ubuntu-24.04 ubuntu-24.04 blacksmith-2vcpu-ubuntu-2404; then
+  pass "empty runners passes ubuntu-24.04 small and large, blacksmith production"
+else
+  fail "empty runners passes ubuntu-24.04 small and large, blacksmith production"
+fi
+
 echo "# runners: declared small and large"
 RUNNERS="${FIXTURES}/runners"
 status=0
@@ -560,7 +581,7 @@ cp -R "${RUNNERS}/.ward" "${WORK}/runners-small/.ward"
 printf '{"modules": {"core": {}}, "promote": {"max_per_day": 3}, "runners": {"small": "brazza-2gb"}}\n' > "${WORK}/runners-small/.github/modules.json"
 "${PY}" "${RENDER}" --root "${WORK}/runners-small" --out "${WORK}/runners-small-out" >/dev/null 2>&1 || true
 if [ -f "${WORK}/runners-small-out/pr.yml" ] \
-  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners-small-out" brazza-2gb blacksmith-4vcpu-ubuntu-2404 blacksmith-2vcpu-ubuntu-2404; then
+  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners-small-out" brazza-2gb ubuntu-24.04 blacksmith-2vcpu-ubuntu-2404; then
   pass "missing large and production fall back to the defaults"
 else
   fail "missing large and production fall back to the defaults"
