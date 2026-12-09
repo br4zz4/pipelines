@@ -182,7 +182,7 @@ def check_workflow(path):
                 set((job.get("with") or {}).keys()),
                 set((job.get("secrets") or {}).keys()),
             )
-        runner_problem(where, job.get("runs-on"), set())
+        runner_problem(where, job.get("runs-on"), set(), os.path.basename(path) == "deploy.yml")
 
 
 PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'staging'}}"
@@ -191,10 +191,10 @@ PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'st
 RUNNER_EXPRESSION = re.compile(r"^\$\{\{(.*)\}\}$", re.DOTALL)
 RUNNER_INPUTS = {"runner_small", "runner_large", "runner_production", "environment"}
 EXPRESSION_INPUT = re.compile(r"inputs\.([A-Za-z0-9_]+)")
-EXPRESSION_REST = re.compile(r"inputs\.[A-Za-z0-9_]+|'[a-z]*'|==|!=|&&|\|\||\s")
+EXPRESSION_REST = re.compile(r"inputs\.[A-Za-z0-9_]+|'[a-z0-9-]*'|==|!=|&&|\|\||[()]|\s")
 
 
-def allowed_runner(value, declared):
+def allowed_runner(value, declared, production=False):
     value = str(value)
     if value.startswith(("blacksmith-", "ubuntu-")) or value in declared:
         return True
@@ -203,14 +203,18 @@ def allowed_runner(value, declared):
         return False
     body = expression.group(1)
     names = set(EXPRESSION_INPUT.findall(body))
-    return bool(names) and names <= RUNNER_INPUTS and EXPRESSION_REST.sub("", body) == ""
+    if "runner_production" in names and not production:
+        return False
+    if not names & {"runner_small", "runner_large", "runner_production"}:
+        return False
+    return names <= RUNNER_INPUTS and EXPRESSION_REST.sub("", body) == ""
 
 
-def runner_problem(where, runner, declared):
+def runner_problem(where, runner, declared, production=False):
     if runner is None:
         return
     values = [runner] if isinstance(runner, str) else list(runner or [])
-    if not all(allowed_runner(value, declared) for value in values):
+    if not all(allowed_runner(value, declared, production) for value in values):
         fail(where, f"`runs-on: {runner}` is not a known runner (blacksmith-*, ubuntu-*, inputs.runner_*, or a label declared in modules.json runners)")
 
 
@@ -223,7 +227,7 @@ def declared_runners(directory):
     runners = registry.get("runners")
     if not isinstance(runners, dict):
         return set()
-    return {value for value in runners.values() if isinstance(value, str)}
+    return {value for key, value in runners.items() if key != "production" and isinstance(value, str)}
 
 
 def node20_problems(origin, text):
@@ -401,7 +405,7 @@ def check_consumers(directory):
     for path in paths:
         for job_id, job in (load(path).get("jobs") or {}).items():
             where = f"{path}#{job_id}"
-            runner_problem(where, job.get("runs-on"), declared)
+            runner_problem(where, job.get("runs-on"), declared, os.path.basename(path) == "deploy.yml")
             if job.get("uses"):
                 check_uses(
                     where,

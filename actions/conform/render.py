@@ -20,6 +20,7 @@ DEFAULT_RUNNERS = {
     "large": "blacksmith-4vcpu-ubuntu-2404",
     "production": "blacksmith-2vcpu-ubuntu-2404",
 }
+HOSTED_PREFIXES = ("blacksmith-", "ubuntu-")
 RUNNER_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 CODE_CHECKS = ("lint", "audit", "test")
 INFRA_CHECKS = ("validate", "plan")
@@ -157,6 +158,9 @@ def runners_config(registry):
             raise RenderError(f"runners: unknown key '{key}' (allowed: {allowed})")
         if not isinstance(value, str) or not RUNNER_LABEL.match(value):
             raise RenderError(f"runners: {key} must be a runner label matching [A-Za-z0-9][A-Za-z0-9._-]*")
+    production = config.get("production")
+    if production is not None and not production.startswith(HOSTED_PREFIXES):
+        raise RenderError("runners: production must be a hosted runner (blacksmith-* or ubuntu-*), never a self-hosted label")
     return {**DEFAULT_RUNNERS, **config}, True
 
 
