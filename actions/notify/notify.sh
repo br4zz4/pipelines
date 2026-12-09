@@ -1,7 +1,7 @@
 #!/bin/sh
 # notify.sh — summary always; webhook only when configured. A failure here never
-# reverts a deploy. KIND is `deploy` (default), `promote` or `autofix`. STATUS is `ok`,
-# `failed`, `rolled back`, `promoted`, `superseded`, `capped`, `opened`, `gave up` or `rejected`.
+# reverts a deploy. KIND is `deploy` (default), or `promote`. STATUS is `ok`,
+# `failed`, `rolled back`, `promoted`, `superseded` or `capped`.
 set -eu
 
 ENV_NAME="${ENVIRONMENT:?ENVIRONMENT is not set}"

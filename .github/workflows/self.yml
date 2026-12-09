@@ -62,27 +62,6 @@ jobs:
       - name: promote
         run: sh tests/promote/run.sh
 
-      - name: issue
-        run: sh tests/issue/run.sh
-
-      - name: agent
-        run: sh tests/agent/run.sh
-
-      - name: fix-run
-        run: sh tests/fix_run/run.sh
-
-      - name: handoff
-        run: sh tests/handoff/run.sh
-
-      - name: patch
-        run: sh tests/patch/run.sh
-
-      - name: publish
-        run: sh tests/publish/run.sh
-
-      - name: sentry
-        run: sh tests/sentry/run.sh
-
       - name: sentry-release
         run: sh tests/sentry_release/run.sh
 

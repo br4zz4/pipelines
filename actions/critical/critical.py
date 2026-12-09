@@ -6,9 +6,6 @@ Subcommands:
   incident  --module M --tag T [--run-url URL]
 
 A Critical issue is labelled `urgency:critical` and `module:<m>`. The label
-`autofix:blocked` is added when a pull request labelled `autofix` was merged
-between the last tag recorded as `promoted` for the module and the failing tag,
-and always for an incident (the agent never touches infrastructure).
 An open issue with the same title prefix gets a comment instead of a new issue.
 
 Output (GITHUB_OUTPUT): `issue`.
@@ -25,7 +22,7 @@ import tempfile
 
 LIMIT = 20000
 OUTPUT_LINES = 300
-LABEL_COLORS = {"urgency:critical": "B60205", "autofix:blocked": "FBCA04"}
+LABEL_COLORS = {"urgency:critical": "B60205"}
 MODULE_COLOR = "1D76DB"
 NO_FAILURES = "no failures.md was written; see the run"
 
@@ -83,27 +80,6 @@ def payload(deployment):
         except json.JSONDecodeError:
             return {}
     return value
-
-
-def last_promoted(module):
-    for deployment in gh_json(f"repos/{repo()}/deployments?environment=promoted&per_page=100") or []:
-        data = payload(deployment)
-        if data.get("module") == module and data.get("tag"):
-            return data["tag"]
-    return ""
-
-
-def blocked(module, tag):
-    base = last_promoted(module)
-    if not base:
-        return False
-    compare = gh_json(f"repos/{repo()}/compare/{base}...{tag}") or {}
-    for commit in compare.get("commits", []):
-        for pull in gh_json(f"repos/{repo()}/commits/{commit['sha']}/pulls") or []:
-            labels = {label.get("name") for label in pull.get("labels", [])}
-            if "autofix" in labels and pull.get("merged_at"):
-                return True
-    return False
 
 
 def ensure_labels(names):
@@ -175,9 +151,8 @@ def failure_section(args):
     return ["## output", "", fence, output, fence]
 
 
-def labels_for(module, is_blocked):
-    labels = ["urgency:critical", f"module:{module}"]
-    return labels + ["autofix:blocked"] if is_blocked else labels
+def labels_for(module):
+    return ["urgency:critical", f"module:{module}"]
 
 
 def open_issue(args):
@@ -194,7 +169,7 @@ def open_issue(args):
             "",
         ]
     )
-    return publish(prefix, prefix + args.tag, text, labels_for(args.module, blocked(args.module, args.tag)))
+    return publish(prefix, prefix + args.tag, text, labels_for(args.module))
 
 
 def incident(args):
@@ -206,11 +181,9 @@ def incident(args):
             f"- run: {args.run_url}",
             f"- tag: {args.tag}",
             "",
-            "Infrastructure is out of the autofix scope: a person has to look at it.",
-            "",
         ]
     )
-    return publish(prefix, prefix + args.tag, text, labels_for(args.module, True))
+    return publish(prefix, prefix + args.tag, text, labels_for(args.module))
 
 
 def parse(argv):

@@ -75,7 +75,7 @@ jobs:
           ref: ${{ inputs.tag }}
           persist-credentials: false
       - name: regression
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: code
@@ -105,7 +105,7 @@ jobs:
           ref: ${{ inputs.tag }}
           persist-credentials: false
       - name: e2e
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: code
@@ -141,7 +141,7 @@ jobs:
     steps:
       - name: promote
         id: promote
-        uses: br4zz4/pipelines/actions/promote@v2
+        uses: br4zz4/pipelines/actions/promote@v3
         with:
           command: decide
           tag: ${{ inputs.tag }}
@@ -184,7 +184,7 @@ jobs:
           path: failures/e2e
       - name: critical regression
         if: ${{ needs.regression.result == 'failure' }}
-        uses: br4zz4/pipelines/actions/critical@v2
+        uses: br4zz4/pipelines/actions/critical@v3
         with:
           command: open
           module: ${{ inputs.module }}
@@ -196,7 +196,7 @@ jobs:
           token: ${{ env.GH_PIPELINES_TOKEN }}
       - name: critical e2e
         if: ${{ needs.e2e.result == 'failure' }}
-        uses: br4zz4/pipelines/actions/critical@v2
+        uses: br4zz4/pipelines/actions/critical@v3
         with:
           command: open
           module: ${{ inputs.module }}
@@ -225,7 +225,7 @@ jobs:
           key: ${{ secrets.WARD_KEY }}
           scopes: ${{ inputs.vault }}:secrets.ci.common
       - name: notify
-        uses: br4zz4/pipelines/actions/notify@v2
+        uses: br4zz4/pipelines/actions/notify@v3
         with:
           environment: staging
           module: ${{ inputs.module }}

@@ -114,13 +114,13 @@ jobs:
           RESTRICTED_KEY: ${{ secrets.WARD_KEY_RESTRICTED }}
         run: test -n "${RESTRICTED_KEY}" || { echo "::error::production needs the restricted vault key, so create the WARD_KEY_<NS>_RESTRICTED secret in the repository and a ::restricted vault"; exit 1; }
       - name: requirements
-        uses: br4zz4/pipelines/actions/requirements@v2
+        uses: br4zz4/pipelines/actions/requirements@v3
         with:
           tag: ${{ inputs.tag }}
           strict: ${{ inputs.rollback_of == '' }}
       - name: staging record
         if: inputs.environment == 'production'
-        uses: br4zz4/pipelines/actions/resolve@v2
+        uses: br4zz4/pipelines/actions/resolve@v3
         with:
           environment: ${{ inputs.require_promoted && 'promoted' || 'staging' }}
           module: ${{ inputs.module }}
@@ -131,14 +131,14 @@ jobs:
         run: echo "forced - promote skipped for ${{ inputs.tag }}" >> "${GITHUB_STEP_SUMMARY}"
       - name: rollback target
         if: inputs.rollback_of != ''
-        uses: br4zz4/pipelines/actions/resolve@v2
+        uses: br4zz4/pipelines/actions/resolve@v3
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
           tag: ${{ inputs.tag }}
       - name: apply needed
         id: apply
-        uses: br4zz4/pipelines/actions/apply-needed@v2
+        uses: br4zz4/pipelines/actions/apply-needed@v3
         with:
           force: ${{ inputs.rollback_of != '' }}
           environment: ${{ inputs.environment }}
@@ -158,7 +158,7 @@ jobs:
           submodules: recursive
           ref: ${{ inputs.tag }}
       - name: apply
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -187,7 +187,7 @@ jobs:
           submodules: recursive
           ref: ${{ inputs.tag }}
       - name: deployment
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -213,7 +213,7 @@ jobs:
           submodules: recursive
           ref: ${{ inputs.tag }}
       - name: migrate
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -239,7 +239,7 @@ jobs:
           submodules: recursive
           ref: ${{ inputs.tag }}
       - name: rollout
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -269,7 +269,7 @@ jobs:
           ref: ${{ inputs.tag }}
       - name: verify
         id: verify
-        uses: br4zz4/pipelines/actions/step@v2
+        uses: br4zz4/pipelines/actions/step@v3
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -304,7 +304,7 @@ jobs:
       detail: ${{ steps.rollback.outputs.detail }}
     steps:
       - name: record
-        uses: br4zz4/pipelines/actions/record@v2
+        uses: br4zz4/pipelines/actions/record@v3
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
@@ -315,7 +315,7 @@ jobs:
       - name: rollback
         id: rollback
         if: ${{ !cancelled() && inputs.rollback_of == '' && (needs.deployment.result == 'failure' || needs.migrate.result == 'failure' || needs.rollout.result == 'failure' || needs.verify.result == 'failure') }}
-        uses: br4zz4/pipelines/actions/rollback@v2
+        uses: br4zz4/pipelines/actions/rollback@v3
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
@@ -350,7 +350,7 @@ jobs:
           scopes: ${{ inputs.vault }}:secrets.ci.common
       - name: sentry-release
         if: inputs.sentry_org != '' && needs.verify.result == 'success'
-        uses: br4zz4/pipelines/actions/sentry-release@v2
+        uses: br4zz4/pipelines/actions/sentry-release@v3
         with:
           command: deploy
           org: ${{ inputs.sentry_org }}
@@ -380,7 +380,7 @@ jobs:
           key: ${{ secrets.WARD_KEY }}
           scopes: ${{ inputs.vault }}:secrets.ci.common
       - name: incident
-        uses: br4zz4/pipelines/actions/critical@v2
+        uses: br4zz4/pipelines/actions/critical@v3
         with:
           command: incident
           module: ${{ inputs.module }}
@@ -433,7 +433,7 @@ jobs:
             fi
           fi
       - name: notify
-        uses: br4zz4/pipelines/actions/notify@v2
+        uses: br4zz4/pipelines/actions/notify@v3
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}

@@ -2,11 +2,11 @@
 # release.sh — publish a tag of this repository.
 #
 #   release.sh v2           tag the current commit as it is
-#   release.sh v2-beta      tag a commit whose internal references say @v2-beta
+#   release.sh v3-beta      tag a commit whose internal references say @v3-beta
 #
 # The workflows and actions call each other by absolute reference
-# (br4zz4/pipelines/...@v2), so a consumer on @v2-beta would still reach the code
-# of @v2 inside the reusable workflows. A pre-release tag is therefore a commit
+# (br4zz4/pipelines/...@v3), so a consumer on @v3-beta would still reach the code
+# of @v3 inside the reusable workflows. A pre-release tag is therefore a commit
 # that is not on any branch: the current one with every internal reference rewritten
 # to the tag. Pre-release tags move: re-running replaces them.
 #
@@ -18,7 +18,7 @@ PUSH="${2:-}"
 
 case "${TAG}" in
   v[0-9]*) ;;
-  *) echo "release: tag must look like v2 or v2-beta, got '${TAG}'" >&2; exit 2 ;;
+  *) echo "release: tag must look like v2 or v3-beta, got '${TAG}'" >&2; exit 2 ;;
 esac
 
 if [ -n "$(git status --porcelain)" ]; then

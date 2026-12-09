@@ -1,5 +1,5 @@
 name: critical
-description: Open (or comment on) a Critical issue for a failed promote hook or a failed production deploy. Labelled urgency:critical and module:<m>; autofix:blocked when an autofix pull request landed since the last promoted release.
+description: Open (or comment on) a Critical issue for a failed promote hook or a failed production deploy. Labelled urgency:critical and module:<m>;
 inputs:
   command:
     description: open | incident

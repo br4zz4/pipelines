@@ -20,32 +20,13 @@ CODE_CHECKS = ("lint", "audit", "test")
 INFRA_CHECKS = ("validate", "plan")
 CHECKS = CODE_CHECKS + INFRA_CHECKS
 PIPELINES = "br4zz4/pipelines"
-DEFAULT_REF = "v2"
+DEFAULT_REF = "v3"
 MODULE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 SERVICES = ("postgres", "redis")
 FILES = ("pr.yml", "main.yml", "build.yml", "deploy.yml")
 PROMOTE_FILE = "promote.yml"
 PROMOTE_KEYS = ("max_per_day",)
-AUTOFIX_FILE = "autofix.yml"
-FIX_FILE = "fix.yml"
-FIX_KEYS = ("max_per_day",)
-FIX_DEFAULT_MAX_PER_DAY = 10
-FIX_RUNNER = "blacksmith-4vcpu-ubuntu-2404"
-FIX_ALLOWED_TOOLS = (
-    "Read,Edit,Write,Glob,Grep,Bash(ci-hook:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),"
-    "Bash(git fetch:*),Bash(gh pr create --draft:*),Bash(gh pr view:*),Bash(gh run view:*),Bash(gh issue view:*)"
-)
-FIX_DENIED_TOOLS = (
-    "Edit(.github/workflows/**),Write(.github/workflows/**),Edit(.ward/**),Write(.ward/**),"
-    "Bash(gh pr merge:*),WebFetch,WebSearch"
-)
-INTAKE_FILE = "sentry-intake.yml"
-AUTOFIX_KEYS = ("max_per_day", "sentry")
-INTAKE_KEYS = ("schedule", "environments", "min_events")
-INTAKE_SCHEDULE = "0 * * * *"
-INTAKE_ENVIRONMENTS = ["production", "staging"]
-INTAKE_MIN_EVENTS = 5
-CRON = re.compile(r"^\S+( \S+){4}$")
+REMOVED_KEYS = ("autofix", "fix")
 SENTRY_KEYS = ("org", "project", "url")
 SENTRY_DEFAULT_URL = "https://sentry.io"
 SENTRY_SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
@@ -159,63 +140,6 @@ def sentry_config(registry):
     return {"org": config["org"], "project": config["project"], "url": url}
 
 
-def autofix_config(registry, sentry):
-    if "autofix" not in registry:
-        return None
-    config = registry["autofix"]
-    if not isinstance(config, dict):
-        raise RenderError("autofix must be an object")
-    for key in config:
-        if key not in AUTOFIX_KEYS:
-            raise RenderError(f"autofix: unknown key '{key}' (allowed: {', '.join(AUTOFIX_KEYS)})")
-    limit = config.get("max_per_day", 0)
-    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
-        raise RenderError("autofix.max_per_day must be an integer >= 0")
-    return {"max_per_day": limit, "sentry": intake_config(config, sentry)}
-
-
-def fix_config(registry):
-    if "fix" not in registry:
-        return None
-    config = registry["fix"]
-    if not isinstance(config, dict):
-        raise RenderError("fix must be an object")
-    for key in config:
-        if key not in FIX_KEYS:
-            raise RenderError(f"fix: unknown key '{key}' (allowed: {', '.join(FIX_KEYS)})")
-    limit = config.get("max_per_day", FIX_DEFAULT_MAX_PER_DAY)
-    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
-        raise RenderError("fix.max_per_day must be an integer >= 0")
-    return {"max_per_day": limit}
-
-
-def intake_config(config, sentry):
-    if "sentry" not in config:
-        return None
-    intake = config["sentry"]
-    if not isinstance(intake, dict):
-        raise RenderError("autofix.sentry must be an object")
-    for key in intake:
-        if key not in INTAKE_KEYS:
-            raise RenderError(f"autofix.sentry: unknown key '{key}' (allowed: {', '.join(INTAKE_KEYS)})")
-    schedule = intake.get("schedule", INTAKE_SCHEDULE)
-    if not isinstance(schedule, str) or not CRON.match(schedule) or "'" in schedule:
-        raise RenderError("autofix.sentry.schedule must be a cron expression with 5 fields")
-    environments = intake.get("environments", INTAKE_ENVIRONMENTS)
-    if (
-        not isinstance(environments, list)
-        or not environments
-        or not all(isinstance(e, str) and re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$", e) for e in environments)
-    ):
-        raise RenderError("autofix.sentry.environments must be a non-empty list of environment names")
-    min_events = intake.get("min_events", INTAKE_MIN_EVENTS)
-    if isinstance(min_events, bool) or not isinstance(min_events, int) or min_events < 1:
-        raise RenderError("autofix.sentry.min_events must be an integer >= 1")
-    if sentry is None:
-        raise RenderError("autofix.sentry requires the top-level sentry key")
-    return {"schedule": schedule, "environments": list(environments), "min_events": min_events}
-
-
 def sentry_inputs(project):
     sentry = project["sentry"]
     if sentry is None:
@@ -250,6 +174,9 @@ def validate_packages(module, packages):
 def load_project(root):
     registry = read_json(os.path.join(root, ".github", "modules.json"))
     ns, restricted = namespace(ward_vaults(os.path.join(root, ".ward", "config.yaml")))
+    for key in REMOVED_KEYS:
+        if key in registry:
+            raise RenderError(f"'{key}' was removed in v3: delete it from .github/modules.json")
     sentry = sentry_config(registry)
     modules = registry.get("modules") or {}
     if not modules:
@@ -280,8 +207,6 @@ def load_project(root):
         "shared": list(registry.get("shared") or []),
         "promote": promote_config(registry),
         "sentry": sentry,
-        "autofix": autofix_config(registry, sentry),
-        "fix": fix_config(registry),
     }
 
 
@@ -680,190 +605,10 @@ def render_promote(project, ref):
     return lines
 
 
-def render_autofix(project, ref):
-    ns = project["ns"]
-    return [
-        HEADER,
-        "name: autofix",
-        f"run-name: \"autofix #${{{{ github.event.issue.number || inputs.issue }}}}${{{{ github.event.issue.title && format(' {{0}}', github.event.issue.title) || '' }}}}\"",
-        "on:",
-        "  issues:",
-        "    types: [ labeled ]",
-        "  workflow_dispatch:",
-        "    inputs:",
-        "      issue:",
-        "        description: Critical issue number",
-        "        required: true",
-        "        type: number",
-        "permissions:",
-        "  contents: read",
-        "  issues: write",
-        "  pull-requests: read",
-        "  actions: read",
-        "  id-token: write",
-        "concurrency:",
-        "  group: autofix-${{ github.event.issue.number || inputs.issue }}",
-        "  cancel-in-progress: false",
-        "jobs:",
-        "  autofix:",
-        "    name: autofix",
-        "    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'urgency:critical' }}",
-        f"    uses: {PIPELINES}/.github/workflows/autofix.yml@{ref}",
-        "    with:",
-        f"      vault: {ns}",
-        "      issue: ${{ github.event.issue.number || inputs.issue }}",
-        "      event: ${{ github.event_name }}",
-        "      sender: ${{ github.actor }}",
-        f"      max_per_day: {project['autofix']['max_per_day']}",
-        f"      modules: '{modules_json(project)}'",
-        *(["      handoff: true"] if project["fix"] is not None else []),
-        "    secrets:",
-        f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}",
-    ]
-
-
-def render_intake(project, ref):
-    ns = project["ns"]
-    sentry, intake = project["sentry"], project["autofix"]["sentry"]
-    return [
-        HEADER,
-        "name: sentry-intake",
-        "on:",
-        "  schedule:",
-        f"    - cron: '{intake['schedule']}'",
-        "  workflow_dispatch:",
-        "permissions:",
-        "  contents: read",
-        "  id-token: write",
-        "concurrency:",
-        "  group: sentry-intake",
-        "  cancel-in-progress: false",
-        "jobs:",
-        "  intake:",
-        "    name: intake",
-        f"    runs-on: {RUNNER}",
-        "    timeout-minutes: 15",
-        "    steps:",
-        *checkout(["persist-credentials: false"]),
-        "      - name: secrets",
-        "        uses: br4zz4/setup-ward@v1",
-        "        with:",
-        f"          vault: {ns}",
-        f"          key: ${{{{ secrets.{key_name(ns)} }}}}",
-        f"          scopes: {ns}:secrets.ci.common",
-        "      - name: intake",
-        f"        uses: {PIPELINES}/actions/sentry@{ref}",
-        "        with:",
-        f"          org: {sentry['org']}",
-        f"          project: {sentry['project']}",
-        f"          url: {sentry['url']}",
-        f"          environments: {','.join(intake['environments'])}",
-        f"          min_events: '{intake['min_events']}'",
-        f"          modules: '{modules_json(project)}'",
-        "          sentry_token: ${{ env.SENTRY_AUTH_TOKEN }}",
-        "          token: ${{ env.GH_PIPELINES_TOKEN }}",
-    ]
-
-
-def fix_services(project):
-    names = sorted({service for module in project["modules"] for service in module["services"]})
-    lines = []
-    if "postgres" in names:
-        lines += [
-            "      postgres:",
-            "        image: postgres:16-alpine",
-            "        env:",
-            "          POSTGRES_USER: postgres",
-            "          POSTGRES_PASSWORD: postgres",
-            "        ports:",
-            "          - 5432:5432",
-            '        options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=5',
-        ]
-    if "redis" in names:
-        lines += [
-            "      redis:",
-            "        image: redis:7-alpine",
-            "        ports:",
-            "          - 6379:6379",
-            '        options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=5',
-        ]
-    return ["    services:", *lines] if lines else []
-
-
-def render_fix(project, ref):
-    ns = project["ns"]
-    condition = (
-        "${{ (github.event_name == 'issues' && github.event.label.name == 'fix:requested')"
-        " || (github.event_name != 'issues' && contains(github.event.comment.body || github.event.review.body, '@claude') && !startsWith(github.event.comment.body || github.event.review.body, '[autofix]') && !startsWith(github.event.comment.body || github.event.review.body, '[fix]')) }}"
-    )
-    claude_args = (
-        '--model opus --max-turns 80 --append-system-prompt "${{ steps.fix.outputs.prompt }}" '
-        f'--allowedTools "{FIX_ALLOWED_TOOLS}" --disallowedTools "{FIX_DENIED_TOOLS}"'
-    )
-    return [
-        HEADER,
-        "name: fix",
-        "on:",
-        "  issue_comment:",
-        "    types: [ created ]",
-        "  pull_request_review_comment:",
-        "    types: [ created ]",
-        "  pull_request_review:",
-        "    types: [ submitted ]",
-        "  issues:",
-        "    types: [ labeled ]",
-        "permissions:",
-        "  contents: write",
-        "  pull-requests: write",
-        "  issues: write",
-        "  actions: read",
-        "  id-token: write",
-        "jobs:",
-        "  fix:",
-        "    name: fix",
-        f"    if: {condition}",
-        "    concurrency:",
-        "      group: fix-${{ github.event.issue.number || github.event.pull_request.number }}",
-        "      cancel-in-progress: false",
-        f"    runs-on: {FIX_RUNNER}",
-        "    timeout-minutes: 60",
-        *fix_services(project),
-        "    steps:",
-        *checkout(["fetch-depth: 0", "submodules: recursive"]),
-        "      - name: fix",
-        "        id: fix",
-        f"        uses: {PIPELINES}/actions/fix-run@{ref}",
-        "        with:",
-        f"          vault: {ns}",
-        f"          key: ${{{{ secrets.{key_name(ns)} }}}}",
-        f"          modules: '{modules_json(project)}'",
-        f"          max_per_day: {project['fix']['max_per_day']}",
-        "          token: ${{ github.token }}",
-        "      - name: agent",
-        "        id: agent",
-        "        if: ${{ steps.fix.outputs.outcome == 'run' }}",
-        "        uses: anthropics/claude-code-action@v1",
-        "        with:",
-        "          claude_code_oauth_token: ${{ env.CLAUDE_CODE_OAUTH_TOKEN }}",
-        '          trigger_phrase: "@claude"',
-        '          label_trigger: "fix:requested"',
-        '          branch_prefix: "agent/"',
-        "          use_sticky_comment: true",
-        '          additional_permissions: "actions: read"',
-        f"          claude_args: '{claude_args}'",
-    ]
-
-
 def generated_files(project):
     extra = ()
-    if project["fix"] is not None:
-        extra += (FIX_FILE,)
     if project["promote"] is not None:
         extra += (PROMOTE_FILE,)
-    if project["autofix"] is not None:
-        extra += (AUTOFIX_FILE,)
-        if project["autofix"]["sentry"] is not None:
-            extra += (INTAKE_FILE,)
     return FILES + extra
 
 
@@ -874,9 +619,6 @@ def render(project, ref=DEFAULT_REF):
         "build.yml": render_build,
         "deploy.yml": render_deploy,
         PROMOTE_FILE: render_promote,
-        AUTOFIX_FILE: render_autofix,
-        FIX_FILE: render_fix,
-        INTAKE_FILE: render_intake,
     }
     return {name: "\n".join(builders[name](project, ref)) + "\n" for name in generated_files(project)}
 

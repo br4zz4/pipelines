@@ -20,7 +20,7 @@ inputs:
     description: ok | failed | rolled back | promoted | superseded | capped | opened | gave up | rejected
     required: true
   kind:
-    description: deploy | promote | autofix; names the workflow in the message
+    description: deploy | promote; names the workflow in the message
     required: false
     default: deploy
   detail:

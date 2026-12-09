@@ -146,10 +146,10 @@ _Avoid_: smoke, acceptance, integration
 The address that serves one release and nothing else, written by the `verify` hook; it keeps answering for that release even after a newer one takes the traffic.
 _Avoid_: preview URL, staging URL, revision URL
 
-### Autofix
+### Critical issues and Sentry
 
 **Critical issue**:
-A GitHub issue labelled `urgency:critical`; the only input of the Autofix, opened by a failed Promote, by the Sentry intake or by a person.
+A GitHub issue labelled `urgency:critical`; opened by a failed Promote, a failed production deploy or a person; the Paperclip agents pick it up outside this repository.
 _Avoid_: incident, bug report, issue (alone)
 
 **Sentry issue**:
@@ -159,22 +159,6 @@ _Avoid_: bug, error, ticket, issue (alone)
 **Sentry release**:
 The Sentry record of one Release, named `<sentry project>@<release tag>` (Sentry releases are per organization, so the release tag alone collides across projects), created by the Build with its commits and marked deployed in an environment by every Deploy that records green; the app reports the same name to the SDK through `SENTRY_RELEASE`.
 _Avoid_: version, Sentry version, release (alone, when meaning the Sentry side)
-
-**Sentry intake**:
-Turning a Sentry issue into a Critical issue, with the event stripped of personal data.
-_Avoid_: Sentry autofix, sync
-
-**Autofix**:
-The pipeline's attempt to fix one Critical issue with an agent; it opens a pull request only when a regression test failed before the fix and passes after it, merges it automatically when the gate is green, and otherwise comments on the Critical issue.
-_Avoid_: self-heal, auto-repair, Seer, Mend
-
-**Fix run**:
-An agent session inside the project's GitHub, started by a `@claude` mention or by a Handoff; it may touch what the Autofix may not (e2e tests, infra), and its only output is a draft pull request (or commits on the pull request it was called on) that a person reviews; it never merges by itself. The name is vendor-neutral: which LLM runs it is an implementation detail of one step.
-_Avoid_: Claude run, agent run, Copilot agent, Agent HQ, autofix v2, bot
-
-**Handoff**:
-Passing a Critical issue on which the Autofix opened no pull request (gave up, rejected by the verify, failed, or blocked) to a Fix run, by labelling it `fix:requested`.
-_Avoid_: escalation, fallback, retry
 
 **Hook output**:
 The stdout and stderr of a failed `regression` or `e2e` hook, kept with secrets redacted; the Critical issue quotes its tail when the hook wrote no `failures.md`.

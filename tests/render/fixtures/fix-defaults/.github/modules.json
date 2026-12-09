@@ -1,1 +1,0 @@
-{ "shared": [".github/","Makefile"], "modules": {"core": {"services": ["postgres"]}, "gateway": {}}, "fix": {} }
