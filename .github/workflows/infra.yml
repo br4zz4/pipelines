@@ -29,6 +29,21 @@ on:
         required: false
         type: string
         default: 'false'
+      runner_small:
+        description: Runner label of the light jobs
+        required: false
+        type: string
+        default: blacksmith-2vcpu-ubuntu-2404
+      runner_large:
+        description: Runner label of the heavy jobs (test, image, regression, e2e)
+        required: false
+        type: string
+        default: blacksmith-4vcpu-ubuntu-2404
+      runner_production:
+        description: Runner label of the production deploy jobs; never a self-hosted runner
+        required: false
+        type: string
+        default: blacksmith-2vcpu-ubuntu-2404
     secrets:
       WARD_KEY:
         required: false
@@ -41,7 +56,7 @@ jobs:
   validate:
     name: validate
     if: ${{ inputs.skip_validate != 'true' }}
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ${{ inputs.runner_small }}
     timeout-minutes: 25
     steps:
       - name: checkout
@@ -61,7 +76,7 @@ jobs:
   plan:
     name: plan
     if: ${{ inputs.skip_plan != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ${{ inputs.runner_small }}
     timeout-minutes: 25
     steps:
       - name: checkout
