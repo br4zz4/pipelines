@@ -77,12 +77,7 @@ runs:
     - name: local-cache
       id: local-cache
       shell: bash
-      run: |
-        # A self-hosted runner with a persistent CI_LOCAL_CACHE needs no GitHub cache:
-        # uploading GBs of gems per job was slower than the install itself.
-        if [ -n "${CI_LOCAL_CACHE:-}" ] && [ -d "$CI_LOCAL_CACHE" ] && [ -w "$CI_LOCAL_CACHE" ]; then
-          echo "enabled=true" >> "$GITHUB_OUTPUT"
-        fi
+      run: sh "${{ github.action_path }}/local-cache.sh"
 
     - name: cache
       if: steps.local-cache.outputs.enabled != 'true'
