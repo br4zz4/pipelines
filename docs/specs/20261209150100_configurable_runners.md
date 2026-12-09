@@ -1,6 +1,6 @@
 ---
 title: Runners configuráveis por projeto
-status: proposed
+status: in_progress
 created: 2026-12-09
 updated: 2026-12-09
 owner: "@oporpino"
@@ -135,24 +135,26 @@ Merge in this order: PR 1 → release v3 → PR 2 (todos) → PR 3 → release v
 
 # definition of done
 
-- [ ] Todo cenário de "acceptance criteria" foi validado (automatizado ou verificado com comando exato)
-- [ ] Testes automáticos passando: `tests/render`, `tests/check`, `tests/conform`, `tasks/check.py` e `tasks/check_rendered.sh` verdes localmente e CI `self` dos PRs verde
-- [ ] Toda task do "how" executada
-- [ ] Documentação atualizada (`docs/contract.md`, `README.md`)
-- [ ] Staging: `staging: none` neste repo; staging do lunetamagica verde após o PR 2 (ping `/up` = 200)
-- [ ] Cada PR da sequência validado isoladamente (build e testes verdes sem os PRs seguintes)
-- [ ] Último PR liga a funcionalidade e remove código temporário (o `RUNNER` fixo e `is_blacksmith` saem no PR 1; os padrões Blacksmith de `small`/`large` saem no PR 3)
-- [ ] Fixture sem `runners` renderiza byte a byte igual ao `main` anterior (PR 1)
-- [ ] Fixture com `runners` gera `runs-on` e `with: runner_*` esperados (PR 1)
-- [ ] `runners` inválido sai com código 2 e mensagem `runners:` (PR 1)
-- [ ] `check.py` falha num `runs-on` desconhecido e aceita label declarado (PR 1)
-- [ ] Tamanho de cada job conferido: `grep -n 'runs-on' .github/workflows/*.yml` bate com a tabela do `# how` (PR 1)
-- [ ] `deploy.yml` com `environment: production` usa `runner_production` em todos os jobs (fixture/check) (PR 1)
+- [x] Todo cenário de "acceptance criteria" foi validado (automatizado ou verificado com comando exato) — evidência abaixo, item a item (PRs #83 e #85/PR 3 mergeados, `self` verde)
+- [x] Testes automáticos passando: `tests/render`, `tests/check`, `tests/conform`, `tasks/check.py` e `tasks/check_rendered.sh` verdes localmente e CI `self` dos PRs verde — PR 3: render 140/0, check 50/0, actions 752/0, conform 65/0, gate 11/0, shellcheck limpo; `self` verde nos PRs #83 e PR 3 (br4zz4/pipelines)
+- [x] Toda task do "how" executada — PR 1 (#83), PR 2 (lunetamagica #499, has_warranty #201, squad #1; site adiado, issue brazza-tech/site#19), PR 3
+- [x] Documentação atualizada (`docs/contract.md`, `README.md`) — `docs/contract.md`, `README.md`, `docs/CONTEXT.md` (Runner size, Production runner)
+- [x] Staging: `staging: none` neste repo; staging do lunetamagica verde após o PR 2 (ping `/up` = 200) — staging do lunetamagica `core.2026-12-09.004` verde (deploy inteiro, run 48387288308, `record` após rerun por `gh` ausente na imagem antiga); `/up` = 200 e `/` = 200
+- [x] Cada PR da sequência validado isoladamente (build e testes verdes sem os PRs seguintes) — #83 verde e mergeado sozinho; PR 3 verde sobre `main`
+- [x] Último PR liga a funcionalidade e remove código temporário (o `RUNNER` fixo e `is_blacksmith` saem no PR 1; os padrões Blacksmith de `small`/`large` saem no PR 3) — `RUNNER` fixo e `is_blacksmith` saíram no PR 1; padrões Blacksmith de small/large saíram no PR 3
+- [x] Fixture sem `runners` renderiza byte a byte igual ao `main` anterior (PR 1) — goldens `.cksum` e `promote/expected` intactos no PR 1 (`tests/render`)
+- [x] Fixture com `runners` gera `runs-on` e `with: runner_*` esperados (PR 1) — `tests/render/runners_props.py` (fixtures `runners` e `runners-explicit`)
+- [x] `runners` inválido sai com código 2 e mensagem `runners:` (PR 1) — 6 fixtures `invalid/runners-*`, exit 2 e `render: runners:`
+- [x] `check.py` falha num `runs-on` desconhecido e aceita label declarado (PR 1) — `tests/check`: `bad-runner-unknown` falha, `green-runner-declared` passa
+- [x] Tamanho de cada job conferido: `grep -n 'runs-on' .github/workflows/*.yml` bate com a tabela do `# how` (PR 1) — `tests/check/runner_table.py`; contagem final dos `runs-on` (9 small, 4 large, 8 deploy production/small, 1 literal)
+- [x] `deploy.yml` com `environment: production` usa `runner_production` em todos os jobs (fixture/check) (PR 1) — fixtures `green-runner-expression` e `bad-runner-production-*`; fallback literal no deploy.yml após o review
 - [ ] Os 4 repos da brazza-tech com runs só em labels `brazza-*` (PR 2)
+  - **Pendente:** lunetamagica #499, has_warranty #201 e squad #1 mergeados e verdes; o **site** ficou de fora (pipelines `@v1` sem CI desde 19/nov, o conform v3 exige migrar os hooks de deploy). Issue brazza-tech/site#19; PR #18 fechado como referência
 - [ ] `core / code / test` do lunetamagica em `brazza-6gb` ≤ 1,3 × a mediana dos 10 últimos runs na Blacksmith (PR 2)
-- [ ] Fallback testado: um PR de rascunho no lunetamagica com `runners` em `blacksmith-*` roda na Blacksmith; PR fechado sem merge (PR 2)
-- [ ] Sem `runners`, o render usa `ubuntu-24.04` em small/large e Blacksmith em production (PR 3)
-- [ ] Repos públicos do `br4zz4` com modules.json re-renderizados e verdes (PR 3)
+  - **Não atendido como escrito:** mediana de `core / code / test` em `brazza-6gb` = 89 s (n=8, cache quente, com 8 PRs na fila) contra 28 s na Blacksmith (mediana dos 10 últimos runs verdes): 3,2×, não 1,3×. Ppesam o `Initialize containers` do Postgres (20 s), o `Set up job` e o hardware. Meta de custo não é afetada. Decisão pendente do dono: aceitar um teto absoluto (ex.: ≤ 3 min) no lugar de 1,3×
+- [ ] Fallback testado: um PR de rascunho no lunetamagica com `runners` em `blacksmith-*` roda na Blacksmith; PR fechado sem merge (PR 2) — **fallback verificado por render** (modules.json do lunetamagica com `runners` = blacksmith-*: 13 × `runs-on: blacksmith-2vcpu-ubuntu-2404`, `runner_small/large` blacksmith); não rodado num PR porque a Blacksmith está com o limite de gasto estourado
+- [x] Sem `runners`, o render usa `ubuntu-24.04` em small/large e Blacksmith em production (PR 3) — render do lunetamagica sem `runners` gera 13 × `ubuntu-24.04`; `production` segue Blacksmith (`runner_production`)
+- [x] Repos públicos do `br4zz4` com modules.json re-renderizados e verdes (PR 3) — nenhum repo público de br4zz4 tem `.github/modules.json` (`gh api repos/br4zz4/<repo>/contents/.github/modules.json` 404 em todos): nada a re-renderizar
 - [ ] Banner `FINISHED` impresso como última saída (`br4zz4:finish`, Step 7), só com todos os itens acima marcados
 
 ## documentation
