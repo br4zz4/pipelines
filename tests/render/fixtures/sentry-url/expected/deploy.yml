@@ -33,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v2
+        uses: br4zz4/pipelines/actions/conform@v3
         with:
           mode: check
           vault: has_warranty
@@ -59,7 +59,7 @@ jobs:
           persist-credentials: false
       - name: releases
         id: releases
-        uses: br4zz4/pipelines/actions/releases@v2
+        uses: br4zz4/pipelines/actions/releases@v3
         with:
           environment: ${{ inputs.environment }}
           rollback_to: ${{ inputs.rollback_to }}
@@ -70,7 +70,7 @@ jobs:
     concurrency:
       group: deploy-${{ needs.release-start.outputs.module }}-${{ needs.release-start.outputs.environment }}
       cancel-in-progress: false
-    uses: br4zz4/pipelines/.github/workflows/deploy.yml@v2
+    uses: br4zz4/pipelines/.github/workflows/deploy.yml@v3
     with:
       module: ${{ needs.release-start.outputs.module }}
       vault: has_warranty

@@ -148,7 +148,7 @@ def check(directory, ns, modules):
                 module = job_id[: -len(lane) - 1]
                 if job.get("name") != f"{module} / {lane}":
                     fail(f"{name}: job {job_id} name is {job.get('name')}")
-                if job.get("uses") != f"br4zz4/pipelines/.github/workflows/{workflow}@v2":
+                if job.get("uses") != f"br4zz4/pipelines/.github/workflows/{workflow}@v3":
                     fail(f"{name}: job {job_id} uses {job.get('uses')}")
                 if name == "pr.yml":
                     expected_if = f"${{{{ needs.{module}-changes.outputs.{lane} == 'true' }}}}"
@@ -223,7 +223,7 @@ def check(directory, ns, modules):
         if job_id in modules:
             if job.get("name") != job_id:
                 fail(f"deploy.yml: job {job_id} name is {job.get('name')}")
-            if job.get("uses") != "br4zz4/pipelines/.github/workflows/deploy.yml@v2":
+            if job.get("uses") != "br4zz4/pipelines/.github/workflows/deploy.yml@v3":
                 fail(f"deploy.yml: job {job_id} uses {job.get('uses')}")
     for name in ("main.yml", "deploy.yml"):
         if "gate" in job_map(name):
@@ -255,7 +255,7 @@ def check(directory, ns, modules):
         secrets_with = split_steps[1].get("with") or {}
         if secrets_with.get("scopes") != f"{ns}:secrets.ci.common":
             fail(f"main.yml: split secrets scopes {secrets_with.get('scopes')!r}")
-        if split_steps[2].get("uses") != "br4zz4/pipelines/actions/split@v2":
+        if split_steps[2].get("uses") != "br4zz4/pipelines/actions/split@v3":
             fail(f"main.yml: split uses {split_steps[2].get('uses')!r}")
         split_with = split_steps[2].get("with") or {}
         if split_with.get("changes") != "${{ needs.detect.outputs.changes }}":
@@ -285,7 +285,7 @@ def check(directory, ns, modules):
     concurrency = build_job.get("concurrency") or {}
     if concurrency.get("group") != "build-${{ needs.target.outputs.module }}" or concurrency.get("cancel-in-progress") is not True:
         fail(f"build.yml: build concurrency {concurrency!r}")
-    if build_job.get("uses") != "br4zz4/pipelines/.github/workflows/build.yml@v2":
+    if build_job.get("uses") != "br4zz4/pipelines/.github/workflows/build.yml@v3":
         fail(f"build.yml: build uses {build_job.get('uses')!r}")
     build_with = build_job.get("with") or {}
     for key in ("module", "tag", "code_dir", "infra_dir", "services", "code", "infra", "reuse"):
@@ -349,7 +349,7 @@ def check(directory, ns, modules):
         joined = "\n".join(block)
         if not re.search(r"^      - name: gate\s*$", joined, re.M):
             fail("pr.yml: gate step name")
-        if "uses: br4zz4/pipelines/actions/gate@v2" not in joined:
+        if "uses: br4zz4/pipelines/actions/gate@v3" not in joined:
             fail("pr.yml: gate action")
         if "results: ${{ toJSON(needs) }}" not in joined:
             fail("pr.yml: gate results")
