@@ -113,7 +113,6 @@ staging deploy starts no promote. It runs for the release tag and sends that sam
 
 ```
 deploy (staging, tag push) ─► promote: regression ∥ e2e ─┬─► promoted ─► deploy (production)
-                                                          └─► failed ───► Critical issue
 ```
 
 - **`regression`** — hook `run/regression` (or `ci/checks/regression.sh`): the whole suite and the
@@ -132,9 +131,6 @@ deploy (staging, tag push) ─► promote: regression ∥ e2e ─┬─► promo
 - **Outcomes** — `promoted` (records an `promoted` deployment and dispatches the production deploy),
   `superseded` (a newer release is green in staging, or production already runs a newer one),
   `capped` (`max_per_day` promotions in the last 24 hours) and `failed`.
-- **Critical issue** — a failed hook opens `bug: <module> <hook> failed on <tag>` labelled
-  `urgency:critical` and `module:<m>` (the same open issue gets a comment instead of a new one).
-  A failed production deploy opens the same issue.
 - **Production** — with `promote` on, the production `preflight` requires the `promoted` record;
   a manual dispatch needs `force: true`. The GitHub environment `production` must not require
   reviewers, or the automatic dispatch waits for an approval.
@@ -191,12 +187,12 @@ everywhere else it only reports.
 | `infra.yml` | reusable | `validate` and `plan` of one module's infra side, in parallel |
 | `build.yml` | reusable | the checks, image and release tag of one module, started by a build tag |
 | `deploy.yml` | reusable | the deploy track of one release in one environment |
-| `promote.yml` | reusable | `regression` and `e2e` of a staging release, then `promote` or a Critical issue |
+| `promote.yml` | reusable | `regression` and `e2e` of a staging release, then `promote` |
 | `self.yml` | — | this repository checks itself |
 
 Actions: `conform` (and `render.py`), `detect`, `split`, `target`, `releases`, `rollback`, `reuse`, `step`
 (secrets → toolchain → cache → setup → hook), `hook`, `tag` (next name), `stamp` (publish the release tag),
-`requirements`, `resolve`, `record`, `notify`, `gate`, `promote`, `critical`.
+`requirements`, `resolve`, `record`, `notify`, `gate`, `promote`.
 
 ## Requirements
 

@@ -211,15 +211,12 @@ releases ┴─► core: preflight ─► apply ─┬─► deployment ─┬�
 Generated only when the registry has the `promote` key.
 
 ```
-workflow_dispatch(tag) ─► target ─► promote.yml: regression ∥ e2e ─┬─► promote ─┐
-                                                                 └─► report ──┴─► notify
+workflow_dispatch(tag) ─► target ─► promote.yml: regression ∥ e2e ─► promote ─► notify
 ```
 
 - The `record` job of `deploy` dispatches `promote.yml` with the `tag` input only after a staging deploy verified
   green (`promote_enabled`, not a rollback). A failed staging deploy dispatches nothing, so no promote run exists.
   `promote.yml` has no `workflow_run` trigger: `workflow_dispatch` is the only way in.
-- The `incident` job lives in `deploy.yml` (reusable): with `promote_enabled`, when a production deploy has any
-  failed job, it opens the Critical issue through `actions/critical` (`command: incident`).
 - `target` reads the `tag` input, checks its shape and module, and takes the
   `release_url` from the green staging record; without one it fails with `verify wrote no release_url for <tag>`.
 - `regression` and `e2e` run in parallel; the concurrency group `promote-<module>` cancels a run in progress.
@@ -227,9 +224,6 @@ workflow_dispatch(tag) ─► target ─► promote.yml: regression ∥ e2e ─�
   not this tag, or production already runs a newer one, compared as date then integer `NNN`), `capped` (`max_per_day`
   releases promoted in the last 24 hours) or `promoted`: it records a `promoted` deployment (payload `{module, tag}`)
   and dispatches `deploy.yml` on the tag with `environment=production`.
-- `report` runs when a hook failed and opens (or comments on) the Critical issue
-  `bug: <module> <hook> failed on <tag>`, labelled `urgency:critical` and `module:<m>`. It uses `GH_PIPELINES_TOKEN`, so the
-  `labeled` event starts workflows. The `incident` job of `deploy` does the same for a failed production deploy.
 - `regression` and `e2e` never see `GH_PIPELINES_TOKEN` or `secrets.ci.common`; `tasks/check.py` enforces it.
 - `notify` reports `promoted`, `superseded`, `capped` or `failed`.
 
@@ -265,8 +259,7 @@ fails the Build or the Deploy, and the token is masked before any call.
 
 For `regression` and `e2e`, `actions/hook` tees the output of the hook to its own stdout and writes it to
 `<code_dir>/tmp/artifacts/output.log` after replacing every environment value of 8 or more characters whose name matches
-`PASSWORD|PASS|PWD|SECRET|TOKEN|KEY|URL|DSN|CREDENTIAL|AUTH|COOKIE|PRIVATE` (except `GITHUB_SERVER_URL`, `GITHUB_API_URL`, `GITHUB_GRAPHQL_URL`) with `<redacted>`; the exit code of the hook is kept. The artifact `failures-<hook>` carries it. `critical open` quotes
-`failures.md` when there is one, else the last 300 lines of `output.log` (masked, at most 20 000 characters) under `## output`.
+`PASSWORD|PASS|PWD|SECRET|TOKEN|KEY|URL|DSN|CREDENTIAL|AUTH|COOKIE|PRIVATE` (except `GITHUB_SERVER_URL`, `GITHUB_API_URL`, `GITHUB_GRAPHQL_URL`) with `<redacted>`; the exit code of the hook is kept. The artifacts `failures-<hook>` carry it, for whoever investigates the failed run.
 
 ## Gate — `check/pr`
 

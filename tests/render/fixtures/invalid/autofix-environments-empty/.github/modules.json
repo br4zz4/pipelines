@@ -1,5 +1,0 @@
-{
-  "modules": {"core": {}},
-  "sentry": {"org":"brazza-tech","project":"has_warranty"},
-  "autofix": {"sentry": {"environments": []}}
-}

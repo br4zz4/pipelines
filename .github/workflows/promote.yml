@@ -1,10 +1,9 @@
 # promote — one release of one module that is green in staging. regression (the
 # whole suite on a runner) and e2e (real tests against the Release URL) run in
 # parallel; when both pass the release is recorded as promoted and the production
-# deploy is dispatched, otherwise a Critical issue is opened.
+# deploy is dispatched.
 #
-#   regression ∥ e2e ─┬─► promote ─┐
-#                     └─► report ──┴─► notify
+#   regression ∥ e2e ─► promote ─► notify
 name: promote
 
 on:
@@ -148,67 +147,9 @@ jobs:
           module: ${{ inputs.module }}
           max_per_day: ${{ inputs.max_per_day }}
           token: ${{ github.token }}
-  report:
-    name: report
-    needs: [ regression, e2e ]
-    if: ${{ always() && (needs.regression.result == 'failure' || needs.e2e.result == 'failure') }}
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          persist-credentials: false
-      - name: secrets
-        uses: br4zz4/setup-ward@v1
-        with:
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}
-          scopes: ${{ inputs.vault }}:secrets.ci.common
-      - name: failures regression
-        if: ${{ needs.regression.result == 'failure' }}
-        continue-on-error: true
-        uses: actions/download-artifact@v7
-        with:
-          name: failures-regression
-          path: failures/regression
-      - name: failures e2e
-        if: ${{ needs.e2e.result == 'failure' }}
-        continue-on-error: true
-        uses: actions/download-artifact@v7
-        with:
-          name: failures-e2e
-          path: failures/e2e
-      - name: critical regression
-        if: ${{ needs.regression.result == 'failure' }}
-        uses: br4zz4/pipelines/actions/critical@v3
-        with:
-          command: open
-          module: ${{ inputs.module }}
-          hook: regression
-          tag: ${{ inputs.tag }}
-          failures: failures/regression/failures.md
-          output: failures/regression/output.log
-          run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          token: ${{ env.GH_PIPELINES_TOKEN }}
-      - name: critical e2e
-        if: ${{ needs.e2e.result == 'failure' }}
-        uses: br4zz4/pipelines/actions/critical@v3
-        with:
-          command: open
-          module: ${{ inputs.module }}
-          hook: e2e
-          tag: ${{ inputs.tag }}
-          failures: failures/e2e/failures.md
-          output: failures/e2e/output.log
-          run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          token: ${{ env.GH_PIPELINES_TOKEN }}
   notify:
     name: notify
-    needs: [ regression, e2e, promote, report ]
+    needs: [ regression, e2e, promote ]
     if: ${{ always() }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5

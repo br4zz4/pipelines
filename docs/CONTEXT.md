@@ -131,7 +131,7 @@ _Avoid_: secrets sync, upload, `app_secrets_push`
 ### Promote
 
 **Promote**:
-The run that follows a green staging deploy of one release tag: it runs the module's `regression` and `e2e` hooks and, when both pass, deploys that same release to production; on failure it opens a Critical issue instead.
+The run that follows a green staging deploy of one release tag: it runs the module's `regression` and `e2e` hooks and, when both pass, deploys that same release to production; otherwise the failed run is the signal.
 _Avoid_: gate (reserved for `check/pr`), release, ship
 
 **Regression**:
@@ -146,11 +146,7 @@ _Avoid_: smoke, acceptance, integration
 The address that serves one release and nothing else, written by the `verify` hook; it keeps answering for that release even after a newer one takes the traffic.
 _Avoid_: preview URL, staging URL, revision URL
 
-### Critical issues and Sentry
-
-**Critical issue**:
-A GitHub issue labelled `urgency:critical`; opened by a failed Promote, a failed production deploy or a person; the Paperclip agents pick it up outside this repository.
-_Avoid_: incident, bug report, issue (alone)
+### Sentry
 
 **Sentry issue**:
 A grouped error in Sentry, identified by its short id (`HAS_WARRANTY-1Z`); never a GitHub issue.
@@ -161,5 +157,5 @@ The Sentry record of one Release, named `<sentry project>@<release tag>` (Sentry
 _Avoid_: version, Sentry version, release (alone, when meaning the Sentry side)
 
 **Hook output**:
-The stdout and stderr of a failed `regression` or `e2e` hook, kept with secrets redacted; the Critical issue quotes its tail when the hook wrote no `failures.md`.
+The stdout and stderr of a failed `regression` or `e2e` hook, kept with secrets redacted; the failed run keeps it as an artifact.
 _Avoid_: log, run log, failures (alone)

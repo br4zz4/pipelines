@@ -56,8 +56,6 @@ jobs:
       - name: resolve
         run: sh tests/resolve/run.sh
 
-      - name: critical
-        run: sh tests/critical/run.sh
 
       - name: promote
         run: sh tests/promote/run.sh
