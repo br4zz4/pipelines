@@ -32,6 +32,14 @@ _Avoid_: `PARALLEL_WORKERS`, parallelism, threads, concurrency
 The operating-system packages a hook needs on the runner and the runner image lacks, declared per hook in `.github/modules.json` and installed by the pipeline before the hook runs; never installed by the hook itself.
 _Avoid_: apt packages, dependencies, native libs
 
+**Runner size**:
+The machine class a job asks for, `small` or `large`, fixed per job by the pipeline; the project maps each size to a runner label in `.github/modules.json` (`runners`).
+_Avoid_: runner tier, machine type, vcpu label
+
+**Production runner**:
+The runner label every job of a production Deploy uses, set apart from the sizes so production credentials never reach a self-hosted runner; it defaults to a hosted runner.
+_Avoid_: deploy runner, secure runner
+
 ### Workflows
 
 **Check**:
