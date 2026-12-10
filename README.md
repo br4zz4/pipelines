@@ -112,7 +112,7 @@ A project chooses where its jobs run with `runners` in `.github/modules.json` (`
 
 ## Promote
 
-A project that adds `"promote": {}` (or `"promote": {"max_per_day": 10}`) to `.github/modules.json`
+A project that adds `"promote": {}` (or `"promote": {"max_per_day": 10}`; `"promote": {"production": "manual"}` records the release as `promoted` without dispatching the production deploy) to `.github/modules.json`
 gets a generated `promote.yml`. The staging deploy dispatches it only when it ends green, so a failed
 staging deploy starts no promote. It runs for the release tag and sends that same release to production when it is proved:
 

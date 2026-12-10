@@ -19,6 +19,9 @@ inputs:
   max_per_day:
     description: Promotions allowed per 24 hours; 0 means no limit; only for `decide`
     default: '0'
+  production:
+    description: auto | manual; with manual the release is recorded as promoted but the production deploy is not dispatched; only for `decide`
+    default: auto
   token:
     description: Token that records the promotion and dispatches the production deploy
     required: true
@@ -56,6 +59,7 @@ runs:
         MODULES: ${{ inputs.modules }}
         MODULE: ${{ inputs.module }}
         MAX_PER_DAY: ${{ inputs.max_per_day }}
+        PRODUCTION: ${{ inputs.production }}
       run: |
         if [ "${COMMAND}" = "target" ]; then
           python3 "${{ github.action_path }}/promote.py" target --tag "${TAG_INPUT}" --event "${EVENT}" --modules "${MODULES}"
