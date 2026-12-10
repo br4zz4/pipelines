@@ -39,6 +39,11 @@ on:
         required: false
         type: number
         default: 0
+      production:
+        description: auto dispatches the production deploy after promoting; manual only records the release as promoted
+        required: false
+        type: string
+        default: auto
       runner_small:
         description: Runner label of the light jobs
         required: false
@@ -161,6 +166,7 @@ jobs:
           tag: ${{ inputs.tag }}
           module: ${{ inputs.module }}
           max_per_day: ${{ inputs.max_per_day }}
+          production: ${{ inputs.production }}
           token: ${{ github.token }}
   notify:
     name: notify
