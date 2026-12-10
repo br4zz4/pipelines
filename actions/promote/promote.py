@@ -154,7 +154,15 @@ def record_promoted(module, tag):
     )
 
 
+def production_mode():
+    mode = os.environ.get("PRODUCTION") or "auto"
+    if mode not in ("auto", "manual"):
+        sys.exit("::error::production must be auto or manual")
+    return mode
+
+
 def decide(args):
+    mode = production_mode()
     module, order = args.module, parse_tag(args.tag)[1]
     staging = latest_green("staging", module)
     if staging is None or staging["tag"] != args.tag:
@@ -170,7 +178,7 @@ def decide(args):
             summary(f"promote capped ({promoted}/{args.max_per_day})")
             return emit("outcome", "capped")
     record_promoted(module, args.tag)
-    if os.environ.get("PRODUCTION", "auto") == "manual":
+    if mode == "manual":
         summary(f"promoted: {args.tag} recorded; production deploy is manual")
         return emit("outcome", "promoted")
     gh("workflow", "run", "deploy.yml", "-R", repo(), "--ref", args.tag, "-f", "environment=production")
