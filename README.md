@@ -19,7 +19,7 @@ modules/core/
 
 ## What runs when
 
-A project has four workflows, plus `promote.yml` and `agent-image.yml` when the registry asks for them, all
+A project has four workflows, plus `promote.yml` when the registry asks for it, all
 **generated** from its registry:
 
 | event | workflow | what happens |
@@ -140,21 +140,6 @@ deploy (staging, tag push) ─► promote: regression ∥ e2e ─┬─► promo
   a manual dispatch needs `force: true`. The GitHub environment `production` must not require
   reviewers, or the automatic dispatch waits for an approval.
 
-## Agent image
-
-A module that adds `"agent": {}` (always an empty object) to `.github/modules.json` publishes the `agent` stage of its
-image on every push to `main`, through a generated `agent-image.yml`:
-
-```json
-{ "modules": { "core": { "agent": {} } } }
-```
-
-- The image is `ghcr.io/<org>/<repo>-<module>-agent` (lowercase), tagged `<sha7>` and `main`, for `linux/amd64`.
-- It runs `.commons/bin/commons build-image <module> agent … --push` on the `large` runner, so the project needs the
-  `.commons` submodule at a commit of `br4zz4/commons` that has the `agent` stage. The runner needs `docker` with buildx.
-- The login uses the run's `GITHUB_TOKEN` (`packages: write`); no ward secret is read.
-- A newer push to `main` cancels the publication still running for the same module.
-
 ## Sentry releases
 
 A project that adds a `sentry` key to `.github/modules.json` gets a Sentry release for every Build and a deploy mark for
@@ -188,7 +173,7 @@ registry and fails when:
 
 - a generated workflow differs from the render;
 - `.github/workflows/` holds a file that is not `pr`, `main`, `build` or `deploy` (or `promote`
-  when the registry has the `promote` key, or `agent-image` when a module has the `agent` key) and is not listed in `extra_workflows`;
+  when the registry has the `promote` key) and is not listed in `extra_workflows`;
 - a restricted ward key is mentioned anywhere but `deploy.yml`;
 - a module lacks a hook of the vocabulary, has a script outside it, or has no
   `mise.toml`;
@@ -208,7 +193,6 @@ everywhere else it only reports.
 | `build.yml` | reusable | the checks, image and release tag of one module, started by a build tag |
 | `deploy.yml` | reusable | the deploy track of one release in one environment |
 | `promote.yml` | reusable | `regression` and `e2e` of a staging release, then `promote` |
-| `agent-image.yml` | reusable | builds and publishes the `agent` image of one module |
 | `self.yml` | — | this repository checks itself |
 
 Actions: `conform` (and `render.py`), `detect`, `split`, `target`, `releases`, `rollback`, `reuse`, `step`
