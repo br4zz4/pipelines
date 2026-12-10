@@ -63,7 +63,7 @@ setup() {
 
 run() {
   STATUS=0
-  PATH="${WORK}/bin:${PATH}" GH_CALLS="${CALLS}" GH_STAGING="${STAGING}" \
+  env ${PROD_MODE:+PRODUCTION="${PROD_MODE}"} PATH="${WORK}/bin:${PATH}" GH_CALLS="${CALLS}" GH_STAGING="${STAGING}" \
     GH_PRODUCTION="${PRODUCTION}" GH_PROMOTED="${PROMOTED}" \
     GITHUB_REPOSITORY=o/r GH_TOKEN=tok GITHUB_OUTPUT="${OUT}" GITHUB_STEP_SUMMARY="${SUMMARY}" \
     python3 "${SCRIPT}" "$@" > "${LOG}" 2>&1 || STATUS=$?
@@ -328,6 +328,42 @@ if expect_ok "promoted order"; then
   else
     fail "promoted: record (${rec}) not before dispatch (${run_line})"
   fi
+fi
+
+for mode in manual auto ""; do
+  setup
+  PROD_MODE="${mode}"
+  run_decide 3
+  PROD_MODE=""
+  label="${mode:-unset}"
+  if expect_ok "production ${label}"; then
+    out_have "production ${label}: outcome promoted" "outcome=promoted"
+    calls_have "production ${label}: record environment promoted" "environment=promoted"
+    calls_have "production ${label}: record status" "state=success"
+    if [ "${mode}" = "manual" ]; then
+      calls_lack "production manual: no deploy dispatch" "workflow run"
+      calls_lack "production manual: no production deploy" "-f environment=production"
+    else
+      calls_have "production ${label}: deploy dispatch" "workflow run deploy.yml"
+      calls_have "production ${label}: deploy environment" "-f environment=production"
+    fi
+  fi
+done
+
+setup
+PROD_MODE=sometimes
+run_decide 3
+PROD_MODE=""
+if expect_fail "production invalid value"; then
+  log_have "production invalid value message" "production must be auto or manual"
+  calls_lack "production invalid value: no dispatch" "workflow run"
+fi
+
+if grep -q 'PRODUCTION: ${{ inputs.production }}' "${ROOT}/actions/promote/action.yml" \
+  && grep -q '^  production:$' "${ROOT}/actions/promote/action.yml"; then
+  pass "action.yml takes the production input and exports PRODUCTION"
+else
+  fail "action.yml takes the production input and exports PRODUCTION"
 fi
 
 echo "${PASSED} passed, ${FAILED} failed"
