@@ -3,7 +3,8 @@
 
 Reads <root>/.github/modules.json and <root>/.ward/config.yaml, and writes
 pr.yml, main.yml, build.yml and deploy.yml. The output is deterministic: modules are
-sorted and nothing depends on the clock or the environment.
+sorted and nothing depends on the clock or the environment. A project with
+`promote` also gets promote.yml; a module with `agent` adds agent-image.yml.
 
 Usage: render.py --root <project> [--out <dir>] [--ref <ref>]
 """
@@ -31,6 +32,7 @@ MODULE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 SERVICES = ("postgres", "redis")
 FILES = ("pr.yml", "main.yml", "build.yml", "deploy.yml")
 PROMOTE_FILE = "promote.yml"
+AGENT_FILE = "agent-image.yml"
 PROMOTE_KEYS = ("max_per_day",)
 REMOVED_KEYS = ("autofix", "fix")
 SENTRY_KEYS = ("org", "project", "url")
@@ -201,6 +203,14 @@ def validate_packages(module, packages):
                 raise RenderError(f"{where}.{hook}: invalid package name {package!r}")
 
 
+def agent_config(module, spec):
+    if "agent" not in spec:
+        return False
+    if spec["agent"] != {}:
+        raise RenderError(f"modules.{module}.agent: must be an empty object")
+    return True
+
+
 def load_project(root):
     registry = read_json(os.path.join(root, ".github", "modules.json"))
     ns, restricted = namespace(ward_vaults(os.path.join(root, ".ward", "config.yaml")))
@@ -229,7 +239,8 @@ def load_project(root):
         validate_packages(name, code_spec.get("packages"))
         code = code_spec.get("dir") or f"modules/{name}/code"
         infra = (spec.get("infra") or {}).get("dir") or f"modules/{name}/infra"
-        result.append({"name": name, "services": services, "code": code, "infra": infra})
+        agent = agent_config(name, spec)
+        result.append({"name": name, "services": services, "code": code, "infra": infra, "agent": agent})
     return {
         "ns": ns,
         "restricted": restricted,
@@ -642,10 +653,35 @@ def render_promote(project, ref):
     return lines
 
 
+def render_agent_image(project, ref):
+    lines = [HEADER, "name: agent-image", "on:", "  push:", "    branches: [ main ]"]
+    lines += ["permissions:", "  contents: read", "  packages: write", "jobs:"]
+    for module in project["modules"]:
+        if not module["agent"]:
+            continue
+        name = module["name"]
+        lines += [
+            f"  {name}-agent:",
+            f"    name: {name} / agent",
+            "    concurrency:",
+            f"      group: agent-image-{name}",
+            "      cancel-in-progress: true",
+            f"    uses: {PIPELINES}/.github/workflows/{AGENT_FILE}@{ref}",
+            "    with:",
+            f"      module: {name}",
+            f"      code_dir: {module['code']}",
+        ]
+        if project["runners_declared"]:
+            lines.append(f"      runner_large: {project['runners']['large']}")
+    return lines
+
+
 def generated_files(project):
     extra = ()
     if project["promote"] is not None:
         extra += (PROMOTE_FILE,)
+    if any(module["agent"] for module in project["modules"]):
+        extra += (AGENT_FILE,)
     return FILES + extra
 
 
@@ -656,6 +692,7 @@ def render(project, ref=DEFAULT_REF):
         "build.yml": render_build,
         "deploy.yml": render_deploy,
         PROMOTE_FILE: render_promote,
+        AGENT_FILE: render_agent_image,
     }
     return {name: "\n".join(builders[name](project, ref)) + "\n" for name in generated_files(project)}
 

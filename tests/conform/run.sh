@@ -603,6 +603,41 @@ else
   fail "fix on conformant project exits 0 without commit: status=${STATUS}"
 fi
 
+echo "# agent: the key makes agent-image.yml part of the standard"
+cp -R "${WORK}/good" "${WORK}/agent-good"
+python3 - "${WORK}/agent-good/.github/modules.json" <<'PY4'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    data = json.load(handle)
+data["modules"]["core"]["agent"] = {}
+with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    json.dump(data, handle)
+PY4
+python3 "${RENDER}" --root "${WORK}/agent-good" >/dev/null 2>&1 || fail "render.py produces the agent fixture workflows"
+conform check "${WORK}/agent-good"
+if [ "${STATUS}" -eq 0 ] && [ -f "${WORK}/agent-good/.github/workflows/agent-image.yml" ]; then
+  pass "conformant agent project exits 0 and has agent-image.yml"
+else
+  fail "conformant agent project exits 0 and has agent-image.yml: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+
+agent_case() {
+  CASE="${WORK}/case-${1}"
+  cp -R "${WORK}/agent-good" "${CASE}"
+}
+
+agent_case ag1
+rm -f "${CASE}/.github/workflows/agent-image.yml"
+expect_violation "missing agent-image.yml with the key is reported" "${CASE}" "agent-image.yml differs from the render (missing)"
+agent_case ag2
+printf '# drift\n' >> "${CASE}/.github/workflows/agent-image.yml"
+expect_violation "divergent agent-image.yml is reported" "${CASE}" "agent-image.yml differs from the render"
+new_case ag3
+printf 'name: agent-image\n' > "${CASE}/.github/workflows/agent-image.yml"
+expect_violation "agent-image.yml without the key is an undeclared workflow" "${CASE}" "agent-image.yml is not part of the standard"
+
 echo
 echo "passed=${PASSED} failed=${FAILED}"
 [ "${FAILED}" -eq 0 ] || exit 1

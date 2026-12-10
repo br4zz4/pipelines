@@ -620,6 +620,55 @@ else
   fail "self-hosted production runner error names production and hosted"
 fi
 
+echo "# agent-image: the agent key writes the caller workflow"
+AGENT="${FIXTURES}/agent-image"
+agent_props() {
+  "${PY}" "${HERE}/agent_image_props.py" "$@"
+}
+check() {
+  scenario="${1}"
+  shift
+  if "$@"; then
+    pass "${scenario}"
+  else
+    fail "${scenario}"
+  fi
+}
+"${PY}" "${RENDER}" --root "${AGENT}" --out "${WORK}/agent" >/dev/null 2>"${WORK}/err-agent" || true
+check "agent-image.yml calls the reusable once per agent module on push to main" \
+  agent_props caller "${WORK}/agent/agent-image.yml" v3 brazza-6gb core:modules/core/code events:services/events
+"${PY}" "${RENDER}" --root "${AGENT}" --out "${WORK}/agent-beta" --ref v1-beta >/dev/null 2>&1 || true
+check "--ref v1-beta reaches the agent-image reusable" \
+  agent_props caller "${WORK}/agent-beta/agent-image.yml" v1-beta brazza-6gb core:modules/core/code events:services/events
+
+mkdir -p "${WORK}/agent-hosted/.github"
+cp -R "${AGENT}/.ward" "${WORK}/agent-hosted/.ward"
+printf '{"modules": {"core": {"agent": {}}}}\n' > "${WORK}/agent-hosted/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/agent-hosted" --out "${WORK}/agent-hosted-out" >/dev/null 2>&1 || true
+check "agent-image without runners uses the default large runner" \
+  agent_props caller "${WORK}/agent-hosted-out/agent-image.yml" v3 default core:modules/core/code
+check "agent-image.yml follows the standard workflow rules" \
+  sh -c '[ -f "$1/agent-image.yml" ] && "$2" "$3" --standard "$1"' sh "${WORK}/agent" "${PY}" "${ROOT}/tasks/check.py"
+
+"${PY}" "${RENDER}" --root "${AGENT}" --out "${WORK}/agent2" >/dev/null 2>&1 || true
+check "agent-image render is deterministic" cmp -s "${WORK}/agent/agent-image.yml" "${WORK}/agent2/agent-image.yml"
+
+cp -R "${AGENT}" "${WORK}/agent-off"
+sed -i.bak -e 's/, "agent": {}//' -e 's/{"agent": {}}/{}/' "${WORK}/agent-off/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/agent-off" --out "${WORK}/agent-off-out" >/dev/null 2>&1 || true
+check "without the agent key no agent-image.yml is generated" \
+  sh -c '[ -f "$1/pr.yml" ] && [ ! -e "$1/agent-image.yml" ]' sh "${WORK}/agent-off-out"
+check "the agent key adds agent-image.yml and leaves the other workflows unchanged" \
+  sh -c '[ -f "$1/agent-image.yml" ] && [ "$(diff -rq "$1" "$2" | wc -l)" -eq 1 ]' sh "${WORK}/agent" "${WORK}/agent-off-out"
+
+echo "# agent-image: the reusable publishes the image"
+REUSABLE="${ROOT}/.github/workflows/agent-image.yml"
+check "reusable takes module, code_dir and runner_large" agent_props contract "${REUSABLE}"
+check "reusable checks out the commons submodule" agent_props checkout "${REUSABLE}"
+check "reusable builds the agent target for linux/amd64 and pushes" agent_props build "${REUSABLE}"
+check "reusable tags ghcr.io/<org>/<repo>-<m>-agent with sha7 and main" agent_props tags "${REUSABLE}"
+check "reusable logs in to GHCR with GITHUB_TOKEN before building" agent_props login "${REUSABLE}"
+
 echo
 echo "passed=${PASSED} failed=${FAILED}"
 [ "${FAILED}" -eq 0 ] || exit 1
