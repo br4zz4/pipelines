@@ -684,8 +684,6 @@ def generated_files(project):
     extra = ()
     if project["promote"] is not None:
         extra += (PROMOTE_FILE,)
-    if any(module["agent"] for module in project["modules"]):
-        extra += (AGENT_FILE,)
     return FILES + extra
 
 
