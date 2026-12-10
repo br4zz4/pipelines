@@ -33,7 +33,7 @@ SERVICES = ("postgres", "redis")
 FILES = ("pr.yml", "main.yml", "build.yml", "deploy.yml")
 PROMOTE_FILE = "promote.yml"
 AGENT_FILE = "agent-image.yml"
-PROMOTE_KEYS = ("max_per_day",)
+PROMOTE_KEYS = ("max_per_day", "production")
 REMOVED_KEYS = ("autofix", "fix")
 SENTRY_KEYS = ("org", "project", "url")
 SENTRY_DEFAULT_URL = "https://sentry.io"
@@ -126,7 +126,10 @@ def promote_config(registry):
     limit = config.get("max_per_day", 0)
     if isinstance(limit, bool) or not isinstance(limit, int) or ("max_per_day" in config and limit < 1):
         raise RenderError("promote.max_per_day must be an integer >= 1")
-    return {"max_per_day": limit}
+    production = config.get("production", "auto")
+    if production not in ("auto", "manual"):
+        raise RenderError("promote.production must be auto or manual")
+    return {"max_per_day": limit, "production": production}
 
 
 def sentry_config(registry):
@@ -622,6 +625,7 @@ def promote_job(project, ref):
         "      services: ${{ needs.target.outputs.services }}",
         "      release_url: ${{ needs.target.outputs.release_url }}",
         f"      max_per_day: {project['promote']['max_per_day']}",
+        *(["      production: manual"] if project["promote"]["production"] == "manual" else []),
         *runner_inputs(project),
         "    secrets:",
         f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}",

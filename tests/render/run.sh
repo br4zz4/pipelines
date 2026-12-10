@@ -237,6 +237,51 @@ else
   fail "promote: {} renders max_per_day 0"
 fi
 
+echo "# promote.production"
+render_production() {
+  name="${1}"
+  value="${2}"
+  mkdir -p "${WORK}/${name}/.github"
+  cp -R "${PROMOTE}/.ward" "${WORK}/${name}/.ward"
+  printf '{"modules": {"core": {}}, "promote": {"max_per_day": 3%s}}\n' "${value}" > "${WORK}/${name}/.github/modules.json"
+  "${PY}" "${RENDER}" --root "${WORK}/${name}" --out "${WORK}/${name}-out" >/dev/null 2>&1 || true
+}
+render_production prod-manual ', "production": "manual"'
+render_production prod-auto ', "production": "auto"'
+render_production prod-absent ''
+if [ -f "${WORK}/prod-manual-out/promote.yml" ] && grep -q '^      production: manual$' "${WORK}/prod-manual-out/promote.yml"; then
+  pass "promote.production manual passes production: manual to the promote workflow"
+else
+  fail "promote.production manual passes production: manual to the promote workflow"
+fi
+if [ -f "${WORK}/prod-manual-out/promote.yml" ] \
+  && [ "$(diff "${WORK}/prod-manual-out/promote.yml" "${WORK}/prod-absent-out/promote.yml" | grep -c '^[<>]')" -eq 1 ]; then
+  pass "promote.production manual changes only the production input line"
+else
+  fail "promote.production manual changes only the production input line"
+fi
+if [ -f "${WORK}/prod-auto-out/promote.yml" ] && [ -f "${WORK}/prod-absent-out/promote.yml" ] \
+  && cmp -s "${WORK}/prod-auto-out/promote.yml" "${WORK}/prod-absent-out/promote.yml" \
+  && ! grep -q 'production:' "${WORK}/prod-absent-out/promote.yml"; then
+  pass "promote.production auto renders the same as absent, with no production input"
+else
+  fail "promote.production auto renders the same as absent, with no production input"
+fi
+for pair in 'sometimes:"sometimes"' 'number:1' 'empty:""' 'bool:true'; do
+  name="prod-bad-${pair%%:*}"
+  value="${pair#*:}"
+  mkdir -p "${WORK}/${name}/.github"
+  cp -R "${PROMOTE}/.ward" "${WORK}/${name}/.ward"
+  printf '{"modules": {"core": {}}, "promote": {"production": %s}}\n' "${value}" > "${WORK}/${name}/.github/modules.json"
+  status=0
+  "${PY}" "${RENDER}" --root "${WORK}/${name}" --out "${WORK}/${name}-out" >/dev/null 2>"${WORK}/err-${name}" || status=$?
+  if [ "${status}" -eq 2 ] && grep -q 'promote.production must be auto or manual' "${WORK}/err-${name}" && [ ! -e "${WORK}/${name}-out/promote.yml" ]; then
+    pass "invalid promote.production ${pair%%:*} exits 2 with 'promote.production must be auto or manual'"
+  else
+    fail "invalid promote.production ${pair%%:*} exits 2 with 'promote.production must be auto or manual' (status=${status})"
+  fi
+done
+
 echo "# without the promote key nothing changes"
 for fx in four-modules single-module no-restricted; do
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/nopromote-${fx}" >/dev/null 2>&1 || true
