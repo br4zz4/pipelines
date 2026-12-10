@@ -43,7 +43,7 @@ modules/<m>/infra/ci/deploy/{apply,deployment,migrate,rollout,verify}.sh
 | `modules.<m>.code.dir`, `modules.<m>.infra.dir` | default `modules/<m>/code` and `modules/<m>/infra` |
 | `modules.<m>.code.test_workers` | integer ≥ 1, default `4`; exported to every hook of the module as `TEST_WORKERS` (`1` means serial). Read by `actions/step` at run time, so no generated workflow changes. Anything else is a conform error |
 | `modules.<m>.code.packages` | object hook → non-empty list of apt package names (hooks: `lint`, `audit`, `test`, `regression`, `e2e`, `build`). `actions/packages` installs the ones missing on the runner before the hook, with an `actions/cache` keyed by the declared list; a cold or broken cache falls back to `apt-get update`. A hook with no entry installs nothing. `test` also covers `test.diff` |
-| `modules.<m>.agent` | empty object; its presence turns on the generated `agent-image.yml`, which on every push to `main` publishes `ghcr.io/<org>/<repo>-<m>-agent:{<sha7>,main}` with `commons build-image <m> agent`; absent changes nothing. Any other value is a render error |
+| `modules.<m>.agent` | accepted and ignored: no error, no effect on any generated workflow. The render never generates `agent-image.yml` |
 | `runners` | object with `small`, `large` and `production`, each a runner label `[A-Za-z0-9][A-Za-z0-9._-]*`; absent keeps `small` = `ubuntu-24.04`, `large` = `ubuntu-24.04`, `production` = `blacksmith-2vcpu-ubuntu-2404`. The pipeline fixes each job's size: `large` runs `test`, `image`, `regression` and `e2e`; `small` runs everything else; `production` runs every job of a production Deploy (staging uses `small`), so production credentials never reach a self-hosted runner. When declared, every called reusable workflow receives `runner_small`, `runner_large` and `runner_production`. An unknown key or a bad label is a render error. Fallback: declare `blacksmith-*` labels and render again |
 | `promote` | object; its presence turns on the generated `promote.yml` (see Promote); absent changes nothing |
 | `promote.max_per_day` | integer ≥ 1, promotions allowed per 24 hours; absent means no limit. An unknown key is a render error |
@@ -279,7 +279,7 @@ First job of every run. It renders the workflows from the registry and the ward
 config and compares them with the committed ones. It fails when:
 
 - a generated workflow differs from the render;
-- `.github/workflows/` holds a file outside `pr`, `main`, `build`, `deploy`, the optional `promote` and `agent-image` the registry turns on, and `extra_workflows`;
+- `.github/workflows/` holds a file outside `pr`, `main`, `build`, `deploy`, the optional `promote` the registry turns on, and `extra_workflows`;
 - a restricted ward key is mentioned outside `deploy.yml`;
 - a module lacks a hook, has a script outside the vocabulary or has no `mise.toml`;
 - `.github/actions/setup/action.yml` is missing;
