@@ -1,0 +1,22 @@
+name: agent-image
+
+on:
+  workflow_call:
+    inputs:
+      module:
+        required: true
+        type: string
+      code_dir:
+        required: true
+        type: string
+      runner_large:
+        required: false
+        type: string
+        default: ubuntu-24.04
+
+jobs:
+  image:
+    name: image
+    runs-on: ${{ inputs.runner_large }}
+    steps:
+      - run: exit 1

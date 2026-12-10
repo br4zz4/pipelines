@@ -642,6 +642,10 @@ def render_promote(project, ref):
     return lines
 
 
+def render_agent_image(project, ref):
+    return [HEADER, "name: agent-image"]
+
+
 def generated_files(project):
     extra = ()
     if project["promote"] is not None:
