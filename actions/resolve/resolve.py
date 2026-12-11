@@ -32,6 +32,11 @@ def emit(name, value):
         handle.write(f"{name}={value}\n")
 
 
+def fail(message):
+    print(f"::error title=resolve::{message}")
+    sys.exit(message)
+
+
 def gh(path):
     res = subprocess.run(["gh", "api", path], capture_output=True, text=True)
     if res.returncode != 0:
@@ -121,8 +126,8 @@ def main():
         time.sleep(sleep)
 
     if tag:
-        sys.exit(f"{module or 'release'} {tag} is not recorded green in {environment}: nothing to promote")
-    sys.exit(f"no release recorded green in {environment} for {module}: nothing to promote")
+        fail(f"{module or 'release'} {tag} is not recorded green in {environment}: nothing to promote")
+    fail(f"no release recorded green in {environment} for {module}: nothing to promote")
 
 
 if __name__ == "__main__":
