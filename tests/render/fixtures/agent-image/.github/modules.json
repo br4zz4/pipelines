@@ -1,9 +1,0 @@
-{
-  "shared": [".github/"],
-  "modules": {
-    "core": {"agent": {}},
-    "gateway": {},
-    "events": {"code": {"dir": "services/events"}, "agent": {}}
-  },
-  "runners": {"small": "brazza-2gb", "large": "brazza-6gb"}
-}

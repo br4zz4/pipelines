@@ -4,7 +4,7 @@
 Reads <root>/.github/modules.json and <root>/.ward/config.yaml, and writes
 pr.yml, main.yml, build.yml and deploy.yml. The output is deterministic: modules are
 sorted and nothing depends on the clock or the environment. A project with
-`promote` also gets promote.yml; a module with `agent` adds agent-image.yml.
+`promote` also gets promote.yml.
 
 Usage: render.py --root <project> [--out <dir>] [--ref <ref>]
 """
@@ -33,8 +33,7 @@ MODULE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 SERVICES = ("postgres", "redis")
 FILES = ("pr.yml", "main.yml", "build.yml", "deploy.yml")
 PROMOTE_FILE = "promote.yml"
-AGENT_FILE = "agent-image.yml"
-PROMOTE_KEYS = ("max_per_day",)
+PROMOTE_KEYS = ("max_per_day", "production")
 REMOVED_KEYS = ("autofix", "fix")
 SENTRY_KEYS = ("org", "project", "url")
 SENTRY_DEFAULT_URL = "https://sentry.io"
@@ -127,7 +126,10 @@ def promote_config(registry):
     limit = config.get("max_per_day", 0)
     if isinstance(limit, bool) or not isinstance(limit, int) or ("max_per_day" in config and limit < 1):
         raise RenderError("promote.max_per_day must be an integer >= 1")
-    return {"max_per_day": limit}
+    production = config.get("production", "auto")
+    if production not in ("auto", "manual"):
+        raise RenderError("promote.production must be auto or manual")
+    return {"max_per_day": limit, "production": production}
 
 
 def sentry_config(registry):
@@ -206,14 +208,6 @@ def validate_packages(module, packages):
                 raise RenderError(f"{where}.{hook}: invalid package name {package!r}")
 
 
-def agent_config(module, spec):
-    if "agent" not in spec:
-        return False
-    if spec["agent"] != {}:
-        raise RenderError(f"modules.{module}.agent: must be an empty object")
-    return True
-
-
 def load_project(root):
     registry = read_json(os.path.join(root, ".github", "modules.json"))
     ns, restricted = namespace(ward_vaults(os.path.join(root, ".ward", "config.yaml")))
@@ -242,8 +236,7 @@ def load_project(root):
         validate_packages(name, code_spec.get("packages"))
         code = code_spec.get("dir") or f"modules/{name}/code"
         infra = (spec.get("infra") or {}).get("dir") or f"modules/{name}/infra"
-        agent = agent_config(name, spec)
-        result.append({"name": name, "services": services, "code": code, "infra": infra, "agent": agent})
+        result.append({"name": name, "services": services, "code": code, "infra": infra})
     return {
         "ns": ns,
         "restricted": restricted,
@@ -625,6 +618,7 @@ def promote_job(project, ref):
         "      services: ${{ needs.target.outputs.services }}",
         "      release_url: ${{ needs.target.outputs.release_url }}",
         f"      max_per_day: {project['promote']['max_per_day']}",
+        *(["      production: manual"] if project["promote"]["production"] == "manual" else []),
         *runner_inputs(project),
         "    secrets:",
         f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}",
@@ -656,35 +650,10 @@ def render_promote(project, ref):
     return lines
 
 
-def render_agent_image(project, ref):
-    lines = [HEADER, "name: agent-image", "on:", "  push:", "    branches: [ main ]"]
-    lines += ["permissions:", "  contents: read", "  packages: write", "jobs:"]
-    for module in project["modules"]:
-        if not module["agent"]:
-            continue
-        name = module["name"]
-        lines += [
-            f"  {name}-agent:",
-            f"    name: {name} / agent",
-            "    concurrency:",
-            f"      group: agent-image-{name}",
-            "      cancel-in-progress: true",
-            f"    uses: {PIPELINES}/.github/workflows/{AGENT_FILE}@{ref}",
-            "    with:",
-            f"      module: {name}",
-            f"      code_dir: {module['code']}",
-        ]
-        if project["runners_declared"]:
-            lines.append(f"      runner_large: {project['runners']['large']}")
-    return lines
-
-
 def generated_files(project):
     extra = ()
     if project["promote"] is not None:
         extra += (PROMOTE_FILE,)
-    if any(module["agent"] for module in project["modules"]):
-        extra += (AGENT_FILE,)
     return FILES + extra
 
 
@@ -695,7 +664,6 @@ def render(project, ref=DEFAULT_REF):
         "build.yml": render_build,
         "deploy.yml": render_deploy,
         PROMOTE_FILE: render_promote,
-        AGENT_FILE: render_agent_image,
     }
     return {name: "\n".join(builders[name](project, ref)) + "\n" for name in generated_files(project)}
 

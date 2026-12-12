@@ -237,6 +237,51 @@ else
   fail "promote: {} renders max_per_day 0"
 fi
 
+echo "# promote.production"
+render_production() {
+  name="${1}"
+  value="${2}"
+  mkdir -p "${WORK}/${name}/.github"
+  cp -R "${PROMOTE}/.ward" "${WORK}/${name}/.ward"
+  printf '{"modules": {"core": {}}, "promote": {"max_per_day": 3%s}}\n' "${value}" > "${WORK}/${name}/.github/modules.json"
+  "${PY}" "${RENDER}" --root "${WORK}/${name}" --out "${WORK}/${name}-out" >/dev/null 2>&1 || true
+}
+render_production prod-manual ', "production": "manual"'
+render_production prod-auto ', "production": "auto"'
+render_production prod-absent ''
+if [ -f "${WORK}/prod-manual-out/promote.yml" ] && grep -q '^      production: manual$' "${WORK}/prod-manual-out/promote.yml"; then
+  pass "promote.production manual passes production: manual to the promote workflow"
+else
+  fail "promote.production manual passes production: manual to the promote workflow"
+fi
+if [ -f "${WORK}/prod-manual-out/promote.yml" ] \
+  && [ "$(diff "${WORK}/prod-manual-out/promote.yml" "${WORK}/prod-absent-out/promote.yml" | grep -c '^[<>]')" -eq 1 ]; then
+  pass "promote.production manual changes only the production input line"
+else
+  fail "promote.production manual changes only the production input line"
+fi
+if [ -f "${WORK}/prod-auto-out/promote.yml" ] && [ -f "${WORK}/prod-absent-out/promote.yml" ] \
+  && cmp -s "${WORK}/prod-auto-out/promote.yml" "${WORK}/prod-absent-out/promote.yml" \
+  && ! grep -q 'production:' "${WORK}/prod-absent-out/promote.yml"; then
+  pass "promote.production auto renders the same as absent, with no production input"
+else
+  fail "promote.production auto renders the same as absent, with no production input"
+fi
+for pair in 'sometimes:"sometimes"' 'number:1' 'empty:""' 'bool:true'; do
+  name="prod-bad-${pair%%:*}"
+  value="${pair#*:}"
+  mkdir -p "${WORK}/${name}/.github"
+  cp -R "${PROMOTE}/.ward" "${WORK}/${name}/.ward"
+  printf '{"modules": {"core": {}}, "promote": {"production": %s}}\n' "${value}" > "${WORK}/${name}/.github/modules.json"
+  status=0
+  "${PY}" "${RENDER}" --root "${WORK}/${name}" --out "${WORK}/${name}-out" >/dev/null 2>"${WORK}/err-${name}" || status=$?
+  if [ "${status}" -eq 2 ] && grep -q 'promote.production must be auto or manual' "${WORK}/err-${name}" && [ ! -e "${WORK}/${name}-out/promote.yml" ]; then
+    pass "invalid promote.production ${pair%%:*} exits 2 with 'promote.production must be auto or manual'"
+  else
+    fail "invalid promote.production ${pair%%:*} exits 2 with 'promote.production must be auto or manual' (status=${status})"
+  fi
+done
+
 echo "# without the promote key nothing changes"
 for fx in four-modules single-module no-restricted; do
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/nopromote-${fx}" >/dev/null 2>&1 || true
@@ -620,11 +665,7 @@ else
   fail "self-hosted production runner error names production and hosted"
 fi
 
-echo "# agent-image: the agent key writes the caller workflow"
-AGENT="${FIXTURES}/agent-image"
-agent_props() {
-  "${PY}" "${HERE}/agent_image_props.py" "$@"
-}
+echo "# agent: the key is accepted and ignored"
 check() {
   scenario="${1}"
   shift
@@ -634,40 +675,32 @@ check() {
     fail "${scenario}"
   fi
 }
-"${PY}" "${RENDER}" --root "${AGENT}" --out "${WORK}/agent" >/dev/null 2>"${WORK}/err-agent" || true
-check "agent-image.yml calls the reusable once per agent module on push to main" \
-  agent_props caller "${WORK}/agent/agent-image.yml" v3 brazza-6gb core:modules/core/code events:services/events
-"${PY}" "${RENDER}" --root "${AGENT}" --out "${WORK}/agent-beta" --ref v1-beta >/dev/null 2>&1 || true
-check "--ref v1-beta reaches the agent-image reusable" \
-  agent_props caller "${WORK}/agent-beta/agent-image.yml" v1-beta brazza-6gb core:modules/core/code events:services/events
+mkdir -p "${WORK}/agent-ignored/.github"
+cp -R "${FIXTURES}/single-module/.ward" "${WORK}/agent-ignored/.ward"
+"${PY}" - "${FIXTURES}/single-module/.github/modules.json" "${WORK}/agent-ignored/.github/modules.json" <<'PY'
+import json
+import sys
 
-mkdir -p "${WORK}/agent-hosted/.github"
-cp -R "${AGENT}/.ward" "${WORK}/agent-hosted/.ward"
-printf '{"modules": {"core": {"agent": {}}}}\n' > "${WORK}/agent-hosted/.github/modules.json"
-"${PY}" "${RENDER}" --root "${WORK}/agent-hosted" --out "${WORK}/agent-hosted-out" >/dev/null 2>&1 || true
-check "agent-image without runners uses the default large runner" \
-  agent_props caller "${WORK}/agent-hosted-out/agent-image.yml" v3 default core:modules/core/code
-check "agent-image.yml follows the standard workflow rules" \
-  sh -c '[ -f "$1/agent-image.yml" ] && "$2" "$3" --standard "$1"' sh "${WORK}/agent" "${PY}" "${ROOT}/tasks/check.py"
-
-"${PY}" "${RENDER}" --root "${AGENT}" --out "${WORK}/agent2" >/dev/null 2>&1 || true
-check "agent-image render is deterministic" cmp -s "${WORK}/agent/agent-image.yml" "${WORK}/agent2/agent-image.yml"
-
-cp -R "${AGENT}" "${WORK}/agent-off"
-sed -i.bak -e 's/, "agent": {}//' -e 's/{"agent": {}}/{}/' "${WORK}/agent-off/.github/modules.json"
-"${PY}" "${RENDER}" --root "${WORK}/agent-off" --out "${WORK}/agent-off-out" >/dev/null 2>&1 || true
-check "without the agent key no agent-image.yml is generated" \
-  sh -c '[ -f "$1/pr.yml" ] && [ ! -e "$1/agent-image.yml" ]' sh "${WORK}/agent-off-out"
-check "the agent key adds agent-image.yml and leaves the other workflows unchanged" \
-  sh -c '[ -f "$1/agent-image.yml" ] && [ "$(diff -rq "$1" "$2" | wc -l)" -eq 1 ]' sh "${WORK}/agent" "${WORK}/agent-off-out"
-
-echo "# agent-image: the reusable publishes the image"
-REUSABLE="${ROOT}/.github/workflows/agent-image.yml"
-check "reusable takes module, code_dir and runner_large" agent_props contract "${REUSABLE}"
-check "reusable checks out the commons submodule" agent_props checkout "${REUSABLE}"
-check "reusable builds the agent target for linux/amd64 and pushes" agent_props build "${REUSABLE}"
-check "reusable tags ghcr.io/<org>/<repo>-<m>-agent with sha7 and main" agent_props tags "${REUSABLE}"
-check "reusable logs in to GHCR with GITHUB_TOKEN before building" agent_props login "${REUSABLE}"
+with open(sys.argv[1], encoding="utf-8") as handle:
+    data = json.load(handle)
+names = list(data["modules"])
+data["modules"][names[0]]["agent"] = {}
+if len(names) > 1:
+    data["modules"][names[1]]["agent"] = {"anything": 1}
+with open(sys.argv[2], "w", encoding="utf-8") as handle:
+    json.dump(data, handle)
+PY
+STATUS=0
+"${PY}" "${RENDER}" --root "${WORK}/agent-ignored" --out "${WORK}/agent-ignored-out" >/dev/null 2>"${WORK}/err-agent-ignored" || STATUS=$?
+check "a modules.json with the agent key renders without error" test "${STATUS}" -eq 0
+check "the agent key never generates agent-image.yml" \
+  sh -c '[ -f "$1/pr.yml" ] && [ ! -e "$1/agent-image.yml" ]' sh "${WORK}/agent-ignored-out"
+check "the agent key leaves every workflow identical to the render without it" \
+  diff -rq "${WORK}/single" "${WORK}/agent-ignored-out"
+check "the reusable agent-image workflow no longer exists" \
+  sh -c '[ ! -e "$1/.github/workflows/agent-image.yml" ]' sh "${ROOT}"
+check "render.py has no agent-image code left" \
+  sh -c '! grep -qiE "agent_image|AGENT_FILE|agent_config|render_agent" "$1"' sh "${RENDER}"
 
 echo "# runners: mid is an optional label"
 MID="${FIXTURES}/runner-mid"
