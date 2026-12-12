@@ -3,16 +3,18 @@ import sys
 
 import yaml
 
-INPUTS = ("runner_small", "runner_large", "runner_production")
+INPUTS = ("runner_small", "runner_large", "runner_mid", "runner_production")
+INFRA_INPUTS = ("runner_small", "runner_large", "runner_production")
+MID_EXPRESSION = "${{inputs.runner_mid||inputs.runner_large}}"
 DEPLOY_EXPRESSION = "${{inputs.environment=='production'&&(inputs.runner_production||'blacksmith-2vcpu-ubuntu-2404')||inputs.runner_small}}"
 TABLE = {
-    "code": {"lint": "small", "audit": "small", "test": "large"},
+    "code": {"lint": "small", "audit": "small", "test": "mid"},
     "infra": {"validate": "small", "plan": "small"},
     "build": {"reuse-code": "small", "reuse-infra": "small", "image": "large", "release": "small"},
-    "promote": {"regression": "large", "e2e": "large", "promote": "small", "notify": "small"},
+    "promote": {"regression": "mid", "e2e": "mid", "promote": "small", "notify": "small"},
 }
 DEPLOY_JOBS = ("preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify")
-FORWARDED = {"build": {"code": INPUTS, "infra": INPUTS}}
+FORWARDED = {"build": {"code": INPUTS, "infra": INFRA_INPUTS}}
 
 
 def squash(value):
@@ -48,14 +50,16 @@ def check(directory):
                     problems.append(f"deploy.yml#{job_id}: runs-on {jobs[job_id].get('runs-on')!r} is not the production/small expression")
             continue
         for job_id, size in TABLE[name].items():
-            expected = "${{inputs.runner_%s}}" % size
+            expected = MID_EXPRESSION if size == "mid" else "${{inputs.runner_%s}}" % size
             if squash(jobs[job_id].get("runs-on")) != expected:
-                problems.append(f"{name}.yml#{job_id}: runs-on {jobs[job_id].get('runs-on')!r} is not inputs.runner_{size}")
+                problems.append(f"{name}.yml#{job_id}: runs-on {jobs[job_id].get('runs-on')!r} is not the {size} expression")
         for job_id, keys in FORWARDED.get(name, {}).items():
             passed = jobs[job_id].get("with") or {}
             for key in keys:
                 if squash(passed.get(key)) != "${{inputs.%s}}" % key:
                     problems.append(f"{name}.yml#{job_id}: with.{key} is not forwarded from inputs.{key}")
+            if job_id == "infra" and "runner_mid" in passed:
+                problems.append(f"{name}.yml#{job_id}: with.runner_mid must not be forwarded")
     return problems
 
 
