@@ -2536,11 +2536,11 @@ promote_e2e_runner() {
   # arrange
   expr='import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
-print(d["jobs"]["e2e"]["runs-on"])'
+print("".join(d["jobs"]["e2e"]["runs-on"].split()))'
   # act
   got="$(yaml_eval "${expr}" "${PROMOTE_WORKFLOW}")"
   # assert
-  if [ "${got}" = "\${{ inputs.runner_large }}" ]; then ok "promote e2e runs on runner_large"; else ko "promote e2e runs on runner_large: got '${got}'"; fi
+  if [ "${got}" = "\${{inputs.runner_mid||inputs.runner_large}}" ]; then ok "promote e2e runs on runner_mid falling back to runner_large"; else ko "promote e2e runs on runner_mid falling back to runner_large: got '${got}'"; fi
 }
 
 promote_job_graph() {
