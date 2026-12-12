@@ -189,7 +189,7 @@ PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'st
 
 
 RUNNER_EXPRESSION = re.compile(r"^\$\{\{(.*)\}\}$", re.DOTALL)
-RUNNER_INPUTS = {"runner_small", "runner_large", "runner_production", "environment"}
+RUNNER_INPUTS = {"runner_small", "runner_mid", "runner_large", "runner_production", "environment"}
 EXPRESSION_INPUT = re.compile(r"inputs\.([A-Za-z0-9_]+)")
 EXPRESSION_REST = re.compile(r"inputs\.[A-Za-z0-9_]+|'[a-z0-9-]*'|==|!=|&&|\|\||[()]|\s")
 

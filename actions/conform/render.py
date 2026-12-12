@@ -21,6 +21,7 @@ DEFAULT_RUNNERS = {
     "large": "ubuntu-24.04",
     "production": "blacksmith-2vcpu-ubuntu-2404",
 }
+OPTIONAL_RUNNERS = ("mid",)
 HOSTED_PREFIXES = ("blacksmith-", "ubuntu-")
 RUNNER_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 CODE_CHECKS = ("lint", "audit", "test")
@@ -154,11 +155,11 @@ def runners_config(registry):
     if "runners" not in registry:
         return dict(DEFAULT_RUNNERS), False
     config = registry["runners"]
-    allowed = ", ".join(DEFAULT_RUNNERS)
+    allowed = ", ".join(tuple(DEFAULT_RUNNERS) + OPTIONAL_RUNNERS)
     if not isinstance(config, dict):
         raise RenderError(f"runners: must be an object (keys: {allowed})")
     for key, value in config.items():
-        if key not in DEFAULT_RUNNERS:
+        if key not in DEFAULT_RUNNERS and key not in OPTIONAL_RUNNERS:
             raise RenderError(f"runners: unknown key '{key}' (allowed: {allowed})")
         if not isinstance(value, str) or not RUNNER_LABEL.match(value):
             raise RenderError(f"runners: {key} must be a runner label matching [A-Za-z0-9][A-Za-z0-9._-]*")
@@ -171,7 +172,8 @@ def runners_config(registry):
 def runner_inputs(project):
     if not project["runners_declared"]:
         return []
-    return [f"      runner_{size}: {project['runners'][size]}" for size in DEFAULT_RUNNERS]
+    sizes = [size for size in (*DEFAULT_RUNNERS, *OPTIONAL_RUNNERS) if size in project["runners"]]
+    return [f"      runner_{size}: {project['runners'][size]}" for size in sizes]
 
 
 def sentry_inputs(project):
