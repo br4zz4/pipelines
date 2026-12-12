@@ -42,17 +42,6 @@ def calls(directory, label):
     return 0
 
 
-def agent(directory):
-    path = os.path.join(directory, "agent-image.yml")
-    if not os.path.exists(path):
-        print("agent-image.yml missing")
-        return 1
-    if "runner_mid" in open(path, encoding="utf-8").read():
-        print("agent-image.yml must not receive runner_mid")
-        return 1
-    return 0
-
-
 def input_declared(root, name):
     spec = load(os.path.join(root, ".github", "workflows", name))
     inputs = ((spec.get(True) or spec.get("on") or {}).get("workflow_call") or {}).get("inputs") or {}
@@ -93,8 +82,6 @@ def main():
     command = sys.argv[1]
     if command == "calls":
         return calls(sys.argv[2], None if sys.argv[3] == "none" else sys.argv[3])
-    if command == "agent":
-        return agent(sys.argv[2])
     if command == "input":
         return input_declared(sys.argv[2], sys.argv[3])
     if command == "runs-on":

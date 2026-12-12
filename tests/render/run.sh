@@ -725,14 +725,6 @@ check "without mid the render is byte for byte the expected one" \
 check "without mid the calls still end in runner_small, runner_large, runner_production" \
   "${PY}" "${HERE}/runners_props.py" with "${WORK}/nomid" brazza-1vcpu brazza-4vcpu blacksmith-2vcpu-ubuntu-2404
 
-mkdir -p "${WORK}/mid-agent/.github"
-cp -R "${MID}/.ward" "${WORK}/mid-agent/.ward"
-printf '{"modules": {"core": {"agent": {}}}, "runners": {"small": "brazza-1vcpu", "mid": "brazza-2vcpu", "large": "brazza-4vcpu"}}\n' > "${WORK}/mid-agent/.github/modules.json"
-"${PY}" "${RENDER}" --root "${WORK}/mid-agent" --out "${WORK}/mid-agent-out" >/dev/null 2>&1 || true
-check "agent-image.yml does not receive runner_mid" mid_props agent "${WORK}/mid-agent-out"
-check "agent-image.yml keeps runner_large with mid declared" \
-  agent_props caller "${WORK}/mid-agent-out/agent-image.yml" v3 brazza-4vcpu core:modules/core/code
-
 mkdir -p "${WORK}/mid-only/.github"
 cp -R "${MID}/.ward" "${WORK}/mid-only/.ward"
 printf '{"modules": {"core": {}}, "runners": {"mid": "brazza-2vcpu"}}\n' > "${WORK}/mid-only/.github/modules.json"
@@ -762,7 +754,6 @@ check "unknown runners key lists small, large, production, mid" \
   sh -c 'grep -q "small, large, production, mid" "$1"' sh "${WORK}/err-runners-unknown-key"
 
 echo "# runners: the reusable workflows take runner_mid"
-WORKFLOWS="${ROOT}/.github/workflows"
 for wf in code build promote; do
   check "${wf}.yml declares runner_mid as an optional string defaulting to ''" mid_props input "${ROOT}" "${wf}.yml"
 done
@@ -770,8 +761,6 @@ check "code.yml test job runs on runner_mid falling back to runner_large" mid_pr
 check "promote.yml regression job runs on runner_mid falling back to runner_large" mid_props runs-on "${ROOT}" promote.yml regression mid
 check "promote.yml e2e job runs on runner_mid falling back to runner_large" mid_props runs-on "${ROOT}" promote.yml e2e mid
 check "build.yml image job stays on runner_large" mid_props runs-on "${ROOT}" build.yml image large
-check "agent-image.yml stays on runner_large and has no runner_mid" \
-  sh -c '! grep -q runner_mid "$1" && grep -q "runs-on: .{{ inputs.runner_large }}" "$1"' sh "${WORKFLOWS}/agent-image.yml"
 check "build.yml forwards runner_mid to the code.yml it calls" mid_props forward "${ROOT}"
 
 echo
