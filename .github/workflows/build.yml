@@ -75,6 +75,11 @@ on:
         required: false
         type: string
         default: ubuntu-24.04
+      runner_mid:
+        description: Runner label of the mid jobs (test, regression, e2e); falls back to runner_large
+        required: false
+        type: string
+        default: ''
       runner_production:
         description: Runner label of the production deploy jobs; never a self-hosted runner
         required: false
@@ -138,6 +143,7 @@ jobs:
       skip_audit: ${{ inputs.reuse == 'true' && needs.reuse-code.outputs.audit || 'false' }}
       skip_test: ${{ inputs.reuse == 'true' && needs.reuse-code.outputs.test || 'false' }}
       runner_small: ${{ inputs.runner_small }}
+      runner_mid: ${{ inputs.runner_mid }}
       runner_large: ${{ inputs.runner_large }}
       runner_production: ${{ inputs.runner_production }}
     secrets:

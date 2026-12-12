@@ -33,7 +33,7 @@ The operating-system packages a hook needs on the runner and the runner image la
 _Avoid_: apt packages, dependencies, native libs
 
 **Runner size**:
-The machine class a job asks for, `small` or `large`, fixed per job by the pipeline; the project maps each size to a runner label in `.github/modules.json` (`runners`).
+The machine class a job asks for, `small`, `mid` or `large`, fixed per job by the pipeline; the project maps each size to a runner label in `.github/modules.json` (`runners`).
 _Avoid_: runner tier, machine type, vcpu label
 
 **Production runner**:
