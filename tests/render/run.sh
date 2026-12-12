@@ -669,6 +669,78 @@ check "reusable builds the agent target for linux/amd64 and pushes" agent_props 
 check "reusable tags ghcr.io/<org>/<repo>-<m>-agent with sha7 and main" agent_props tags "${REUSABLE}"
 check "reusable logs in to GHCR with GITHUB_TOKEN before building" agent_props login "${REUSABLE}"
 
+echo "# runners: mid is an optional label"
+MID="${FIXTURES}/runner-mid"
+NOMID="${FIXTURES}/runner-no-mid"
+mid_props() {
+  "${PY}" "${HERE}/runner_mid_props.py" "$@"
+}
+mid_status=0
+"${PY}" "${RENDER}" --root "${MID}" --out "${WORK}/mid" >/dev/null 2>"${WORK}/err-mid" || mid_status=$?
+check "runner-mid fixture renders with exit 0" sh -c '[ "$1" -eq 0 ] && [ -f "$2/pr.yml" ]' sh "${mid_status}" "${WORK}/mid"
+check "every reusable call with runner_large also passes runner_mid: brazza-2vcpu" mid_props calls "${WORK}/mid" brazza-2vcpu
+check "pr.yml, build.yml, deploy.yml and promote.yml carry runner_mid as a plain scalar" \
+  sh -c 'for f in pr.yml build.yml deploy.yml promote.yml; do grep -q "^      runner_mid: brazza-2vcpu$" "$1/$f" || exit 1; done' sh "${WORK}/mid"
+check "runner_mid changes nothing else in the callers" \
+  sh -c 'for f in pr.yml main.yml build.yml deploy.yml promote.yml; do grep -v "runner_mid:" "$1/$f" | cmp -s - "$2/expected/$f" || exit 1; done' sh "${WORK}/mid" "${NOMID}"
+"${PY}" "${RENDER}" --root "${MID}" --out "${WORK}/mid2" >/dev/null 2>&1 || true
+check "runner-mid render is deterministic" sh -c '[ -f "$1/pr.yml" ] && diff -r "$1" "$2" >/dev/null' sh "${WORK}/mid" "${WORK}/mid2"
+"${PY}" "${RENDER}" --root "${NOMID}" --out "${WORK}/nomid" >/dev/null 2>&1 || true
+check "without mid no workflow mentions runner_mid" sh -c '[ -f "$1/pr.yml" ] && ! grep -rq runner_mid "$1"' sh "${WORK}/nomid"
+check "without mid the render is byte for byte the expected one" \
+  sh -c '[ -f "$1/pr.yml" ] && for f in pr.yml main.yml build.yml deploy.yml promote.yml; do cmp -s "$1/$f" "$2/expected/$f" || exit 1; done' sh "${WORK}/nomid" "${NOMID}"
+check "without mid the calls still end in runner_small, runner_large, runner_production" \
+  "${PY}" "${HERE}/runners_props.py" with "${WORK}/nomid" brazza-1vcpu brazza-4vcpu blacksmith-2vcpu-ubuntu-2404
+
+mkdir -p "${WORK}/mid-agent/.github"
+cp -R "${MID}/.ward" "${WORK}/mid-agent/.ward"
+printf '{"modules": {"core": {"agent": {}}}, "runners": {"small": "brazza-1vcpu", "mid": "brazza-2vcpu", "large": "brazza-4vcpu"}}\n' > "${WORK}/mid-agent/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/mid-agent" --out "${WORK}/mid-agent-out" >/dev/null 2>&1 || true
+check "agent-image.yml does not receive runner_mid" mid_props agent "${WORK}/mid-agent-out"
+check "agent-image.yml keeps runner_large with mid declared" \
+  agent_props caller "${WORK}/mid-agent-out/agent-image.yml" v3 brazza-4vcpu core:modules/core/code
+
+mkdir -p "${WORK}/mid-only/.github"
+cp -R "${MID}/.ward" "${WORK}/mid-only/.ward"
+printf '{"modules": {"core": {}}, "runners": {"mid": "brazza-2vcpu"}}\n' > "${WORK}/mid-only/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/mid-only" --out "${WORK}/mid-only-out" >/dev/null 2>&1 || true
+check "mid alone is accepted and reaches the calls" mid_props calls "${WORK}/mid-only-out" brazza-2vcpu
+
+mkdir -p "${WORK}/mid-self/.github"
+cp -R "${MID}/.ward" "${WORK}/mid-self/.ward"
+printf '{"modules": {"core": {}}, "runners": {"mid": "brazza-2vcpu", "production": "ubuntu-24.04"}}\n' > "${WORK}/mid-self/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/mid-self" --out "${WORK}/mid-self-out" >/dev/null 2>&1 || true
+check "self-hosted mid is allowed next to a hosted production" \
+  sh -c '[ -f "$1/deploy.yml" ] && grep -q "^      runner_production: ubuntu-24.04$" "$1/deploy.yml" && grep -q "^      runner_mid: brazza-2vcpu$" "$1/deploy.yml"' sh "${WORK}/mid-self-out"
+
+mkdir -p "${WORK}/mid-prod/.github"
+cp -R "${MID}/.ward" "${WORK}/mid-prod/.ward"
+printf '{"modules": {"core": {}}, "runners": {"mid": "brazza-2vcpu", "production": "brazza-2vcpu"}}\n' > "${WORK}/mid-prod/.github/modules.json"
+status=0
+"${PY}" "${RENDER}" --root "${WORK}/mid-prod" --out "${WORK}/mid-prod-out" >/dev/null 2>"${WORK}/err-mid-prod" || status=$?
+check "mid never makes a self-hosted production runner valid" \
+  sh -c '[ "$1" -eq 2 ] && grep -qi hosted "$2"' sh "${status}" "${WORK}/err-mid-prod"
+
+status=0
+"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-mid-bad-chars" --out "${WORK}/inv-mid" >/dev/null 2>"${WORK}/err-mid-bad" || status=$?
+check "invalid mid label exits 2 with 'render: runners:' and mentions mid" \
+  sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners:" && head -n 1 "$2" | grep -q mid && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-mid-bad" "${WORK}/inv-mid"
+check "unknown runners key lists small, large, production, mid" \
+  sh -c 'grep -q "small, large, production, mid" "$1"' sh "${WORK}/err-runners-unknown-key"
+
+echo "# runners: the reusable workflows take runner_mid"
+WORKFLOWS="${ROOT}/.github/workflows"
+for wf in code build promote; do
+  check "${wf}.yml declares runner_mid as an optional string defaulting to ''" mid_props input "${ROOT}" "${wf}.yml"
+done
+check "code.yml test job runs on runner_mid falling back to runner_large" mid_props runs-on "${ROOT}" code.yml test mid
+check "promote.yml regression job runs on runner_mid falling back to runner_large" mid_props runs-on "${ROOT}" promote.yml regression mid
+check "promote.yml e2e job runs on runner_mid falling back to runner_large" mid_props runs-on "${ROOT}" promote.yml e2e mid
+check "build.yml image job stays on runner_large" mid_props runs-on "${ROOT}" build.yml image large
+check "agent-image.yml stays on runner_large and has no runner_mid" \
+  sh -c '! grep -q runner_mid "$1" && grep -q "runs-on: .{{ inputs.runner_large }}" "$1"' sh "${WORKFLOWS}/agent-image.yml"
+check "build.yml forwards runner_mid to the code.yml it calls" mid_props forward "${ROOT}"
+
 echo
 echo "passed=${PASSED} failed=${FAILED}"
 [ "${FAILED}" -eq 0 ] || exit 1
