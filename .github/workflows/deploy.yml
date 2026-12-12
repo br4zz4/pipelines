@@ -86,6 +86,11 @@ on:
         required: false
         type: string
         default: ubuntu-24.04
+      runner_mid:
+        description: Runner label of the mid jobs (test, regression, e2e); falls back to runner_large
+        required: false
+        type: string
+        default: ''
       runner_production:
         description: Runner label of the production deploy jobs; never a self-hosted runner
         required: false

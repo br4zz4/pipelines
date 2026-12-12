@@ -49,6 +49,11 @@ on:
         required: false
         type: string
         default: ubuntu-24.04
+      runner_mid:
+        description: Runner label of the mid jobs (test, regression, e2e); falls back to runner_large
+        required: false
+        type: string
+        default: ''
       runner_production:
         description: Runner label of the production deploy jobs; never a self-hosted runner
         required: false
@@ -65,7 +70,7 @@ permissions:
 jobs:
   regression:
     name: regression
-    runs-on: ${{ inputs.runner_large }}
+    runs-on: ${{ inputs.runner_mid || inputs.runner_large }}
     timeout-minutes: 60
     services:
       postgres:
@@ -109,7 +114,7 @@ jobs:
           if-no-files-found: ignore
   e2e:
     name: e2e
-    runs-on: ${{ inputs.runner_large }}
+    runs-on: ${{ inputs.runner_mid || inputs.runner_large }}
     timeout-minutes: 30
     steps:
       - name: checkout

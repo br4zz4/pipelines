@@ -165,14 +165,14 @@ def runners_config(registry):
     if production is not None and not production.startswith(HOSTED_PREFIXES):
         raise RenderError("runners: production must be a hosted runner (blacksmith-* or ubuntu-*), never a self-hosted label")
     merged = {**DEFAULT_RUNNERS, **config}
-    merged.setdefault("mid", merged["large"])
     return merged, True
 
 
 def runner_inputs(project):
     if not project["runners_declared"]:
         return []
-    return [f"      runner_{size}: {project['runners'][size]}" for size in DEFAULT_RUNNERS]
+    sizes = [size for size in (*DEFAULT_RUNNERS, *OPTIONAL_RUNNERS) if size in project["runners"]]
+    return [f"      runner_{size}: {project['runners'][size]}" for size in sizes]
 
 
 def sentry_inputs(project):
