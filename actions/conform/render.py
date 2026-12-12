@@ -166,8 +166,7 @@ def runners_config(registry):
     production = config.get("production")
     if production is not None and not production.startswith(HOSTED_PREFIXES):
         raise RenderError("runners: production must be a hosted runner (blacksmith-* or ubuntu-*), never a self-hosted label")
-    merged = {**DEFAULT_RUNNERS, **config}
-    return merged, True
+    return {**DEFAULT_RUNNERS, **config}, True
 
 
 def runner_inputs(project):
