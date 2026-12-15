@@ -25,6 +25,8 @@ OPTIONAL_RUNNERS = ("mid",)
 HOSTED_PREFIXES = ("blacksmith-", "ubuntu-")
 RUNNER_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 CODE_CHECKS = ("lint", "audit", "test")
+DEFAULT_TIMEOUT_MINUTES = 5
+MAX_TIMEOUT_MINUTES = 60
 INFRA_CHECKS = ("validate", "plan")
 CHECKS = CODE_CHECKS + INFRA_CHECKS
 PIPELINES = "br4zz4/pipelines"
@@ -207,6 +209,21 @@ def validate_packages(module, packages):
                 raise RenderError(f"{where}.{hook}: invalid package name {package!r}")
 
 
+def timeout_minutes(module, code_spec):
+    if "timeout_minutes" not in code_spec:
+        return DEFAULT_TIMEOUT_MINUTES
+    value = code_spec["timeout_minutes"]
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_TIMEOUT_MINUTES:
+        raise RenderError(
+            f"timeout_minutes: modules.{module}.code.timeout_minutes must be an integer from 1 to {MAX_TIMEOUT_MINUTES}"
+        )
+    return value
+
+
+def custom_timeouts(project):
+    return {m["name"]: m["timeout_minutes"] for m in project["modules"] if m["timeout_minutes"] != DEFAULT_TIMEOUT_MINUTES}
+
+
 CACHE_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -257,9 +274,10 @@ def load_project(root):
             if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
                 raise RenderError(f"modules.{name}.code.test_workers: must be an integer >= 1")
         validate_packages(name, code_spec.get("packages"))
+        timeout = timeout_minutes(name, code_spec)
         code = code_spec.get("dir") or f"modules/{name}/code"
         infra = (spec.get("infra") or {}).get("dir") or f"modules/{name}/infra"
-        result.append({"name": name, "services": services, "code": code, "infra": infra})
+        result.append({"name": name, "services": services, "code": code, "infra": infra, "timeout_minutes": timeout})
     return {
         "ns": ns,
         "restricted": restricted,
@@ -351,6 +369,8 @@ def lane_job(project, module, side, ref):
     ]
     if side == "code":
         lines.append(f"      services: {services_value(module)}")
+        if module["timeout_minutes"] != DEFAULT_TIMEOUT_MINUTES:
+            lines.append(f"      timeout_minutes: {module['timeout_minutes']}")
     lines += runner_inputs(project)
     lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}"]
     return lines
@@ -478,6 +498,10 @@ def build_job(project, ref):
         f"      infra: ${{{{ {t}.infra }}}}",
         f"      reuse: ${{{{ {t}.reuse }}}}",
     ]
+    timeouts = custom_timeouts(project)
+    if timeouts:
+        table = json.dumps(timeouts, sort_keys=True, separators=(",", ":"))
+        lines.append(f"      timeout_minutes: ${{{{ fromJSON('{table}')[{t}.module] || {DEFAULT_TIMEOUT_MINUTES} }}}}")
     lines += sentry_inputs(project)
     lines += runner_inputs(project)
     lines += [
