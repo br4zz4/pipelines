@@ -1,10 +1,11 @@
 #!/bin/sh
 # releases.sh — which release each module raises in this run.
-#   push of a tag          staging     that tag, in the module its prefix names
-#   dispatch on a tag      production  that tag, in the module its prefix names
-#   dispatch on a branch   production  every release tag pointing at HEAD, the newest per module
-# Anything else is not a deploy. A branch commit with no release tag fails: a
-# deploy only raises a release that already exists.
+#   push of a tag          DEFAULT_ENVIRONMENT         that tag, in the module its prefix names
+#   dispatch on a tag      ENVIRONMENT_INPUT or the default  that tag, in the module its prefix names
+#   dispatch on a branch   fails: a deploy needs a release tag
+# DEFAULT_ENVIRONMENT is the first environment of the registry: staging (default)
+# or production, when the project has no staging and then never deploys there.
+# Anything else is not a deploy.
 set -eu
 
 REGISTRY="${REGISTRY:-.github/modules.json}"
@@ -12,19 +13,29 @@ EVENT_NAME="${EVENT_NAME:?EVENT_NAME is not set}"
 REF_TYPE="${REF_TYPE:?REF_TYPE is not set}"
 REF_NAME="${REF_NAME:?REF_NAME is not set}"
 OUT="${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
+DEFAULT_ENVIRONMENT="${DEFAULT_ENVIRONMENT:-staging}"
 
 RELEASE_TAG='^[a-z][a-z0-9_]*\.[0-9]{4}-[0-9]{2}-[0-9]{2}\.[0-9]{3,}$'
 
+case "${DEFAULT_ENVIRONMENT}" in
+  staging | production) ;;
+  *) echo "::error::invalid default environment '${DEFAULT_ENVIRONMENT}' (staging | production)"; exit 1 ;;
+esac
+
 case "${EVENT_NAME}:${REF_TYPE}" in
   push:tag)
-    ENVIRONMENT=staging
+    ENVIRONMENT="${DEFAULT_ENVIRONMENT}"
     ;;
   workflow_dispatch:tag)
     case "${ENVIRONMENT_INPUT:-}" in
       staging | production) ENVIRONMENT="${ENVIRONMENT_INPUT}" ;;
-      '') ENVIRONMENT=staging ;;
+      '') ENVIRONMENT="${DEFAULT_ENVIRONMENT}" ;;
       *) echo "::error::invalid environment '${ENVIRONMENT_INPUT}' (staging | production)"; exit 1 ;;
     esac
+    if [ "${ENVIRONMENT}" = "staging" ] && [ "${DEFAULT_ENVIRONMENT}" = "production" ]; then
+      echo "::error::staging is not an environment of this project (environments: [\"production\"]); dispatch with environment=production"
+      exit 1
+    fi
     ;;
   workflow_dispatch:branch)
     echo "::error::dispatch requires a release tag — select a tag ref (e.g. checkout.YYYY-MM-DD.NNN), not a branch"

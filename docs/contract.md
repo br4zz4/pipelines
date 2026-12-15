@@ -47,6 +47,7 @@ modules/<m>/infra/ci/deploy/{apply,deployment,migrate,rollout,verify}.sh
 | `modules.<m>.cache_env` | object variable → subfolder of `CI_CACHE_DIR`, or `null`; adds to or replaces the tool cache table for the check hooks of the module, and `null` turns a variable off (see Tool caches). A name outside `[A-Za-z_][A-Za-z0-9_]*`, an empty or absolute subfolder or one with `..` is a render error starting with `cache_env:`. Read by `actions/step` at run time, so no generated workflow changes |
 | `modules.<m>.agent` | accepted and ignored: no error, no effect on any generated workflow. The render never generates `agent-image.yml` |
 | `runners` | object with `small`, `large`, `production` and optional `mid`, each a runner label `[A-Za-z0-9][A-Za-z0-9._-]*`; absent keeps `small` = `ubuntu-24.04`, `large` = `ubuntu-24.04`, `production` = `blacksmith-2vcpu-ubuntu-2404`. The pipeline fixes each job's size: `large` runs `test`, `image`, `regression` and `e2e`, except that `test`, `regression` and `e2e` run on `mid` when `mid` is declared (`image` stays on `large`; `mid` is never a production runner and absent `mid` changes nothing); `small` runs everything else; `production` runs every job of a production Deploy (staging uses `small`), so production credentials never reach a self-hosted runner. When declared, every called reusable workflow receives `runner_small`, `runner_large` and `runner_production`, plus `runner_mid` when `mid` is declared. An unknown key or a bad label is a render error. Fallback: declare `blacksmith-*` labels and render again |
+| `environments` | ordered list of the environments a release goes through; the first is the **default environment**, the one the release tag deploys. Only `["staging", "production"]` (the default; absent means this, byte for byte) and `["production"]` are accepted. With `["production"]` the release tag deploys production directly (environment `production`, restricted vault, `production` runner): no staging deploy, no wait for a staging record, and a dispatch only accepts `production`. An empty list, a repeated or unknown name, `["production", "staging"]`, `["staging"]` or anything not a list is a render error (`environments: …`, naming the accepted `[staging, production]` and `[production]`); `promote` with `["production"]` is a render error too (`environments: promote needs staging …`) |
 | `promote` | object; its presence turns on the generated `promote.yml` (see Promote); absent changes nothing |
 | `promote.max_per_day` | integer ≥ 1, promotions allowed per 24 hours; absent means no limit. An unknown key is a render error |
 | `promote.production` | `auto` (default) or `manual`; with `manual` the promote records the release as `promoted` but does not dispatch the production deploy (anything else is a render error). The rendered promote.yml passes `production: manual` only in that case |
@@ -214,10 +215,16 @@ releases ┴─► core: preflight ─► apply ─┬─► deployment ─┬�
 | dispatch on a tag | `staging` (default) or `production` | that tag, in the module its prefix names |
 | dispatch on a branch | ❌ always fails — select a tag ref | — |
 
+`staging` above is the default environment, the first of `environments`. With `"environments": ["production"]` a push
+of a tag deploys `production`, a dispatch accepts only `production` (`releases` fails on `staging`), the rendered
+`deploy.yml` passes `default_environment: production` to `releases` and to the reusable, never mentions staging, and
+the run is named `production · <tag>`.
+
 - `apply` runs only when it can matter: `preflight` runs `apply-needed`, which answers `false` only in staging, with a previous release recorded green, when the `infra` side of the module (infra dir and `shared` paths, documentation ignored) did not change in any commit between that release and this tag (each commit of the range is evaluated, not the net difference, so an infra change that was applied and later reverted still counts; more than 40 commits answer `true`). Production, a first deploy, a re-run and any doubt answer `true`. When `apply` is skipped the jobs after it still run.
 - `preflight` checks the tag shape, that it exists and that it points at the commit of the run.
   In production it also waits for the release to be recorded green in staging, polling for
-  up to `staging_wait` seconds (default `600`; set via `inputs.staging_wait` in the dispatch).
+  up to `staging_wait` seconds (default `600`; set via `inputs.staging_wait` in the dispatch),
+  unless the project has no staging (`default_environment: production`, from `"environments": ["production"]`).
   The preflight job has `timeout-minutes: 15`, which safely covers the default wait; lower it
   only when `staging_wait` is also lowered.
 - The deploy never builds. A track per module runs in parallel, and the concurrency
@@ -324,6 +331,9 @@ config and compares them with the committed ones. It fails when:
 - a module asks for a service outside the catalog;
 - a module's `cache_env` is invalid (the message starts with `cache_env:`).
 
+- the registry does not render, for example an `environments` other than `["staging", "production"]` or
+  `["production"]`, or `promote` with `["production"]`.
+
 Modes: `fix` (pull requests from the repository itself, where the key is
 available) writes the render, commits `ci: render workflows` to the branch and
 fails so the next run starts on the new commit; `check` (main, deploy, forks)
@@ -344,7 +354,8 @@ The ward is the source of truth. GitHub holds `WARD_KEY_<NS>` and
 
 - `secrets.ci.<env>` holds what the project's `setup` action needs to authenticate.
 - The restricted key reaches only the module jobs of `deploy.yml`, and only on
-  a dispatch. Inside the reusable it is read only when `environment == 'production'`.
+  a dispatch (or on the tag push of a project whose `environments` is `["production"]`).
+  Inside the reusable it is read only when `environment == 'production'`.
   conform rejects any other mention.
 - Only the jobs of the `deploy.yml` reusable use `environment:`, and only as
   `${{ inputs.environment == 'production' && 'production' || 'staging' }}`, so every other deploy runs in

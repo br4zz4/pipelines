@@ -1,6 +1,7 @@
 # deploy — one release of one module in one environment. The same track serves
 # staging (a tag push) and production (a dispatch); only `environment` differs,
-# and production only raises what staging recorded. It never builds.
+# and production only raises what staging recorded. A project without staging
+# deploys production on the tag push (`default_environment: production`). It never builds.
 #
 #   preflight ─► apply ─► deployment ∥ migrate ─► rollout ─► verify ─► record ─► notify
 #
@@ -51,6 +52,11 @@ on:
         required: false
         type: number
         default: 600
+      default_environment:
+        description: First environment of the project, the one the release tag deploys. Production waits for the staging record unless it is production (`environments` is ["production"])
+        required: false
+        type: string
+        default: staging
       require_promoted:
         description: Production only deploys a release the promote recorded as `promoted`, not just staging
         required: false
@@ -138,7 +144,7 @@ jobs:
           tag: ${{ inputs.tag }}
           strict: ${{ inputs.rollback_of == '' }}
       - name: staging record
-        if: inputs.environment == 'production'
+        if: inputs.environment == 'production' && inputs.default_environment != 'production'
         uses: br4zz4/pipelines/actions/resolve@v3
         with:
           environment: ${{ inputs.require_promoted && 'promoted' || 'staging' }}

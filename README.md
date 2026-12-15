@@ -27,7 +27,7 @@ A project has four workflows, plus `promote.yml` when the registry asks for it, 
 | pull request | `pr.yml` | `conform` → `detect` → per changed module and side: `code` (`lint · audit · test`) and `infra` (`validate · plan`) → `check/pr` |
 | push main | `main.yml` | `conform ∥ detect` → `build / split`: one **build tag** `build/<module>.YYYY-MM-DD.NNN` per changed module |
 | push build tag | `build.yml` | one run per module: `conform ∥ target` → `build`: `reuse / code` → `code` and `reuse / infra` → `infra` (the sides changed since the last release, minus what the pull request proved) → `image` → `release` (publishes the release tag, deletes the build tag) |
-| push release tag | `deploy.yml` | staging: `preflight → apply (only when infra changed) → deployment ∥ migrate → rollout → verify → record → notify` (`migrate` and `rollout` are optional hooks) |
+| push release tag | `deploy.yml` | staging (production with `"environments": ["production"]`): `preflight → apply (only when infra changed) → deployment ∥ migrate → rollout → verify → record → notify` (`migrate` and `rollout` are optional hooks) |
 | dispatch | `deploy.yml` | production: the same track, on the ref; **never builds** |
 | failed deploy | `deploy.yml` | a **rollback**: the deploy dispatches this workflow on its own ref with `rollback_to=<last release recorded green>`, and the same track raises that release |
 
@@ -134,6 +134,15 @@ then `modules.<m>.cache_env` in the registry, which adds (`{"MIX_HOME": "mix"}`)
 or turns off (`{"CARGO_HOME": null}`) a variable; then the table. GitHub keeps at most 10 GB of cache per repository
 and evicts the least recently used entries beyond it, so a cold cache now and then is expected in a big monorepo.
 See `docs/contract.md`.
+
+## Environments
+
+A release goes to staging and, from there, to production. A project without staging declares
+`"environments": ["production"]` in `.github/modules.json`: the release tag then deploys production directly
+(environment `production`, restricted vault, `production` runner), with no staging deploy and no wait for a
+staging record; `record`, `verify` and the rollback (the last release recorded green in production) work as
+before. The first environment of the list is the one the release tag deploys. Only `["staging", "production"]`
+(the default) and `["production"]` are accepted, and `promote` needs staging. See `docs/contract.md`.
 
 ## Promote
 

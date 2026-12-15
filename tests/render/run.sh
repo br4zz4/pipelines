@@ -905,6 +905,68 @@ check "promote.yml e2e job runs on runner_mid falling back to runner_large" mid_
 check "build.yml image job stays on runner_large" mid_props runs-on "${ROOT}" build.yml image large
 check "build.yml forwards runner_mid to the code.yml it calls" mid_props forward "${ROOT}"
 
+echo "# environments: the default list changes nothing"
+mkdir -p "${WORK}/env-default/.github"
+cp -R "${FIXTURES}/promote/.ward" "${WORK}/env-default/.ward"
+printf '{"modules": {"core": {}, "gateway": {}}, "promote": {}, "environments": ["staging", "production"]}\n' > "${WORK}/env-default/.github/modules.json"
+mkdir -p "${WORK}/env-absent/.github"
+cp -R "${FIXTURES}/promote/.ward" "${WORK}/env-absent/.ward"
+printf '{"modules": {"core": {}, "gateway": {}}, "promote": {}}\n' > "${WORK}/env-absent/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/env-default" --out "${WORK}/env-default-out" >/dev/null 2>&1 || true
+"${PY}" "${RENDER}" --root "${WORK}/env-absent" --out "${WORK}/env-absent-out" >/dev/null 2>&1 || true
+check "explicit staging,production renders the same bytes as without the key" \
+  sh -c '[ -f "$1/deploy.yml" ] && [ -f "$1/promote.yml" ] && diff -r "$1" "$2" >/dev/null' sh "${WORK}/env-default-out" "${WORK}/env-absent-out"
+check "the default list keeps staging in deploy.yml and promote.yml generated" \
+  sh -c 'grep -q "staging" "$1/deploy.yml" && [ -f "$1/promote.yml" ]' sh "${WORK}/env-default-out"
+
+echo "# environments: production only"
+PRODONLY="${FIXTURES}/prod-only"
+status=0
+"${PY}" "${RENDER}" --root "${PRODONLY}" --out "${WORK}/prod-only" >/dev/null 2>"${WORK}/err-prod-only" || status=$?
+check "prod-only renders pr, main, build and deploy with exit 0" \
+  sh -c '[ "$1" -eq 0 ] && [ "$(ls "$2" | tr "\n" " ")" = "build.yml deploy.yml main.yml pr.yml " ]' sh "${status}" "${WORK}/prod-only"
+check "prod-only generates no promote.yml" sh -c '[ -f "$1/deploy.yml" ] && [ ! -e "$1/promote.yml" ]' sh "${WORK}/prod-only"
+check "prod-only never mentions staging in any generated workflow" \
+  sh -c '[ -f "$1/deploy.yml" ] && ! grep -rqi staging "$1"' sh "${WORK}/prod-only"
+check "prod-only deploy.yml dispatch offers only production, defaulting to it" \
+  "${PY}" "${HERE}/environments_props.py" dispatch "${WORK}/prod-only" production
+check "prod-only deploy.yml has no promote_enabled, require_promoted or force" \
+  sh -c '[ -f "$1/deploy.yml" ] && ! grep -qE "promote_enabled|require_promoted|force" "$1/deploy.yml"' sh "${WORK}/prod-only"
+check "prod-only deploy.yml calls the reusable deploy with a single deploy job and no staging gate" \
+  "${PY}" "${HERE}/environments_props.py" deploy-job "${WORK}/prod-only"
+check "prod-only deploy.yml run-name never falls back to staging" \
+  sh -c '[ -f "$1/deploy.yml" ] && grep "^run-name:" "$1/deploy.yml" | grep -vq staging' sh "${WORK}/prod-only"
+"${PY}" "${RENDER}" --root "${PRODONLY}" --out "${WORK}/prod-only2" >/dev/null 2>&1 || true
+check "prod-only render is deterministic" sh -c '[ -f "$1/pr.yml" ] && diff -r "$1" "$2" >/dev/null' sh "${WORK}/prod-only" "${WORK}/prod-only2"
+"${PY}" "${RENDER}" --root "${PRODONLY}" --out "${WORK}/prod-only-beta" --ref v1-beta >/dev/null 2>&1 || true
+check "prod-only keeps --ref" \
+  sh -c '[ -f "$1/deploy.yml" ] && grep -q "workflows/deploy.yml@v1-beta" "$1/deploy.yml"' sh "${WORK}/prod-only-beta"
+mkdir -p "${WORK}/prod-only-base-root/.github"
+cp -R "${PRODONLY}/.ward" "${WORK}/prod-only-base-root/.ward"
+printf '{"shared": [".github/"], "modules": {"core": {}, "gateway": {}}}\n' > "${WORK}/prod-only-base-root/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/prod-only-base-root" --out "${WORK}/prod-only-base" >/dev/null 2>&1 || true
+for f in pr.yml main.yml build.yml; do
+  check "prod-only ${f} equals the render of the same registry without environments" \
+    sh -c '[ -f "$1/$3" ] && cmp -s "$1/$3" "$2/$3"' sh "${WORK}/prod-only" "${WORK}/prod-only-base" "${f}"
+done
+
+echo "# invalid environments config"
+for case in environments-empty environments-duplicate environments-unknown environments-reversed environments-staging-only environments-not-list environments-bad-name environments-three environments-non-string environments-promote-prod-only; do
+  status=0
+  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
+    >/dev/null 2>"${WORK}/err-${case}" || status=$?
+  check "invalid ${case} exits 2 with 'render: environments:' and writes nothing" \
+    sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: environments:" && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-${case}" "${WORK}/inv-${case}"
+done
+for case in environments-empty environments-duplicate environments-unknown environments-reversed environments-staging-only environments-not-list environments-bad-name environments-three environments-non-string; do
+  check "${case} error names the accepted lists" \
+    sh -c 'grep -q "\[staging, production\]" "$1" && grep -q "\[production\]" "$1"' sh "${WORK}/err-${case}"
+done
+check "duplicate environments error says duplicate" sh -c 'grep -qi duplicate "$1"' sh "${WORK}/err-environments-duplicate"
+check "unknown environments error names the offending value" sh -c 'grep -q "dev" "$1"' sh "${WORK}/err-environments-unknown"
+check "promote with [production] error names promote and environments" \
+  sh -c 'grep -qi promote "$1" && grep -qi environments "$1"' sh "${WORK}/err-environments-promote-prod-only"
+
 echo
 echo "passed=${PASSED} failed=${FAILED}"
 [ "${FAILED}" -eq 0 ] || exit 1
