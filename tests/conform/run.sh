@@ -701,6 +701,50 @@ set_registry "${WORK}/env-promote-prod" environments '["production"]'
 set_registry "${WORK}/env-promote-prod" promote '{}'
 expect_violation "promote with environments [production] is reported by conform" "${WORK}/env-promote-prod" "environments"
 
+echo "# no-seed: seeds never run in production"
+conform check "${WORK}/good"
+if [ "${STATUS}" -eq 0 ] && ! grep -qi 'seed' "${OUT}"; then
+  pass "a clean project is not reported by the no-seed check"
+else
+  fail "a clean project is not reported by the no-seed check: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+
+new_case seed1
+mkdir -p "${CASE}/modules/core/code/run"
+printf '#!/bin/sh\nbin/rails db:seed\nexec bin/rails server\n' > "${CASE}/modules/core/code/run/server"
+expect_violation "db:seed in run/server is reported" "${CASE}" "module core: modules/core/code/run/server runs db:seed; seeds never run in production"
+
+new_case seed2
+printf '#!/bin/sh\nset -eu\nrails db:setup\n' > "${CASE}/modules/core/infra/ci/deploy/deployment.sh"
+expect_violation "db:setup in ci/deploy/deployment.sh is reported" "${CASE}" "module core: modules/core/infra/ci/deploy/deployment.sh runs db:setup; seeds never run in production"
+
+new_case seed3
+printf 'FROM ruby:3.4\nRUN bin/rails db:reset\n' > "${CASE}/modules/core/code/Dockerfile"
+expect_violation "db:reset in a Dockerfile is reported" "${CASE}" "module core: modules/core/code/Dockerfile runs db:reset; seeds never run in production"
+
+new_case seed4
+mkdir -p "${CASE}/modules/core/code/run"
+printf '#!/bin/sh\nbin/rails db:prepare\nbin/rails db:migrate\n' > "${CASE}/modules/core/code/run/server"
+printf 'FROM ruby:3.4\nRUN bin/rails db:migrate\n' > "${CASE}/modules/core/code/Dockerfile"
+printf '#!/bin/sh\nset -eu\nrails db:prepare\n' > "${CASE}/modules/core/infra/ci/deploy/deployment.sh"
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ] && ! grep -qi 'seed' "${OUT}"; then
+  pass "db:prepare and db:migrate are not reported"
+else
+  fail "db:prepare and db:migrate are not reported: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+
+new_case seed5
+mkdir -p "${CASE}/modules/core/code/run" "${CASE}/modules/core/code/bin"
+printf '#!/bin/sh\nbin/rails db:seed\n' > "${CASE}/modules/core/code/run/db.seed"
+printf '#!/bin/sh\nbin/rails db:setup\n' > "${CASE}/modules/core/code/bin/setup"
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ] && ! grep -qi 'seed' "${OUT}"; then
+  pass "seeds in run/db.seed and bin/setup are not reported"
+else
+  fail "seeds in run/db.seed and bin/setup are not reported: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+
 echo
 echo "passed=${PASSED} failed=${FAILED}"
 [ "${FAILED}" -eq 0 ] || exit 1
