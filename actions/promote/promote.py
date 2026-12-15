@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""promote — decide whether a release that is green in staging goes to production.
+"""promote — decide whether a release that is green in the `from` environment goes to the `to` one.
+
+`--from` defaults to staging and `--to` to production; they must differ.
 
 Subcommands:
-  target  --tag T --event E --modules JSON
-          Validates the release tag, finds its module and reads the staging record.
+  target  --tag T --event E --modules JSON [--from F] [--to D]
+          Validates the release tag, finds its module and reads the record in F.
           Output (GITHUB_OUTPUT): module, tag, code_dir, services, release_url.
-  decide  --tag T --module M --max-per-day N
+  decide  --tag T --module M --max-per-day N [--from F] [--to D]
           Runs after regression and e2e passed. First match wins:
-            superseded  a newer tag is green in staging, or production already has a newer one
+            superseded  a newer tag is green in F, or D already has a newer one
             capped      N > 0 and N releases were promoted in the last 24 hours
-            promoted    records the release as `promoted` and dispatches the production deploy
+            promoted    records the release as `promoted` and dispatches the deploy to D
           Output (GITHUB_OUTPUT): outcome.
 
-With PRODUCTION=manual, `promoted` is recorded but the production deploy is not dispatched.
+With PRODUCTION=manual, `promoted` is recorded but the deploy to D is not dispatched.
 
 Environment: PRODUCTION (auto|manual, default auto), GITHUB_REPOSITORY, GH_TOKEN, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY.
 """
@@ -25,6 +27,9 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 
+DEFAULT_FROM = "staging"
+DEFAULT_TO = "production"
+ENVIRONMENT = re.compile(r"^[a-z][a-z0-9_-]*$")
 TAG = re.compile(r"^([a-z][a-z0-9_]*)\.(\d{4}-\d{2}-\d{2})\.(\d{3,})$")
 PAGE = 100
 WINDOW = timedelta(hours=24)
@@ -113,9 +118,9 @@ def target(args):
     modules = json.loads(args.modules)
     if module not in modules:
         sys.exit(f"::error::unknown module '{module}' in tag {args.tag}")
-    record = recorded_green("staging", module, args.tag)
+    record = recorded_green(args.source, module, args.tag)
     if record is None:
-        sys.exit(f"::error::{args.tag} is not recorded green in staging")
+        sys.exit(f"::error::{args.tag} is not recorded green in {args.source}")
     release_url = record.get("release_url", "")
     if not release_url:
         sys.exit(f"::error::verify wrote no release_url for {args.tag}")
@@ -164,13 +169,13 @@ def production_mode():
 def decide(args):
     mode = production_mode()
     module, order = args.module, parse_tag(args.tag)[1]
-    staging = latest_green("staging", module)
-    if staging is None or staging["tag"] != args.tag:
-        summary(f"superseded: {args.tag} is no longer the newest release green in staging")
+    source = latest_green(args.source, module)
+    if source is None or source["tag"] != args.tag:
+        summary(f"superseded: {args.tag} is no longer the newest release green in {args.source}")
         return emit("outcome", "superseded")
-    production = latest_green("production", module)
-    if production is not None and parse_tag(production["tag"])[1] > order:
-        summary(f"superseded: production already runs {production['tag']}, newer than {args.tag}")
+    target_record = latest_green(args.target, module)
+    if target_record is not None and parse_tag(target_record["tag"])[1] > order:
+        summary(f"superseded: {args.target} already runs {target_record['tag']}, newer than {args.tag}")
         return emit("outcome", "superseded")
     if args.max_per_day > 0:
         promoted = promoted_last_day()
@@ -179,10 +184,10 @@ def decide(args):
             return emit("outcome", "capped")
     record_promoted(module, args.tag)
     if mode == "manual":
-        summary(f"promoted: {args.tag} recorded; production deploy is manual")
+        summary(f"promoted: {args.tag} recorded; {args.target} deploy is manual")
         return emit("outcome", "promoted")
-    gh("workflow", "run", "deploy.yml", "-R", repo(), "--ref", args.tag, "-f", "environment=production")
-    summary(f"promoted: {args.tag} dispatched to production")
+    gh("workflow", "run", "deploy.yml", "-R", repo(), "--ref", args.tag, "-f", f"environment={args.target}")
+    summary(f"promoted: {args.tag} dispatched to {args.target}")
     return emit("outcome", "promoted")
 
 
@@ -193,15 +198,30 @@ def parse(argv):
     tgt.add_argument("--tag", required=True)
     tgt.add_argument("--event", default="workflow_run")
     tgt.add_argument("--modules", required=True)
+    tgt.add_argument("--from", dest="source", default=DEFAULT_FROM)
+    tgt.add_argument("--to", dest="target", default=DEFAULT_TO)
     dec = sub.add_parser("decide")
     dec.add_argument("--tag", required=True)
     dec.add_argument("--module", required=True)
     dec.add_argument("--max-per-day", type=int, default=0)
+    dec.add_argument("--from", dest="source", default=DEFAULT_FROM)
+    dec.add_argument("--to", dest="target", default=DEFAULT_TO)
     return parser.parse_args(argv)
+
+
+def route(args):
+    args.source = args.source or DEFAULT_FROM
+    args.target = args.target or DEFAULT_TO
+    for key, value in (("from", args.source), ("to", args.target)):
+        if not ENVIRONMENT.match(value):
+            sys.exit(f"::error::promote: invalid {key} environment '{value}'")
+    if args.source == args.target:
+        sys.exit(f"::error::promote: from and to must be different environments, got '{args.source}' for both")
 
 
 def main(argv=None):
     args = parse(sys.argv[1:] if argv is None else argv)
+    route(args)
     target(args) if args.command == "target" else decide(args)
 
 

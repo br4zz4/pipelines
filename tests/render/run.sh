@@ -967,6 +967,109 @@ check "unknown environments error names the offending value" sh -c 'grep -q "dev
 check "promote with [production] error names promote and environments" \
   sh -c 'grep -qi promote "$1" && grep -qi environments "$1"' sh "${WORK}/err-environments-promote-prod-only"
 
+
+echo "# promote.from and promote.to"
+mk_route() {
+  d="${WORK}/route-${1}"
+  mkdir -p "${d}/.github"
+  cp -R "${PROMOTE}/.ward" "${d}/.ward"
+  printf '{"modules": {"core": {}}, "promote": %s%s}\n' "${2}" "${3:-}" > "${d}/.github/modules.json"
+}
+route_render() {
+  route_status=0
+  "${PY}" "${RENDER}" --root "${WORK}/route-${1}" --out "${WORK}/route-${1}-out" >/dev/null 2>"${WORK}/route-${1}-err" || route_status=$?
+}
+
+d="${WORK}/route-explicit"
+mkdir -p "${d}/.github"
+cp -R "${PROMOTE}/.ward" "${d}/.ward"
+sed 's/"max_per_day": 10/"max_per_day": 10, "from": "staging", "to": "production"/' "${PROMOTE}/.github/modules.json" > "${d}/.github/modules.json"
+route_render explicit
+if [ "${route_status}" -eq 0 ] && cmp -s "${WORK}/route-explicit-out/promote.yml" "${PROMOTE}/expected/promote.yml"; then
+  pass "from staging and to production render the expected promote.yml"
+else
+  fail "from staging and to production render the expected promote.yml (status=${route_status})"
+fi
+for f in pr.yml main.yml build.yml deploy.yml; do
+  if cmp -s "${WORK}/route-explicit-out/${f}" "${PROMOTE}/expected/${f}"; then
+    pass "from and to defaults keep ${f} byte-identical"
+  else
+    fail "from and to defaults keep ${f} byte-identical"
+  fi
+done
+
+for pair in \
+  'from-unknown:{"from":"qa"}:render: promote: from "qa" is not an environment of this project ([staging, production])' \
+  'to-unknown:{"to":"qa"}:render: promote: to "qa" is not an environment of this project ([staging, production])' \
+  'from-number:{"from":1}:render: promote: from 1 is not an environment of this project ([staging, production])' \
+  'to-number:{"to":1}:render: promote: to 1 is not an environment of this project ([staging, production])' \
+  'from-null:{"from":null}:render: promote: from null is not an environment of this project ([staging, production])' \
+  'reversed:{"from":"production","to":"staging"}:render: promote: from '"'"'production'"'"' must come before to '"'"'staging'"'"' in environments [staging, production]' \
+  'same-staging:{"from":"staging","to":"staging"}:render: promote: from '"'"'staging'"'"' must come before to '"'"'staging'"'"' in environments [staging, production]' \
+  'same-production:{"from":"production","to":"production"}:render: promote: from '"'"'production'"'"' must come before to '"'"'production'"'"' in environments [staging, production]' \
+  'from-production-only:{"from":"production"}:render: promote: from '"'"'production'"'"' must come before to '"'"'production'"'"' in environments [staging, production]'; do
+  name="${pair%%:*}"
+  rest="${pair#*:}"
+  value="${rest%%:render:*}"
+  want="render:${rest#*:render:}"
+  mk_route "bad-${name}" "${value}"
+  route_render "bad-${name}"
+  check "promote ${value} exits 2 with the exact message and writes nothing" \
+    sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "$3" ] && [ ! -e "$4/promote.yml" ] && [ ! -e "$4/pr.yml" ]' sh "${route_status}" "${WORK}/route-bad-${name}-err" "${want}" "${WORK}/route-bad-${name}-out"
+done
+
+d="${WORK}/route-prod-only"
+mkdir -p "${d}/.github"
+cp -R "${PROMOTE}/.ward" "${d}/.ward"
+printf '{"modules": {"core": {}}, "environments": ["production"], "promote": {"from": "qa"}}\n' > "${d}/.github/modules.json"
+route_render prod-only
+check "environments [production] with promote keeps the old message before from/to" \
+  sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: environments: promote needs staging" && ! grep -q "promote: from" "$2"' sh "${route_status}" "${WORK}/route-prod-only-err"
+
+check "unknown promote key lists the allowed keys" \
+  sh -c 'grep -qF "(allowed: max_per_day, production, from, to)" "$1"' sh "${WORK}/err-promote-unknown-key"
+
+echo "# promote_route_inputs"
+expect_inputs() {
+  scenario="${1}"
+  want="${2}"
+  shift 2
+  got="$("${PY}" -I -c '
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import render
+project = {"environments": json.loads(sys.argv[2]), "promote": {"from": sys.argv[3], "to": sys.argv[4]}}
+keys = tuple(sys.argv[6].split(",")) if len(sys.argv) > 6 else ("from", "to")
+print(json.dumps(render.promote_route_inputs(project, sys.argv[5], keys)))' "${ROOT}/actions/conform" "$@" 2>&1)"
+  if [ "${got}" = "${want}" ]; then pass "${scenario}"; else fail "${scenario}: want ${want} got ${got}"; fi
+}
+expect_inputs "from off the first environment emits only from" '["      from: staging"]' '["a","staging","production"]' staging production '      '
+expect_inputs "to off the last environment emits only to" '["      to: staging"]' '["a","staging","production"]' a staging '      '
+expect_inputs "from and to off the defaults emit both, from first" '["      from: staging", "      to: production"]' '["a","staging","production","z"]' staging production '      '
+expect_inputs "defaults emit nothing" '[]' '["staging","production"]' staging production '      '
+expect_inputs "the target step uses ten spaces and only from" '["          from: staging"]' '["a","staging","production"]' staging production '          ' from
+expect_inputs "the target step emits nothing for the default from" '[]' '["staging","production"]' staging production '          ' from
+
+echo "# promote_route validation on lists the registry cannot declare yet"
+expect_route() {
+  scenario="${1}"
+  want="${2}"
+  shift 2
+  got="$("${PY}" -I -c '
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import render
+try:
+    print(json.dumps(render.promote_route(json.loads(sys.argv[3]), json.loads(sys.argv[2]))))
+except render.RenderError as error:
+    print(error)' "${ROOT}/actions/conform" "$@" 2>&1)"
+  if [ "${got}" = "${want}" ]; then pass "${scenario}"; else fail "${scenario}: want ${want} got ${got}"; fi
+}
+expect_route "route defaults to the first and last environments" '["a", "c"]' '["a","b","c"]' '{}'
+expect_route "route accepts a middle environment" '["b", "c"]' '["a","b","c"]' '{"from":"b"}'
+expect_route "route rejects an inverted order" "promote: from 'c' must come before to 'a' in environments [a, b, c]" '["a","b","c"]' '{"from":"c","to":"a"}'
+expect_route "route rejects an unknown environment" 'promote: to "z" is not an environment of this project ([a, b, c])' '["a","b","c"]' '{"to":"z"}'
+
 echo
 echo "passed=${PASSED} failed=${FAILED}"
 [ "${FAILED}" -eq 0 ] || exit 1

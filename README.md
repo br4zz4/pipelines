@@ -171,6 +171,11 @@ deploy (staging, tag push) ─► promote: regression ∥ e2e ─┬─► promo
 - **Outcomes** — `promoted` (records an `promoted` deployment and dispatches the production deploy),
   `superseded` (a newer release is green in staging, or production already runs a newer one),
   `capped` (`max_per_day` promotions in the last 24 hours) and `failed`.
+- **From and to** — the promote takes the release from `promote.from` (default: the first of
+  `environments`, `staging`) and deploys it to `promote.to` (default: the last, `production`). Both must be
+  environments of the project and `from` must come before `to`; anything else is a render error starting
+  with `promote:`. The render passes `from`/`to` to the workflow only when they differ from the defaults, so
+  `["staging", "production"]` renders the same bytes with or without the keys.
 - **Production** — with `promote` on, the production `preflight` requires the `promoted` record;
   a manual dispatch needs `force: true`. The GitHub environment `production` must not require
   reviewers, or the automatic dispatch waits for an approval.

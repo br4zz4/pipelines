@@ -35,7 +35,7 @@ MODULE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 SERVICES = ("postgres", "redis")
 FILES = ("pr.yml", "main.yml", "build.yml", "deploy.yml")
 PROMOTE_FILE = "promote.yml"
-PROMOTE_KEYS = ("max_per_day", "production")
+PROMOTE_KEYS = ("max_per_day", "production", "from", "to")
 REMOVED_KEYS = ("autofix", "fix")
 SENTRY_KEYS = ("org", "project", "url")
 SENTRY_DEFAULT_URL = "https://sentry.io"
@@ -118,7 +118,7 @@ def key_name(ns, restricted=False):
     return base + "_RESTRICTED" if restricted else base
 
 
-def promote_config(registry):
+def promote_config(registry, environments):
     if "promote" not in registry:
         return None
     config = registry["promote"]
@@ -133,7 +133,28 @@ def promote_config(registry):
     production = config.get("production", "auto")
     if production not in ("auto", "manual"):
         raise RenderError("promote.production must be auto or manual")
-    return {"max_per_day": limit, "production": production}
+    if "staging" not in environments:
+        raise RenderError("environments: promote needs staging, so remove promote or declare [staging, production]")
+    source, target = promote_route(config, environments)
+    return {"max_per_day": limit, "production": production, "from": source, "to": target}
+
+
+def promote_route(config, environments):
+    listed = f"[{', '.join(environments)}]"
+    source = config.get("from", environments[0])
+    target = config.get("to", environments[-1])
+    for key, value in (("from", source), ("to", target)):
+        if not isinstance(value, str) or value not in environments:
+            raise RenderError(f"promote: {key} {json.dumps(value)} is not an environment of this project ({listed})")
+    if environments.index(source) >= environments.index(target):
+        raise RenderError(f"promote: from '{source}' must come before to '{target}' in environments {listed}")
+    return source, target
+
+
+def promote_route_inputs(project, indent, keys=("from", "to")):
+    promote, environments = project["promote"], project["environments"]
+    defaults = {"from": environments[0], "to": environments[-1]}
+    return [f"{indent}{key}: {promote[key]}" for key in keys if promote[key] != defaults[key]]
 
 
 def sentry_config(registry):
@@ -279,9 +300,7 @@ def load_project(root):
     sentry = sentry_config(registry)
     runners, runners_declared = runners_config(registry)
     environments = environments_config(registry)
-    promote = promote_config(registry)
-    if promote is not None and "staging" not in environments:
-        raise RenderError("environments: promote needs staging, so remove promote or declare [staging, production]")
+    promote = promote_config(registry, environments)
     modules = registry.get("modules") or {}
     if not modules:
         raise RenderError(".github/modules.json declares no modules")
@@ -681,6 +700,7 @@ def promote_target_job(project, ref):
         "          tag: ${{ inputs.tag }}",
         "          event: ${{ github.event_name }}",
         f"          modules: '{modules_json(project)}'",
+        *promote_route_inputs(project, "          ", ("from",)),
         "          token: ${{ github.token }}",
     ]
 
@@ -704,6 +724,7 @@ def promote_job(project, ref):
         "      release_url: ${{ needs.target.outputs.release_url }}",
         f"      max_per_day: {project['promote']['max_per_day']}",
         *(["      production: manual"] if project["promote"]["production"] == "manual" else []),
+        *promote_route_inputs(project, "      "),
         *runner_inputs(project),
         "    secrets:",
         f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}",

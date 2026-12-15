@@ -27,6 +27,8 @@ case "$*" in
   *"api repos/o/r/deployments/"*"/statuses"*) echo '[{"state":"success"}]' ;;
   *"environment=staging"*) cat "${GH_STAGING}" ;;
   *"environment=production"*) cat "${GH_PRODUCTION}" ;;
+  *"environment=qa"*) cat "${GH_QA}" ;;
+  *"environment=live"*) cat "${GH_LIVE}" ;;
   *"environment=promoted"*) cat "${GH_PROMOTED}" ;;
 esac
 exit 0
@@ -64,7 +66,7 @@ setup() {
 run() {
   STATUS=0
   env ${PROD_MODE:+PRODUCTION="${PROD_MODE}"} PATH="${WORK}/bin:${PATH}" GH_CALLS="${CALLS}" GH_STAGING="${STAGING}" \
-    GH_PRODUCTION="${PRODUCTION}" GH_PROMOTED="${PROMOTED}" \
+    GH_PRODUCTION="${PRODUCTION}" GH_QA="${QA:-${STAGING}}" GH_LIVE="${LIVE:-${PRODUCTION}}" GH_PROMOTED="${PROMOTED}" \
     GITHUB_REPOSITORY=o/r GH_TOKEN=tok GITHUB_OUTPUT="${OUT}" GITHUB_STEP_SUMMARY="${SUMMARY}" \
     python3 "${SCRIPT}" "$@" > "${LOG}" 2>&1 || STATUS=$?
 }
@@ -357,6 +359,141 @@ PROD_MODE=""
 if expect_fail "production invalid value"; then
   log_have "production invalid value message" "production must be auto or manual"
   calls_lack "production invalid value: no dispatch" "workflow run"
+fi
+
+# from and to
+
+setup
+QA="${WORK}/qa.json"
+echo "[$(dep 40 "${TAG}" ',"release_url":"https://qa.example.com/10"')]" > "${QA}"
+echo '[]' > "${STAGING}"
+run target --tag "${TAG}" --modules "${MODULES}" --from qa
+if expect_ok "target --from qa"; then
+  out_have "target --from qa: tag" "tag=${TAG}"
+  out_have "target --from qa: release_url" "release_url=https://qa.example.com/10"
+  calls_have "target --from qa: reads the qa record" "environment=qa"
+  calls_lack "target --from qa: does not read staging" "environment=staging"
+fi
+
+setup
+QA="${WORK}/qa.json"
+echo '[]' > "${QA}"
+run target --tag "${TAG}" --modules "${MODULES}" --from qa
+if expect_fail "target --from qa without a record"; then
+  log_have "target --from qa without a record: message" "${TAG} is not recorded green in qa"
+fi
+
+setup
+run target --tag "${TAG}" --modules "${MODULES}" --from "" --to ""
+if expect_ok "target with empty from and to falls back to the defaults"; then
+  calls_have "target empty from: reads staging" "environment=staging"
+fi
+
+setup
+run target --tag "${TAG}" --modules "${MODULES}" --from staging --to staging
+if expect_fail "target with from equal to to"; then
+  log_have "target from equal to: message" "::error::promote: from and to must be different environments, got 'staging' for both"
+  calls_lack "target from equal to: no gh call" "api"
+fi
+
+setup
+run decide --tag "${TAG}" --module core --from qa --to qa
+if expect_fail "decide with from equal to to"; then
+  log_have "decide from equal to: message" "::error::promote: from and to must be different environments, got 'qa' for both"
+fi
+
+setup
+run target --tag "${TAG}" --modules "${MODULES}" --to 'Prod;x'
+if expect_fail "target with an invalid to"; then
+  log_have "target invalid to: message" "::error::promote: invalid to environment 'Prod;x'"
+fi
+
+setup
+run decide --tag "${TAG}" --module core --from 'Qa Env'
+if expect_fail "decide with an invalid from"; then
+  log_have "decide invalid from: message" "::error::promote: invalid from environment 'Qa Env'"
+  calls_lack "decide invalid from: no gh call" "api"
+fi
+
+for bad in '1x' '-a' '_a' 'A'; do
+  setup
+  run decide --tag "${TAG}" --module core "--to=${bad}"
+  if expect_fail "decide rejects to '${bad}'"; then
+    log_have "decide to '${bad}' message" "::error::promote: invalid to environment '${bad}'"
+  fi
+done
+
+setup
+QA="${WORK}/qa.json"
+LIVE="${WORK}/live.json"
+echo "[$(dep 40 "${TAG}")]" > "${QA}"
+echo '[]' > "${LIVE}"
+run decide --tag "${TAG}" --module core --from qa --to live
+if expect_ok "decide qa to live"; then
+  out_have "decide qa to live: outcome" "outcome=promoted"
+  calls_have "decide qa to live: reads qa" "environment=qa"
+  calls_have "decide qa to live: reads live" "environment=live"
+  calls_have "decide qa to live: dispatches to live" "-f environment=live"
+  calls_lack "decide qa to live: no production dispatch" "-f environment=production"
+  summary_have "decide qa to live: summary" "promoted: ${TAG} dispatched to live"
+fi
+
+setup
+QA="${WORK}/qa.json"
+LIVE="${WORK}/live.json"
+echo "[$(dep 40 core.2026-11-21.011)]" > "${QA}"
+echo '[]' > "${LIVE}"
+run decide --tag "${TAG}" --module core --from qa --to live
+if expect_ok "decide superseded in qa"; then
+  out_have "decide superseded in qa: outcome" "outcome=superseded"
+  summary_have "decide superseded in qa: summary" "superseded: ${TAG} is no longer the newest release green in qa"
+  calls_lack "decide superseded in qa: no dispatch" "workflow run"
+fi
+
+setup
+QA="${WORK}/qa.json"
+LIVE="${WORK}/live.json"
+echo "[$(dep 40 "${TAG}")]" > "${QA}"
+echo "[$(dep 41 core.2026-11-21.020)]" > "${LIVE}"
+run decide --tag "${TAG}" --module core --from qa --to live
+if expect_ok "decide superseded in live"; then
+  out_have "decide superseded in live: outcome" "outcome=superseded"
+  summary_have "decide superseded in live: summary" "superseded: live already runs core.2026-11-21.020, newer than ${TAG}"
+  calls_lack "decide superseded in live: no dispatch" "workflow run"
+fi
+
+setup
+QA="${WORK}/qa.json"
+LIVE="${WORK}/live.json"
+echo "[$(dep 40 "${TAG}")]" > "${QA}"
+echo '[]' > "${LIVE}"
+PROD_MODE=manual
+run decide --tag "${TAG}" --module core --from qa --to live
+PROD_MODE=""
+if expect_ok "decide manual to live"; then
+  out_have "decide manual to live: outcome" "outcome=promoted"
+  summary_have "decide manual to live: summary" "promoted: ${TAG} recorded; live deploy is manual"
+  calls_lack "decide manual to live: no dispatch" "workflow run"
+  calls_have "decide manual to live: still records promoted" "environment=promoted"
+fi
+
+setup
+run decide --tag "${TAG}" --module core --from staging --to production
+if expect_ok "decide with the explicit defaults"; then
+  summary_have "decide explicit defaults: same summary" "promoted: ${TAG} dispatched to production"
+  calls_have "decide explicit defaults: dispatches to production" "-f environment=production"
+fi
+
+if grep -q 'FROM_ENV: ${{ inputs.from }}' "${ROOT}/actions/promote/action.yml" && grep -q 'TO_ENV: ${{ inputs.to }}' "${ROOT}/actions/promote/action.yml"; then
+  pass "action.yml exports FROM_ENV and TO_ENV from the from and to inputs"
+else
+  fail "action.yml exports FROM_ENV and TO_ENV from the from and to inputs"
+fi
+if grep -q -- '--from "${FROM_ENV}" --to "${TO_ENV}"' "${ROOT}/actions/promote/action.yml" \
+  && [ "$(grep -c -- '--from "${FROM_ENV}" --to "${TO_ENV}"' "${ROOT}/actions/promote/action.yml")" -eq 2 ]; then
+  pass "action.yml passes --from and --to to both subcommands"
+else
+  fail "action.yml passes --from and --to to both subcommands"
 fi
 
 if grep -q 'PRODUCTION: ${{ inputs.production }}' "${ROOT}/actions/promote/action.yml" \

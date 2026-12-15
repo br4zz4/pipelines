@@ -2857,6 +2857,66 @@ print("".join(d["jobs"]["e2e"]["runs-on"].split()))'
   if [ "${got}" = "\${{inputs.runner_mid||inputs.runner_large}}" ]; then ok "promote e2e runs on runner_mid falling back to runner_large"; else ko "promote e2e runs on runner_mid falling back to runner_large: got '${got}'"; fi
 }
 
+promote_workflow_from_to() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+i = d[True]["workflow_call"]["inputs"]
+for k in ("from", "to"):
+    print(k + "=" + repr((i.get(k) or {}).get("default", "MISSING")) + ":" + str((i.get(k) or {}).get("type")) + ":" + str((i.get(k) or {}).get("required")))
+j = d["jobs"]
+e2e = [s for s in j["e2e"]["steps"] if "ward" in str(s.get("uses", "")) or "step" in str(s.get("uses", ""))]
+w = e2e[0]["with"] if e2e else {}
+print("e2e_env=" + str(w.get("environment")))
+print("e2e_scopes=" + str(w.get("scopes", "")).strip().replace(" ", "").replace("\n", ","))
+p = [s for s in j["promote"]["steps"] if str(s.get("uses", "")).endswith("actions/promote@v3")]
+print("promote_from=" + str((p[0].get("with") or {}).get("from") if p else "missing"))
+print("promote_to=" + str((p[0].get("with") or {}).get("to") if p else "missing"))
+n = [s for s in j["notify"]["steps"] if str(s.get("uses", "")).endswith("actions/notify@v3")]
+print("notify_env=" + str((n[0].get("with") or {}).get("environment") if n else "missing"))'
+  # act
+  got="$(yaml_eval "${expr}" "${PROMOTE_WORKFLOW}")"
+  printf '%s\n' "${got}" > "${WORK}/promote-route"
+  # assert
+  check_has "promote workflow input from is an optional string defaulting to staging" "${WORK}/promote-route" "from='staging':string:False"
+  check_has "promote workflow input to is an optional string defaulting to production" "${WORK}/promote-route" "to='production':string:False"
+  check_has "promote e2e uses the from environment" "${WORK}/promote-route" 'e2e_env=${{ inputs.from }}'
+  check_has "promote e2e scopes follow from" "${WORK}/promote-route" 'e2e_scopes=${{inputs.vault}}:secrets.ci.${{inputs.from}},${{inputs.vault}}:secrets.${{inputs.module}}.code.${{inputs.from}}'
+  check_has "promote step receives from" "${WORK}/promote-route" 'promote_from=${{ inputs.from }}'
+  check_has "promote step receives to" "${WORK}/promote-route" 'promote_to=${{ inputs.to }}'
+  check_has "promote notify uses the from environment" "${WORK}/promote-route" 'notify_env=${{ inputs.from }}'
+}
+
+promote_workflow_has_no_fixed_staging_scopes() {
+  # arrange
+  # act
+  # assert
+  check_lacks "promote workflow has no fixed staging ward scope" "${PROMOTE_WORKFLOW}" "secrets.ci.staging"
+  check_lacks "promote workflow has no fixed staging code scope" "${PROMOTE_WORKFLOW}" "code.staging"
+  check_lacks "promote workflow has no fixed staging environment" "${PROMOTE_WORKFLOW}" "environment: staging"
+}
+
+promote_action_from_to() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+i = d["inputs"]
+print("from=" + repr((i.get("from") or {}).get("default", "MISSING")))
+print("to=" + repr((i.get("to") or {}).get("default", "MISSING")))
+s = d["runs"]["steps"][0]
+print("from_env=" + str(s["env"].get("FROM_ENV")))
+print("to_env=" + str(s["env"].get("TO_ENV")))
+print("flags=" + str(str(s["run"]).count("--from \"${FROM_ENV}\" --to \"${TO_ENV}\"")))'
+  # act
+  got="$(yaml_eval "${expr}" "${ROOT}/actions/promote/action.yml")"
+  # assert
+  case "${got}" in *"from='staging'"*) ok "promote action from defaults to staging";; *) ko "promote action from defaults to staging: '${got}'";; esac
+  case "${got}" in *"to='production'"*) ok "promote action to defaults to production";; *) ko "promote action to defaults to production: '${got}'";; esac
+  case "${got}" in *'from_env=${{ inputs.from }}'*) ok "promote action exports FROM_ENV";; *) ko "promote action exports FROM_ENV: '${got}'";; esac
+  case "${got}" in *'to_env=${{ inputs.to }}'*) ok "promote action exports TO_ENV";; *) ko "promote action exports TO_ENV: '${got}'";; esac
+  case "${got}" in *"flags=2"*) ok "promote action passes --from and --to to both subcommands";; *) ko "promote action passes --from and --to to both subcommands: '${got}'";; esac
+}
+
 promote_job_graph() {
   # arrange
   expr='import sys, yaml
@@ -3335,6 +3395,9 @@ step_wires_cache_env
 hook_action_wires_cache_env
 promote_e2e_runner
 promote_job_graph
+promote_workflow_from_to
+promote_workflow_has_no_fixed_staging_scopes
+promote_action_from_to
 
 echo "${PASSED} passed, ${FAILED} failed"
 [ "${FAILED}" -eq 0 ]
