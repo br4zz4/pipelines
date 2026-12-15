@@ -10,6 +10,9 @@ inputs:
   rollback_to:
     description: Release to deploy instead of the ref, set by a failed deploy (dispatch only); empty is a plain deploy
     default: ''
+  default_environment:
+    description: First environment of the registry (staging | production); a tag push and a dispatch without environment deploy there
+    default: staging
 outputs:
   code_dir:
     description: Directory of the code side of the module; empty when module is empty
@@ -24,7 +27,7 @@ outputs:
     description: 'JSON {"<module>": "<tag>" or ""} with every module of the registry'
     value: ${{ steps.releases.outputs.releases }}
   environment:
-    description: staging for a tag push, production for a dispatch
+    description: default_environment for a tag push, the environment input (or default_environment) for a dispatch
     value: ${{ steps.releases.outputs.environment }}
   module:
     description: Module named by the tag; empty when multiple modules are active (branch dispatch)
@@ -48,4 +51,5 @@ runs:
         REF_NAME: ${{ github.ref_name }}
         ENVIRONMENT_INPUT: ${{ inputs.environment }}
         ROLLBACK_TO: ${{ inputs.rollback_to }}
+        DEFAULT_ENVIRONMENT: ${{ inputs.default_environment }}
       run: sh "${{ github.action_path }}/releases.sh"

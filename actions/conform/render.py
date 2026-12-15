@@ -39,9 +39,11 @@ SENTRY_KEYS = ("org", "project", "url")
 SENTRY_DEFAULT_URL = "https://sentry.io"
 SENTRY_SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 SENTRY_URL = re.compile(r"^https://[^\s/]+(/[^\s]*[^\s/])?$")
+DEFAULT_ENVIRONMENTS = ("staging", "production")
+ALLOWED_ENVIRONMENTS = (DEFAULT_ENVIRONMENTS, ("production",))
 RUN_NAME = (
-    "run-name: ${{ inputs.rollback_to != '' && format('{0} · rollback · {1} (from {2})', inputs.environment || 'staging', inputs.rollback_to, github.ref_name)"
-    " || format('{0} · {1}', github.event_name == 'push' && 'staging' || inputs.environment || 'staging', github.ref_name) }}"
+    "run-name: ${{{{ inputs.rollback_to != '' && format('{{0}} · rollback · {{1}} (from {{2}})', inputs.environment || '{default}', inputs.rollback_to, github.ref_name)"
+    " || format('{{0}} · {{1}}', github.event_name == 'push' && '{default}' || inputs.environment || '{default}', github.ref_name) }}}}"
 )
 TAG_GLOB = "'*.[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].*'"
 
@@ -169,6 +171,28 @@ def runners_config(registry):
     return {**DEFAULT_RUNNERS, **config}, True
 
 
+def environments_config(registry):
+    accepted = "accepted: " + " or ".join(f"[{', '.join(option)}]" for option in ALLOWED_ENVIRONMENTS)
+    if "environments" not in registry:
+        return list(DEFAULT_ENVIRONMENTS)
+    config = registry["environments"]
+    if not isinstance(config, list):
+        raise RenderError(f"environments: must be a list ({accepted})")
+    if not config:
+        raise RenderError(f"environments: must not be empty ({accepted})")
+    for name in config:
+        if not isinstance(name, str) or name not in DEFAULT_ENVIRONMENTS:
+            raise RenderError(f"environments: unknown environment {json.dumps(name)} ({accepted})")
+    for name in config:
+        if config.count(name) > 1:
+            raise RenderError(f"environments: duplicate '{name}' ({accepted})")
+    if tuple(config) == tuple(reversed(DEFAULT_ENVIRONMENTS)):
+        raise RenderError(f"environments: staging must come before production, the first one receives the release tag ({accepted})")
+    if tuple(config) not in ALLOWED_ENVIRONMENTS:
+        raise RenderError(f"environments: [{', '.join(config)}] is not supported ({accepted})")
+    return list(config)
+
+
 def runner_inputs(project):
     if not project["runners_declared"]:
         return []
@@ -215,6 +239,10 @@ def load_project(root):
             raise RenderError(f"'{key}' was removed in v3: delete it from .github/modules.json")
     sentry = sentry_config(registry)
     runners, runners_declared = runners_config(registry)
+    environments = environments_config(registry)
+    promote = promote_config(registry)
+    if promote is not None and "staging" not in environments:
+        raise RenderError("environments: promote needs staging, so remove promote or declare [staging, production]")
     modules = registry.get("modules") or {}
     if not modules:
         raise RenderError(".github/modules.json declares no modules")
@@ -242,11 +270,16 @@ def load_project(root):
         "modules": result,
         "extra": list(registry.get("extra_workflows") or []),
         "shared": list(registry.get("shared") or []),
-        "promote": promote_config(registry),
+        "promote": promote,
         "sentry": sentry,
         "runners": runners,
         "runners_declared": runners_declared,
+        "environments": environments,
     }
+
+
+def default_environment(project):
+    return project["environments"][0]
 
 
 def checkout(extra=None):
@@ -496,6 +529,8 @@ def releases_job(project, ref):
         "          environment: ${{ inputs.environment }}",
         "          rollback_to: ${{ inputs.rollback_to }}",
     ]
+    if default_environment(project) != DEFAULT_ENVIRONMENTS[0]:
+        lines.append(f"          default_environment: {default_environment(project)}")
     return lines
 
 
@@ -522,6 +557,8 @@ def deploy_job(project, ref):
     ]
     if project["promote"] is not None:
         lines += ["      require_promoted: ${{ !inputs.force }}", "      promote_enabled: true"]
+    if default_environment(project) != DEFAULT_ENVIRONMENTS[0]:
+        lines.append(f"      default_environment: {default_environment(project)}")
     lines += sentry_inputs(project)
     lines += runner_inputs(project)
     lines += [
@@ -534,8 +571,9 @@ def deploy_job(project, ref):
 
 
 def render_deploy(project, ref):
+    default = default_environment(project)
     lines = [HEADER, "name: deploy"]
-    lines.append(RUN_NAME)
+    lines.append(RUN_NAME.format(default=default))
     lines += [
         "on:",
         "  push:",
@@ -543,11 +581,11 @@ def render_deploy(project, ref):
         "  workflow_dispatch:",
         "    inputs:",
         "      environment:",
-        "        description: staging | production",
+        f"        description: {' | '.join(project['environments'])}",
         "        required: false",
-        "        default: staging",
+        f"        default: {default}",
         "        type: choice",
-        "        options: [ staging, production ]",
+        f"        options: [ {', '.join(project['environments'])} ]",
         "      rollback_to:",
         "        description: Release to roll back to; set by a failed deploy",
         "        required: false",
