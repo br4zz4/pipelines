@@ -157,6 +157,286 @@ hook_local_cache_diff_only() {
   check_has "hook diff-only receives local CI_CACHE_DIR" "${WORK}/out" "diff-cache=${expected}"
 }
 
+CACHE_ENV_TABLE="BUNDLE_PATH:bundle npm_config_cache:npm YARN_CACHE_FOLDER:yarn PNPM_STORE_DIR:pnpm GOMODCACHE:go-mod GOCACHE:go-build PIP_CACHE_DIR:pip UV_CACHE_DIR:uv CARGO_HOME:cargo"
+
+cache_env_dump() {
+  printf '#!/bin/sh\nfor v in BUNDLE_PATH npm_config_cache YARN_CACHE_FOLDER PNPM_STORE_DIR GOMODCACHE GOCACHE PIP_CACHE_DIR UV_CACHE_DIR CARGO_HOME; do eval "x=\\${$v-UNSET}"; echo "$v=$x"; done\n'
+}
+
+hook_cache_env_table_file() {
+  # arrange
+  f="${ROOT}/actions/hook/cache-env.tsv"
+  # act
+  ok_file=0
+  [ -f "${f}" ] && ok_file=1
+  # assert
+  if [ "${ok_file}" -eq 1 ]; then ok "hook ships cache-env.tsv"; else ko "hook ships cache-env.tsv"; return; fi
+  for pair in ${CACHE_ENV_TABLE}; do
+    var="${pair%%:*}"
+    dir="${pair#*:}"
+    if grep -qxF "$(printf '%s\t%s' "${var}" "${dir}")" "${f}"; then ok "cache-env.tsv maps ${var} to ${dir}"; else ko "cache-env.tsv maps ${var} to ${dir}"; fi
+  done
+}
+
+hook_cache_env_exports_all() {
+  # arrange
+  m="$(mkmodule hook-cenv-all)"
+  cache_env_dump > "${m}/ci/checks/lint.sh"
+  # act
+  status=0
+  (cd "${m}" && env -u BUNDLE_PATH -u npm_config_cache -u YARN_CACHE_FOLDER -u PNPM_STORE_DIR -u GOMODCACHE -u GOCACHE -u PIP_CACHE_DIR -u UV_CACHE_DIR -u CARGO_HOME STEP=lint sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook cache env run" "${status}" 0
+  base="$(cd "${m}" && pwd)/.ci-cache"
+  for pair in ${CACHE_ENV_TABLE}; do
+    var="${pair%%:*}"
+    dir="${pair#*:}"
+    check_has "hook exports ${var} absolute under CI_CACHE_DIR" "${WORK}/out" "${var}=${base}/${dir}"
+    if [ -d "${base}/${dir}" ]; then ok "hook creates ${dir} cache folder"; else ko "hook creates ${dir} cache folder: ${base}/${dir}"; fi
+  done
+}
+
+hook_cache_env_local_cache() {
+  # arrange
+  m="$(mkmodule hook-cenv-local)"
+  lc="$(new_dir hook-cenv-local-root)"
+  cache_env_dump > "${m}/ci/checks/test.sh"
+  # act
+  status=0
+  (cd "${m}" && env -u GOCACHE STEP=test MODULE=core CI_LOCAL_CACHE="${lc}" sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  expected="${lc}/core-$(basename "${m}")/go-build"
+  check_status "hook cache env local run" "${status}" 0
+  check_has "hook cache env follows CI_LOCAL_CACHE" "${WORK}/out" "GOCACHE=${expected}"
+  if [ -d "${expected}" ]; then ok "hook creates local go-build folder"; else ko "hook creates local go-build folder"; fi
+}
+
+hook_cache_env_keeps_defined() {
+  # arrange
+  m="$(mkmodule hook-cenv-keep)"
+  cache_env_dump > "${m}/ci/checks/build.sh"
+  # act
+  status=0
+  (cd "${m}" && env -u GOCACHE BUNDLE_PATH=/custom/bundle npm_config_cache= STEP=build sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook cache env keep run" "${status}" 0
+  check_has "hook keeps a defined BUNDLE_PATH" "${WORK}/out" "BUNDLE_PATH=/custom/bundle"
+  check_has "hook keeps a defined empty npm_config_cache" "${WORK}/out" "npm_config_cache="
+  check_lacks "hook does not override a defined variable" "${WORK}/out" "BUNDLE_PATH=$(cd "${m}" && pwd)/.ci-cache/bundle"
+  check_has "hook still exports the undefined ones" "${WORK}/out" "GOCACHE=$(cd "${m}" && pwd)/.ci-cache/go-build"
+  if [ ! -e "${m}/.ci-cache/bundle" ]; then ok "hook does not create the folder of a defined variable"; else ko "hook does not create the folder of a defined variable"; fi
+}
+
+hook_cache_env_checks_steps() {
+  for step in lint audit test build regression e2e; do
+    # arrange
+    m="$(mkmodule hook-cenv-step-${step})"
+    cache_env_dump > "${m}/ci/checks/${step}.sh"
+    # act
+    status=0
+    (cd "${m}" && env -u GOCACHE STEP="${step}" sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+    # assert
+    check_status "hook cache env ${step} run" "${status}" 0
+    check_has "hook exports cache env for ${step}" "${WORK}/out" "GOCACHE=$(cd "${m}" && pwd)/.ci-cache/go-build"
+  done
+  for step in validate plan; do
+    m="$(mkmodule hook-cenv-step-${step})"
+    cache_env_dump > "${m}/ci/checks/${step}.sh"
+    status=0
+    (cd "${m}" && env -u GOCACHE STEP="${step}" sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+    check_status "hook cache env ${step} run" "${status}" 0
+    check_has "hook exports cache env for ${step}" "${WORK}/out" "GOCACHE=$(cd "${m}" && pwd)/.ci-cache/go-build"
+  done
+}
+
+hook_cache_env_diff_only() {
+  # arrange
+  m="$(mkrun hook-cenv-diff)"
+  cache_env_dump > "${m}/run/test.diff"
+  # act
+  status=0
+  (cd "${m}" && env -u GOCACHE STEP=test DIFF_ONLY=true sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook cache env diff-only run" "${status}" 0
+  check_has "hook cache env reaches run/test.diff" "${WORK}/out" "GOCACHE=$(cd "${m}" && pwd)/.ci-cache/go-build"
+}
+
+hook_cache_env_skips_deploy() {
+  for step in apply deployment verify migrate rollout; do
+    # arrange
+    m="$(mkmodule hook-cenv-deploy-${step})"
+    cache_env_dump > "${m}/ci/deploy/${step}.sh"
+    # act
+    status=0
+    (cd "${m}" && env -u BUNDLE_PATH -u npm_config_cache -u YARN_CACHE_FOLDER -u PNPM_STORE_DIR -u GOMODCACHE -u GOCACHE -u PIP_CACHE_DIR -u UV_CACHE_DIR -u CARGO_HOME STEP="${step}" sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+    # assert
+    check_status "hook ${step} run" "${status}" 0
+    check_has "hook ${step} gets no cache env" "${WORK}/out" "GOCACHE=UNSET"
+    check_has "hook ${step} gets no BUNDLE_PATH" "${WORK}/out" "BUNDLE_PATH=UNSET"
+    if [ ! -e "${m}/.ci-cache/go-build" ]; then ok "hook ${step} creates no tool cache folder"; else ko "hook ${step} creates no tool cache folder"; fi
+  done
+}
+
+CACHE_ENV_SCRIPT="${ROOT}/actions/step/cache_env.py"
+
+cenv_run() {
+  m="$(mkmodule "hook-cenvjson-${1}")"
+  printf '#!/bin/sh\nfor v in %s; do eval "x=\\${$v-UNSET}"; echo "$v=$x"; done\n' "${3}" > "${m}/ci/checks/lint.sh"
+  cenv_status=0
+  (cd "${m}" && env -u BUNDLE_PATH -u GOCACHE -u MY_TOOL -u OTHER CACHE_ENV_JSON="${2}" STEP=lint sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || cenv_status=$?
+  cenv_base="$(cd "${m}" && pwd)/.ci-cache"
+}
+
+hook_cache_json_adds() {
+  # arrange
+  # act
+  cenv_run add '{"MY_TOOL":"tool/x"}' "MY_TOOL GOCACHE"
+  # assert
+  check_status "hook cache json add run" "${cenv_status}" 0
+  check_has "hook cache json exports the added variable" "${WORK}/out" "MY_TOOL=${cenv_base}/tool/x"
+  check_has "hook cache json keeps the table" "${WORK}/out" "GOCACHE=${cenv_base}/go-build"
+  if [ -d "${cenv_base}/tool/x" ]; then ok "hook cache json creates the added folder"; else ko "hook cache json creates the added folder"; fi
+}
+
+hook_cache_json_overrides() {
+  # arrange
+  # act
+  cenv_run override '{"BUNDLE_PATH":"gems"}' "BUNDLE_PATH"
+  # assert
+  check_status "hook cache json override run" "${cenv_status}" 0
+  check_has "hook cache json overrides the table subfolder" "${WORK}/out" "BUNDLE_PATH=${cenv_base}/gems"
+  if [ -d "${cenv_base}/gems" ]; then ok "hook cache json creates the overriding folder"; else ko "hook cache json creates the overriding folder"; fi
+}
+
+hook_cache_json_null() {
+  # arrange
+  # act
+  cenv_run null '{"GOCACHE":null}' "GOCACHE BUNDLE_PATH"
+  # assert
+  check_status "hook cache json null run" "${cenv_status}" 0
+  check_has "hook cache json null does not export" "${WORK}/out" "GOCACHE=UNSET"
+  check_has "hook cache json null leaves the others" "${WORK}/out" "BUNDLE_PATH=${cenv_base}/bundle"
+  if [ ! -e "${cenv_base}/go-build" ]; then ok "hook cache json null creates no folder"; else ko "hook cache json null creates no folder"; fi
+}
+
+hook_cache_json_environment_wins() {
+  # arrange
+  m="$(mkmodule hook-cenvjson-env)"
+  printf '#!/bin/sh\necho "BUNDLE_PATH=$BUNDLE_PATH"\n' > "${m}/ci/checks/lint.sh"
+  # act
+  status=0
+  (cd "${m}" && env BUNDLE_PATH=/from/job CACHE_ENV_JSON='{"BUNDLE_PATH":"gems"}' STEP=lint sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook cache json env wins run" "${status}" 0
+  check_has "hook job environment beats cache_env" "${WORK}/out" "BUNDLE_PATH=/from/job"
+}
+
+hook_cache_json_invalid() {
+  for pair in 'json:{not json' 'array:["a"]' 'name:{"MY-VAR":"x"}' 'digit:{"1X":"x"}' 'absolute:{"MY_TOOL":"/abs"}' 'dotdot:{"MY_TOOL":"../x"}' 'nonstring:{"MY_TOOL":1}'; do
+    name="${pair%%:*}"
+    value="${pair#*:}"
+    # arrange
+    # act
+    cenv_run "bad-${name}" "${value}" "MY_TOOL GOCACHE"
+    # assert
+    check_status "hook cache json ${name} does not break" "${cenv_status}" 0
+    if cat "${WORK}/out" "${WORK}/err" | grep -q '::warning::cache_env:'; then ok "hook cache json ${name} warns with cache_env:"; else ko "hook cache json ${name} warns with cache_env:"; fi
+    check_has "hook cache json ${name} still runs the hook" "${WORK}/out" "GOCACHE="
+    check_lacks "hook cache json ${name} exports nothing invalid" "${WORK}/out" "MY_TOOL=${cenv_base}"
+  done
+}
+
+hook_cache_json_partial_invalid() {
+  # arrange
+  # act
+  cenv_run partial '{"MY_TOOL":"tool/x","OTHER":"../bad"}' "MY_TOOL OTHER"
+  # assert
+  check_status "hook cache json partial run" "${cenv_status}" 0
+  check_has "hook cache json keeps the valid entry" "${WORK}/out" "MY_TOOL=${cenv_base}/tool/x"
+  check_has "hook cache json drops the invalid entry" "${WORK}/out" "OTHER=UNSET"
+  if cat "${WORK}/out" "${WORK}/err" | grep -q '::warning::cache_env:'; then ok "hook cache json partial warns"; else ko "hook cache json partial warns"; fi
+}
+
+hook_cache_json_deploy_ignored() {
+  # arrange
+  m="$(mkmodule hook-cenvjson-deploy)"
+  printf '#!/bin/sh\necho "MY_TOOL=${MY_TOOL-UNSET}"\n' > "${m}/ci/deploy/apply.sh"
+  # act
+  status=0
+  (cd "${m}" && env -u MY_TOOL CACHE_ENV_JSON='{"MY_TOOL":"tool/x"}' STEP=apply sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook cache json deploy run" "${status}" 0
+  check_has "hook cache json is ignored by deploy hooks" "${WORK}/out" "MY_TOOL=UNSET"
+}
+
+cenv_py_case() {
+  t="$(new_dir "cenvpy-${1}")"
+  [ -z "${2}" ] || printf '%s\n' "${2}" > "${t}/modules.json"
+  cenv_py_status=0
+  python3 -I "${CACHE_ENV_SCRIPT}" --registry "${t}/modules.json" --module core >"${t}/out" 2>"${t}/err" || cenv_py_status=$?
+  cenv_py_dir="${t}"
+}
+
+cache_env_script_values() {
+  # arrange
+  # act
+  cenv_py_case present '{"modules":{"core":{"cache_env":{"MY_TOOL":"tool/x","GOCACHE":null}}}}'
+  # assert
+  check_status "cache_env.py present exits 0" "${cenv_py_status}" 0
+  if [ "$(cat "${cenv_py_dir}/out")" = '{"GOCACHE":null,"MY_TOOL":"tool/x"}' ]; then ok "cache_env.py prints the compact JSON"; else ko "cache_env.py prints the compact JSON: '$(cat "${cenv_py_dir}/out")'"; fi
+  for pair in 'absent-key:{"modules":{"core":{}}}' 'absent-module:{"modules":{"other":{"cache_env":{"A":"b"}}}}' 'no-modules:{}'; do
+    cenv_py_case "${pair%%:*}" "${pair#*:}"
+    check_status "cache_env.py ${pair%%:*} exits 0" "${cenv_py_status}" 0
+    if [ "$(cat "${cenv_py_dir}/out")" = "" ]; then ok "cache_env.py ${pair%%:*} prints empty"; else ko "cache_env.py ${pair%%:*} prints empty: '$(cat "${cenv_py_dir}/out")'"; fi
+  done
+}
+
+cache_env_script_registry_missing() {
+  # arrange
+  t="$(new_dir cenvpy-missing)"
+  # act
+  status=0
+  python3 -I "${CACHE_ENV_SCRIPT}" --registry "${t}/absent.json" --module core >"${t}/out" 2>"${t}/err" || status=$?
+  # assert
+  check_status "cache_env.py missing registry exits 0" "${status}" 0
+  if [ "$(cat "${t}/out")" = "" ]; then ok "cache_env.py missing registry prints empty"; else ko "cache_env.py missing registry prints empty"; fi
+  if grep -q '^::warning::cache_env:' "${t}/err"; then ok "cache_env.py missing registry warns with cache_env:"; else ko "cache_env.py missing registry warns with cache_env:"; fi
+}
+
+step_wires_cache_env() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+steps = d["runs"]["steps"]
+c = [s for s in steps if s.get("name") == "cache-env"]
+h = [s for s in steps if s.get("name") == "hook"]
+print("id=" + (str(c[0].get("id")) if c else "missing"))
+print("run=" + str("cache_env.py" in str(c[0].get("run")) if c else "missing"))
+print("with=" + (str((h[0].get("with") or {}).get("cache-env")) if h else "missing"))
+print("order=" + str(bool(c and h and steps.index(c[0]) < steps.index(h[0]))))'
+  # act
+  got="$(yaml_eval "${expr}" "${STEP_ACTION}")"
+  # assert
+  case "${got}" in *"id=cache-env"*) ok "step cache-env step has id cache-env";; *) ko "step cache-env step has id cache-env: '${got}'";; esac
+  case "${got}" in *"run=True"*) ok "step cache-env step runs cache_env.py";; *) ko "step cache-env step runs cache_env.py: '${got}'";; esac
+  case "${got}" in *'with=${{ steps.cache-env.outputs.value }}'*) ok "step hook cache-env input reads the cache-env output";; *) ko "step hook cache-env input reads the cache-env output: '${got}'";; esac
+  case "${got}" in *"order=True"*) ok "step cache-env runs before hook";; *) ko "step cache-env runs before hook: '${got}'";; esac
+}
+
+hook_action_wires_cache_env() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+i = d["inputs"].get("cache-env") or {}
+print("default=" + repr(i.get("default")))
+print("env=" + str([s for s in d["runs"]["steps"] if s.get("id") == "run"][0]["env"].get("CACHE_ENV_JSON")))'
+  # act
+  got="$(yaml_eval "${expr}" "${HOOK_ACTION}")"
+  # assert
+  case "${got}" in *"default=''"*) ok "hook action declares cache-env defaulting to empty";; *) ko "hook action declares cache-env defaulting to empty: '${got}'";; esac
+  case "${got}" in *'env=${{ inputs.cache-env }}'*) ok "hook action maps cache-env to CACHE_ENV_JSON";; *) ko "hook action maps cache-env to CACHE_ENV_JSON: '${got}'";; esac
+}
+
 hook_missing_script() {
   # arrange
   m="$(mkmodule hook-missing)"
@@ -1881,6 +2161,13 @@ hook_exports_cache_dir
 hook_local_cache_dir
 hook_local_cache_missing_dir
 hook_local_cache_diff_only
+hook_cache_env_table_file
+hook_cache_env_exports_all
+hook_cache_env_local_cache
+hook_cache_env_keeps_defined
+hook_cache_env_checks_steps
+hook_cache_env_diff_only
+hook_cache_env_skips_deploy
 hook_missing_script
 TAG="${ROOT}/actions/tag/tag.sh"
 TAG_ZONE="America/Sao_Paulo"
@@ -3006,6 +3293,17 @@ step_wires_packages
 workers_values
 workers_registry_missing
 step_wires_workers
+hook_cache_json_adds
+hook_cache_json_overrides
+hook_cache_json_null
+hook_cache_json_environment_wins
+hook_cache_json_invalid
+hook_cache_json_partial_invalid
+hook_cache_json_deploy_ignored
+cache_env_script_values
+cache_env_script_registry_missing
+step_wires_cache_env
+hook_action_wires_cache_env
 promote_e2e_runner
 promote_job_graph
 

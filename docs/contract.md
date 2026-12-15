@@ -42,7 +42,9 @@ modules/<m>/infra/ci/deploy/{apply,deployment,migrate,rollout,verify}.sh
 | `modules.<m>.services` | subset of `postgres` and `redis`; only `<module> / code / test` starts them (`build / code / test` too; `deploy / verify` runs without services) |
 | `modules.<m>.code.dir`, `modules.<m>.infra.dir` | default `modules/<m>/code` and `modules/<m>/infra` |
 | `modules.<m>.code.test_workers` | integer ≥ 1, default `4`; exported to every hook of the module as `TEST_WORKERS` (`1` means serial). Read by `actions/step` at run time, so no generated workflow changes. Anything else is a conform error |
+| `modules.<m>.code.timeout_minutes` | integer from 1 to 60, default `5`; the `timeout-minutes` of the module's `lint`, `audit` and `test` jobs, in the pull request (`pr.yml` passes it to `code.yml`) and in the Build (`build.yml` passes it through the `build.yml` reusable to `code.yml`). The render writes it only for a value other than 5, so the default leaves the workflows byte for byte the same. Anything else is a render error starting with `timeout_minutes:` |
 | `modules.<m>.code.packages` | object hook → non-empty list of apt package names (hooks: `lint`, `audit`, `test`, `regression`, `e2e`, `build`). `actions/packages` installs the ones missing on the runner before the hook, with an `actions/cache` keyed by the declared list; a cold or broken cache falls back to `apt-get update`. A hook with no entry installs nothing. `test` also covers `test.diff` |
+| `modules.<m>.cache_env` | object variable → subfolder of `CI_CACHE_DIR`, or `null`; adds to or replaces the tool cache table for the check hooks of the module, and `null` turns a variable off (see Tool caches). A name outside `[A-Za-z_][A-Za-z0-9_]*`, an empty or absolute subfolder or one with `..` is a render error starting with `cache_env:`. Read by `actions/step` at run time, so no generated workflow changes |
 | `modules.<m>.agent` | accepted and ignored: no error, no effect on any generated workflow. The render never generates `agent-image.yml` |
 | `runners` | object with `small`, `large`, `production` and optional `mid`, each a runner label `[A-Za-z0-9][A-Za-z0-9._-]*`; absent keeps `small` = `ubuntu-24.04`, `large` = `ubuntu-24.04`, `production` = `blacksmith-2vcpu-ubuntu-2404`. The pipeline fixes each job's size: `large` runs `test`, `image`, `regression` and `e2e`, except that `test`, `regression` and `e2e` run on `mid` when `mid` is declared (`image` stays on `large`; `mid` is never a production runner and absent `mid` changes nothing); `small` runs everything else; `production` runs every job of a production Deploy (staging uses `small`), so production credentials never reach a self-hosted runner. When declared, every called reusable workflow receives `runner_small`, `runner_large` and `runner_production`, plus `runner_mid` when `mid` is declared. An unknown key or a bad label is a render error. Fallback: declare `blacksmith-*` labels and render again |
 | `environments` | ordered list of the environments a release goes through; the first is the **default environment**, the one the release tag deploys. Only `["staging", "production"]` (the default; absent means this, byte for byte) and `["production"]` are accepted. With `["production"]` the release tag deploys production directly (environment `production`, restricted vault, `production` runner): no staging deploy, no wait for a staging record, and a dispatch only accepts `production`. An empty list, a repeated or unknown name, `["production", "staging"]`, `["staging"]` or anything not a list is a render error (`environments: …`, naming the accepted `[staging, production]` and `[production]`); `promote` with `["production"]` is a render error too (`environments: promote needs staging …`) |
@@ -79,7 +81,7 @@ ward derives it (`has_warranty` → `WARD_KEY_HAS_WARRANTY`).
   hooks (for example `lib/`), never in `ci/`.
 - A hook runs with its side directory as the working directory and receives
   `MODULE`, `ENVIRONMENT`, `TAG`, `PREVIOUS_TAG` (deploy hooks: the last release recorded green in the environment, empty when there is none) and `CI_CACHE_DIR` (`<dir>/.ci-cache`, restored
-  by the cache step) plus the values of its ward scope.
+  by the cache step) plus the values of its ward scope. Check hooks also receive the tool cache variables (see Tool caches).
 - `chmod +x` is neither required nor trusted: a non-executable script runs with `sh`.
 - `regression` and `e2e` are mandatory only when the registry has the `promote` key. `regression` runs on a runner
   with the module's `services`; `e2e` receives `TARGET_URL` (the Release URL) and its tests live in `<code_dir>/e2e/`.
@@ -89,8 +91,9 @@ ward derives it (`has_warranty` → `WARD_KEY_HAS_WARRANTY`).
   and on dispatch, and an empty value means run everything. What counts as impacted is the project's decision.
   The `diff_only` input of `code.yml` (default `true`) picks the script: `true` runs `run/test.diff`, mandatory (a
   missing file fails the step); `false` runs `run/test`. `regression` and `e2e` are not affected.
-  The `timeout_minutes` input of `code.yml` (default `5`) caps each of `lint`, `audit` and `test`; a job past it is
-  cancelled and fails the check. A project whose steps legitimately run longer raises it in its caller workflow.
+  `modules.<m>.code.timeout_minutes` (default `5`, at most `60`) caps each of `lint`, `audit` and `test` of the
+  module; a job past it is cancelled and fails the check. The generated `pr.yml` and `build.yml` pass it to the
+  `timeout_minutes` input of `code.yml`; the workflows are generated, so the registry is the only place to raise it.
 - Every hook also receives `TEST_WORKERS` (see `modules.<m>.code.test_workers`, default 4): how many processes or threads its tests may use. The pipeline knows no language; the project's script turns the number into its runner's option (minitest `parallelize(workers:)`, pytest `-n`, `go test -p`, Jest `--maxWorkers`). A script that ignores it keeps running as before. 
 - `verify` writes `url=<url>` to `$GITHUB_OUTPUT`; with `promote` on it also writes `release_url=<url>`, the address
   that serves that release (required in staging; a provider without one writes its default environment URL). There is no `rollback` hook and no rollback
@@ -98,6 +101,38 @@ ward derives it (`has_warranty` → `WARD_KEY_HAS_WARRANTY`).
   conform rejects a leftover `ci/deploy/rollback.sh`.
 - The hook is the implementation. `make <module>.<step>` from `br4zz4/commons` runs the
   same script locally, with the same working directory and variables.
+
+### Tool caches
+
+Before a check hook (`lint`, `audit`, `test` and `test.diff`, `build`, `regression`, `e2e`, `validate`, `plan`),
+`actions/hook` points the standard cache variable of each tool inside `CI_CACHE_DIR`, so the folder the `cache`
+step saves (or the runner's `CI_LOCAL_CACHE`) already holds the gems, packages and build caches. The deploy hooks
+(`apply`, `deployment`, `migrate`, `rollout`, `verify`) get none of them. The table is `actions/hook/cache-env.tsv`:
+
+| variable | path |
+|---|---|
+| `BUNDLE_PATH` | `$CI_CACHE_DIR/bundle` |
+| `npm_config_cache` | `$CI_CACHE_DIR/npm` |
+| `YARN_CACHE_FOLDER` | `$CI_CACHE_DIR/yarn` |
+| `PNPM_STORE_DIR` | `$CI_CACHE_DIR/pnpm` |
+| `GOMODCACHE` | `$CI_CACHE_DIR/go-mod` |
+| `GOCACHE` | `$CI_CACHE_DIR/go-build` |
+| `PIP_CACHE_DIR` | `$CI_CACHE_DIR/pip` |
+| `UV_CACHE_DIR` | `$CI_CACHE_DIR/uv` |
+| `CARGO_HOME` | `$CI_CACHE_DIR/cargo` |
+
+- Each path is absolute and the folder is created before the hook.
+- Precedence, first wins: a variable already defined when the hook starts (ward scope, the project's `setup`
+  action, the job environment; an empty value counts as defined) → `modules.<m>.cache_env` → the table.
+  `cache_env` adds a variable (`{"MIX_HOME": "mix"}`), moves one (`{"BUNDLE_PATH": "gems"}`) or turns one off
+  (`{"CARGO_HOME": null}`).
+- The project's scripts do not change: a `run/test` that runs `bundle install && bundle exec rails test` or
+  `go test ./...` reuses the cache just by reading the variables its tool already honours.
+- The `cache` step keys `<dir>/.ci-cache` by `mise.toml`, the lockfiles and `go.sum`, per module and side; a new
+  key saves a new entry. GitHub keeps at most 10 GB of `actions/cache` per repository and evicts the least
+  recently used entries beyond it, so a big `go-build` or `cargo` folder in many modules can push older entries
+  out (a cold cache only costs time). A runner with `CI_LOCAL_CACHE` skips `actions/cache` and has no such limit.
+- The project's `setup` action runs before the hook and does not see these variables.
 
 ## Workflows
 
@@ -242,7 +277,7 @@ workflow_dispatch(tag) ─► target ─► promote.yml: regression ∥ e2e ─�
 `checkout` → `secrets` (setup-ward) → `toolchain` (mise, in the side directory) →
 `cache` (`<dir>/.ci-cache`, keyed by `mise.toml`, lockfiles and `go.sum`) →
 `packages` (the registry's system packages for the hook, cached) →
-`setup` (the project's action) → `workers` (`TEST_WORKERS`) → the hook. They are bundled in `actions/step`.
+`setup` (the project's action) → `workers` (`TEST_WORKERS`) → `cache-env` (the module's `cache_env`) → the hook. They are bundled in `actions/step`.
 The project's `setup` action receives `dir`, `environment` and `step` (the hook name, e.g. `plan`
 or `build`), so it can skip what a hook does not use, such as the cloud CLI for a plan. A project
 action that does not declare `step` just ignores it.
@@ -294,6 +329,8 @@ config and compares them with the committed ones. It fails when:
   with the `::restricted` pair when there is one (the pair is optional; without it the
   production deploy stops in `preflight`);
 - a module asks for a service outside the catalog;
+- a module's `cache_env` is invalid (the message starts with `cache_env:`).
+
 - the registry does not render, for example an `environments` other than `["staging", "production"]` or
   `["production"]`, or `promote` with `["production"]`.
 

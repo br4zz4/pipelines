@@ -50,6 +50,11 @@ on:
         required: false
         type: string
         default: 'false'
+      timeout_minutes:
+        description: 'Minutes each of lint, audit and test may run before the job is cancelled, passed to code.yml'
+        required: false
+        type: number
+        default: 5
       sentry_org:
         description: Sentry organization; empty leaves Sentry out of the build
         required: false
@@ -142,6 +147,7 @@ jobs:
       skip_lint: ${{ inputs.reuse == 'true' && needs.reuse-code.outputs.lint || 'false' }}
       skip_audit: ${{ inputs.reuse == 'true' && needs.reuse-code.outputs.audit || 'false' }}
       skip_test: ${{ inputs.reuse == 'true' && needs.reuse-code.outputs.test || 'false' }}
+      timeout_minutes: ${{ inputs.timeout_minutes }}
       runner_small: ${{ inputs.runner_small }}
       runner_mid: ${{ inputs.runner_mid }}
       runner_large: ${{ inputs.runner_large }}

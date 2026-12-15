@@ -631,6 +631,24 @@ new_case ag-stale-nokey
 printf 'name: agent-image\n' > "${CASE}/.github/workflows/agent-image.yml"
 expect_violation "stale agent-image.yml without the key is an undeclared workflow" "${CASE}" "agent-image.yml is not part of the standard"
 
+echo "# timeout_minutes: conform shows the render message"
+for pair in bool:true string:'"10"' decimal:2.5 zero:0 sixtyone:61; do
+  name="${pair%%:*}"
+  value="${pair#*:}"
+  CASE="${WORK}/case-timeout-${name}"
+  rm -rf "${CASE}"
+  mkdir -p "${CASE}/.github"
+  cp -R "${FIXTURE}/.ward" "${CASE}/.ward"
+  printf '{"shared": [".github/"], "modules": {"solo": {"code": {"timeout_minutes": %s}}}}\n' "${value}" > "${CASE}/.github/modules.json"
+  conform check "${CASE}"
+  want='::error::timeout_minutes: modules.solo.code.timeout_minutes must be an integer from 1 to 60'
+  if [ "${STATUS}" -eq 1 ] && grep -qxF -- "${want}" "${OUT}"; then
+    pass "conform timeout_minutes ${value} prints the exact error"
+  else
+    fail "conform timeout_minutes ${value} prints the exact error: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+  fi
+done
+
 echo "# environments: production only is part of the standard"
 set_registry() {
   python3 - "${1}/.github/modules.json" "${2}" "${3}" <<'PY'
