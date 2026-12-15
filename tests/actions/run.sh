@@ -285,7 +285,6 @@ cenv_run() {
   cenv_status=0
   (cd "${m}" && env -u BUNDLE_PATH -u GOCACHE -u MY_TOOL -u OTHER CACHE_ENV_JSON="${2}" STEP=lint sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || cenv_status=$?
   cenv_base="$(cd "${m}" && pwd)/.ci-cache"
-  cenv_m="${m}"
 }
 
 hook_cache_json_adds() {
