@@ -553,6 +553,117 @@ else
   fail "registry with cache_env renders the same workflows as without"
 fi
 
+echo "# code.timeout_minutes"
+mk_timeout() {
+  d="${WORK}/timeout-${1}"
+  mkdir -p "${d}/.github"
+  cp -R "${FIXTURES}/single-module/.ward" "${d}/.ward"
+  printf '{"shared": [".github/"], "modules": {"solo": {"code": {"timeout_minutes": %s}}}}\n' "${2}" > "${d}/.github/modules.json"
+}
+for pair in bool:true string:'"10"' decimal:2.5 zero:0 sixtyone:61 negative:-3 null:null; do
+  name="${pair%%:*}"
+  value="${pair#*:}"
+  mk_timeout "bad-${name}" "${value}"
+  status=0
+  "${PY}" "${RENDER}" --root "${WORK}/timeout-bad-${name}" --out "${WORK}/timeout-bad-${name}-out" \
+    >/dev/null 2>"${WORK}/timeout-bad-${name}-err" || status=$?
+  want='render: timeout_minutes: modules.solo.code.timeout_minutes must be an integer from 1 to 60'
+  if [ "${status}" -eq 2 ] && [ "$(head -n 1 "${WORK}/timeout-bad-${name}-err")" = "${want}" ] && [ ! -e "${WORK}/timeout-bad-${name}-out/pr.yml" ]; then
+    pass "timeout_minutes ${value} exits 2 with the exact message"
+  else
+    fail "timeout_minutes ${value} exits 2 with the exact message (status=${status}: $(head -n 1 "${WORK}/timeout-bad-${name}-err"))"
+  fi
+done
+for value in 1 5 10 60; do
+  mk_timeout "ok${value}" "${value}"
+  status=0
+  "${PY}" "${RENDER}" --root "${WORK}/timeout-ok${value}" --out "${WORK}/timeout-ok${value}-out" \
+    >/dev/null 2>&1 || status=$?
+  if [ "${status}" -eq 0 ] && [ -f "${WORK}/timeout-ok${value}-out/pr.yml" ]; then
+    pass "timeout_minutes ${value} renders"
+  else
+    fail "timeout_minutes ${value} renders (status=${status})"
+  fi
+done
+
+echo "# timeout_minutes: absent and 5 leave the output untouched"
+"${PY}" "${RENDER}" --root "${FIXTURES}/single-module" --out "${WORK}/timeout-base-out" >/dev/null 2>&1 || true
+if [ -f "${WORK}/timeout-ok5-out/pr.yml" ] && diff -r "${WORK}/timeout-base-out" "${WORK}/timeout-ok5-out" >/dev/null; then
+  pass "timeout_minutes 5 renders the same workflows as without the key"
+else
+  fail "timeout_minutes 5 renders the same workflows as without the key"
+fi
+if ! grep -rq 'timeout_minutes' "${WORK}/timeout-base-out" 2>/dev/null && [ -f "${WORK}/timeout-base-out/pr.yml" ]; then
+  pass "workflows without the key never mention timeout_minutes"
+else
+  fail "workflows without the key never mention timeout_minutes"
+fi
+
+echo "# timeout_minutes: 10 reaches the code job and the build call"
+if [ -f "${WORK}/timeout-ok10-out/pr.yml" ] && "${PY}" -c '
+import sys
+lines = open(sys.argv[1]).read().split("\n")
+i = lines.index("  solo-code:")
+job = []
+for line in lines[i + 1:]:
+    if line.startswith("  ") and not line.startswith("   "):
+        break
+    job.append(line)
+s = [n for n, l in enumerate(job) if l.startswith("      services:")]
+t = [n for n, l in enumerate(job) if l == "      timeout_minutes: 10"]
+sys.exit(0 if s and len(t) == 1 and t[0] == s[0] + 1 else 1)' "${WORK}/timeout-ok10-out/pr.yml"; then
+  pass "pr.yml solo-code job gets '      timeout_minutes: 10' right after services:"
+else
+  fail "pr.yml solo-code job gets '      timeout_minutes: 10' right after services:"
+fi
+if [ -f "${WORK}/timeout-ok10-out/main.yml" ] && ! grep -q 'timeout_minutes' "${WORK}/timeout-ok10-out/main.yml" "${WORK}/timeout-ok10-out/deploy.yml"; then
+  pass "main.yml and deploy.yml carry no timeout_minutes"
+else
+  fail "main.yml and deploy.yml carry no timeout_minutes"
+fi
+if [ -f "${WORK}/timeout-ok10-out/build.yml" ] && "${PY}" -c '
+import sys
+lines = open(sys.argv[1]).read().split("\n")
+want = "      timeout_minutes: ${{ fromJSON('"'"'{\"solo\":10}'"'"')[needs.target.outputs.module] || 5 }}"
+r = [n for n, l in enumerate(lines) if l.startswith("      reuse:") and "needs.target" in l]
+sys.exit(0 if r and lines[r[0] + 1] == want and lines.count(want) == 1 else 1)' "${WORK}/timeout-ok10-out/build.yml"; then
+  pass "build.yml passes the timeout map right after reuse:"
+else
+  fail "build.yml passes the timeout map right after reuse:"
+fi
+
+echo "# timeout_minutes: the build map lists only modules other than 5, sorted"
+d="${WORK}/timeout-map"
+mkdir -p "${d}/.github"
+cp -R "${FIXTURES}/single-module/.ward" "${d}/.ward"
+printf '{"shared": [".github/"], "modules": {"zeta": {"code": {"timeout_minutes": 7}}, "alpha": {"code": {"timeout_minutes": 30}}, "mid": {"code": {"timeout_minutes": 5}}, "plain": {}}}\n' > "${d}/.github/modules.json"
+status=0
+"${PY}" "${RENDER}" --root "${d}" --out "${WORK}/timeout-map-out" >/dev/null 2>&1 || status=$?
+want="      timeout_minutes: \${{ fromJSON('{\"alpha\":30,\"zeta\":7}')[needs.target.outputs.module] || 5 }}"
+if [ "${status}" -eq 0 ] && grep -qxF -- "${want}" "${WORK}/timeout-map-out/build.yml"; then
+  pass "build.yml map has only alpha and zeta, in alphabetical order"
+else
+  fail "build.yml map has only alpha and zeta, in alphabetical order (status=${status})"
+fi
+if grep -c 'timeout_minutes' "${WORK}/timeout-map-out/pr.yml" | grep -qx 2; then
+  pass "pr.yml sets timeout_minutes only on the two modules that declare other than 5"
+else
+  fail "pr.yml sets timeout_minutes only on the two modules that declare other than 5"
+fi
+
+echo "# timeout_minutes: the reusable build.yml takes it and forwards it"
+if "${PY}" -c '
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+i = d[True]["workflow_call"]["inputs"]["timeout_minutes"]
+ok = i.get("type") == "number" and i.get("default") == 5 and not i.get("required")
+fwd = [j for j in d["jobs"].values() if str(j.get("uses", "")).endswith("/code.yml@v3") and (j.get("with") or {}).get("timeout_minutes") == "${{ inputs.timeout_minutes }}"]
+sys.exit(0 if ok and fwd else 1)' "${ROOT}/.github/workflows/build.yml"; then
+  pass "build.yml has input timeout_minutes (number, default 5) forwarded to code.yml"
+else
+  fail "build.yml has input timeout_minutes (number, default 5) forwarded to code.yml"
+fi
+
 echo "# runners: without the key nothing changes"
 for fx in four-modules single-module no-restricted promote sentry; do
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/norunners-${fx}" >/dev/null 2>&1 || true
