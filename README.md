@@ -110,6 +110,31 @@ never reaches code of `v3`.
 
 A project chooses where its jobs run with `runners` in `.github/modules.json` (`small`, `large`, `production`, and optionally `mid`; see `docs/contract.md`). The pipeline fixes the size of each job, the project maps sizes to runner labels, and a production Deploy always uses the `production` label. With `mid` declared, `test`, `regression` and `e2e` run on it while `image` stays on `large`; without it everything heavy runs on `large`. Without `runners`, `small` and `large` are GitHub-hosted `ubuntu-24.04` (free for public repositories) and `production` stays on Blacksmith. To fall back from self-hosted runners, declare `blacksmith-*` labels and render again.
 
+## Tool caches
+
+Every check hook (`lint`, `audit`, `test`, `build`, `regression`, `e2e`, `validate`, `plan`) starts with the standard cache
+variable of each tool pointing inside `CI_CACHE_DIR`, the folder the `cache` step saves per module and side (or the
+runner's `CI_LOCAL_CACHE`). The deploy hooks get none of them. The table lives in `actions/hook/cache-env.tsv`:
+
+| variable | folder |
+|---|---|
+| `BUNDLE_PATH` | `$CI_CACHE_DIR/bundle` |
+| `npm_config_cache` | `$CI_CACHE_DIR/npm` |
+| `YARN_CACHE_FOLDER` | `$CI_CACHE_DIR/yarn` |
+| `PNPM_STORE_DIR` | `$CI_CACHE_DIR/pnpm` |
+| `GOMODCACHE` | `$CI_CACHE_DIR/go-mod` |
+| `GOCACHE` | `$CI_CACHE_DIR/go-build` |
+| `PIP_CACHE_DIR` | `$CI_CACHE_DIR/pip` |
+| `UV_CACHE_DIR` | `$CI_CACHE_DIR/uv` |
+| `CARGO_HOME` | `$CI_CACHE_DIR/cargo` |
+
+The project's scripts do not change: `run/test` keeps running `bundle install && bundle exec rails test`, and bundler
+finds the gems of the last run in `BUNDLE_PATH`. A variable already defined (ward, the `setup` action, the job) wins;
+then `modules.<m>.cache_env` in the registry, which adds (`{"MIX_HOME": "mix"}`), moves (`{"BUNDLE_PATH": "gems"}`)
+or turns off (`{"CARGO_HOME": null}`) a variable; then the table. GitHub keeps at most 10 GB of cache per repository
+and evicts the least recently used entries beyond it, so a cold cache now and then is expected in a big monorepo.
+See `docs/contract.md`.
+
 ## Promote
 
 A project that adds `"promote": {}` (or `"promote": {"max_per_day": 10}`; `"promote": {"production": "manual"}` records the release as `promoted` without dispatching the production deploy) to `.github/modules.json`
@@ -127,6 +152,7 @@ deploy (staging, tag push) ─► promote: regression ∥ e2e ─┬─► promo
 - **System packages** — `modules.<m>.code.packages` (hook → apt packages): installed with cache by the `packages` step before the hook; the cache is saved right after the install, before any project code runs.
 
 - **`TEST_WORKERS`** — every hook receives it (default 4, `modules.<m>.code.test_workers` in the registry; `1` = serial).
+- **Timeout of the checks** — `lint`, `audit` and `test` of a module are cancelled after 5 minutes; `modules.<m>.code.timeout_minutes` (1 to 60) raises it, in the pull request and in the Build.
 
 - **`e2e`** — hook `run/e2e` (or `ci/checks/e2e.sh`): real tests against the Release URL, with the
   `staging` ward scopes and `TARGET_URL`. The tests live in `<code_dir>/e2e/`, never in `test/`.
