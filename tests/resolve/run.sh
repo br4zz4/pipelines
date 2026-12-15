@@ -65,7 +65,7 @@ resolve_run() {
   : > "${1}/calls"
   resolve_status=0
   PATH="${1}/bin:${PATH}" GH_CALLS="${1}/calls" GITHUB_OUTPUT="${1}/out" GITHUB_REPOSITORY=o/r GH_TOKEN=t \
-    INPUT_ENVIRONMENT="${2}" INPUT_MODULE="${3}" INPUT_TAG="${4}" python3 -I "${RESOLVE}" >"${1}/log" 2>&1 || resolve_status=$?
+    INPUT_ENVIRONMENT="${2}" INPUT_MODULE="${3}" INPUT_TAG="${4}" INPUT_OPTIONAL="${5:-}" python3 -I "${RESOLVE}" >"${1}/log" 2>&1 || resolve_status=$?
 }
 
 resolve_promoted_green() {
@@ -140,12 +140,71 @@ resolve_promoted_ignores_other_environments() {
   check_has "resolve in staging names the environment" "${t}/log" "is not recorded green in staging"
 }
 
+resolve_optional_nothing_recorded() {
+  # arrange
+  t="$(new_dir resolve-optional-empty)"
+  mkgh "${t}"
+  # act
+  resolve_run "${t}" production core "" true
+  # assert
+  check_status "resolve optional with nothing recorded exits 0" "${resolve_status}" 0
+  check_has "resolve optional prints the notice" "${t}/log" "::notice title=resolve::no release recorded green in production for core yet"
+  check_lacks "resolve optional prints no error" "${t}/log" "::error"
+  check_has "resolve optional emits an empty tag" "${t}/out" "tag="
+  check_has "resolve optional emits an empty release_url" "${t}/out" "release_url="
+  check_lacks "resolve optional emits no tag value" "${t}/out" "tag=core"
+}
+
+resolve_optional_with_tag_still_fails() {
+  # arrange
+  t="$(new_dir resolve-optional-tag)"
+  mkgh "${t}"
+  # act
+  resolve_run "${t}" promoted core core.2026-11-21.099 true
+  # assert
+  check_nonzero "resolve optional with a missing tag still fails" "${resolve_status}"
+  check_has "resolve optional with a missing tag prints ::error" "${t}/log" "::error"
+  check_has "resolve optional with a missing tag keeps the message" "${t}/log" "core core.2026-11-21.099 is not recorded green in promoted: nothing to promote"
+  check_lacks "resolve optional with a missing tag prints no notice" "${t}/log" "::notice"
+}
+
+resolve_optional_with_record_resolves() {
+  # arrange
+  t="$(new_dir resolve-optional-record)"
+  mkgh "${t}"
+  # act
+  resolve_run "${t}" promoted core "" true
+  # assert
+  check_status "resolve optional with a record exits 0" "${resolve_status}" 0
+  check_has "resolve optional with a record outputs the newest tag" "${t}/out" "tag=core.2026-11-21.003"
+  check_lacks "resolve optional with a record prints no notice" "${t}/log" "::notice"
+}
+
+resolve_not_optional_nothing_recorded_fails() {
+  for value in "" false; do
+    # arrange
+    t="$(new_dir "resolve-required-empty-${value:-unset}")"
+    mkgh "${t}"
+    # act
+    resolve_run "${t}" production core "" "${value}"
+    # assert
+    check_nonzero "resolve without optional (${value:-unset}) and nothing recorded fails" "${resolve_status}"
+    check_has "resolve without optional (${value:-unset}) prints ::error" "${t}/log" "::error"
+    check_has "resolve without optional (${value:-unset}) keeps the message" "${t}/log" "no release recorded green in production for core"
+    check_lacks "resolve without optional (${value:-unset}) prints no notice" "${t}/log" "::notice"
+  done
+}
+
 resolve_promoted_green
 resolve_promoted_release_url
 resolve_release_url_empty_when_absent
 resolve_promoted_latest_without_tag
 resolve_promoted_missing_tag_fails
 resolve_promoted_ignores_other_environments
+resolve_optional_nothing_recorded
+resolve_optional_with_tag_still_fails
+resolve_optional_with_record_resolves
+resolve_not_optional_nothing_recorded_fails
 
 echo "${PASSED} passed, ${FAILED} failed"
 [ "${FAILED}" -eq 0 ]

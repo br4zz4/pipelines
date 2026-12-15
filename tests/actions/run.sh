@@ -1515,6 +1515,33 @@ print(d.get("outputs", {}).get("needed", {}).get("value", "MISSING"))'
   if [ "$(echo "${got}" | sed -n 2p)" = '${{ steps.needed.outputs.needed }}' ]; then ok "apply-needed keeps needed output"; else ko "apply-needed keeps needed output: got '$(echo "${got}" | sed -n 2p)'"; fi
 }
 
+apply_needed_previous_is_optional() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+for s in d["runs"]["steps"]:
+    if s.get("id") == "previous":
+        print("optional=" + repr((s.get("with") or {}).get("optional")))'
+  # act
+  got="$(yaml_eval "${expr}" "${APPLY_NEEDED_ACTION}")"
+  # assert
+  case "${got}" in *"optional='true'"*) ok "apply-needed passes optional 'true' to the previous release step";; *) ko "apply-needed passes optional 'true' to the previous release step: '${got}'";; esac
+}
+
+resolve_action_declares_optional() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+print("default=" + repr((d["inputs"].get("optional") or {}).get("default", "MISSING")))
+s = [s for s in d["runs"]["steps"] if s.get("id") == "resolve"][0]
+print("env=" + str(s["env"].get("INPUT_OPTIONAL")))'
+  # act
+  got="$(yaml_eval "${expr}" "${ROOT}/actions/resolve/action.yml")"
+  # assert
+  case "${got}" in *"default='false'"*) ok "resolve action declares optional defaulting to 'false'";; *) ko "resolve action declares optional defaulting to 'false': '${got}'";; esac
+  case "${got}" in *'env=${{ inputs.optional }}'*) ok "resolve action maps optional to INPUT_OPTIONAL";; *) ko "resolve action maps optional to INPUT_OPTIONAL: '${got}'";; esac
+}
+
 apply_needed_resolves_in_every_environment() {
   # arrange
   expr='import sys, yaml
@@ -3216,6 +3243,8 @@ contract_documents_optional_hooks
 step_passes_step_input
 example_setup_declares_step
 apply_needed_declares_previous_output
+apply_needed_previous_is_optional
+resolve_action_declares_optional
 apply_needed_resolves_in_every_environment
 step_declares_previous_tag_input
 deploy_record_dispatches_promote_on_staging_success

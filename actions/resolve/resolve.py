@@ -127,6 +127,11 @@ def main():
 
     if tag:
         fail(f"{module or 'release'} {tag} is not recorded green in {environment}: nothing to promote")
+    if os.environ.get("INPUT_OPTIONAL") == "true":
+        print(f"::notice title=resolve::no release recorded green in {environment} for {module} yet")
+        emit("tag", "")
+        emit("release_url", "")
+        return
     fail(f"no release recorded green in {environment} for {module}: nothing to promote")
 
 

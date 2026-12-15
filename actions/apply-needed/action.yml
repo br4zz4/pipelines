@@ -30,6 +30,7 @@ runs:
       with:
         environment: ${{ inputs.environment }}
         module: ${{ inputs.module }}
+        optional: 'true'
     - name: needed
       id: needed
       shell: bash
