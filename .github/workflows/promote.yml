@@ -1,7 +1,8 @@
-# promote — one release of one module that is green in staging. regression (the
-# whole suite on a runner) and e2e (real tests against the Release URL) run in
-# parallel; when both pass the release is recorded as promoted and the production
-# deploy is dispatched.
+# promote — one release of one module that is green in the `from` environment
+# (staging by default). regression (the whole suite on a runner) and e2e (real
+# tests against the Release URL) run in parallel; when both pass the release is
+# recorded as promoted and the deploy of the `to` environment (production by
+# default) is dispatched.
 #
 #   regression ∥ e2e ─► promote ─► notify
 name: promote
@@ -31,7 +32,7 @@ on:
         type: string
         default: ''
       release_url:
-        description: Release URL the e2e hook tests, from the staging record
+        description: Release URL the e2e hook tests, from the record of `from`
         required: true
         type: string
       max_per_day:
@@ -40,10 +41,20 @@ on:
         type: number
         default: 0
       production:
-        description: auto dispatches the production deploy after promoting; manual only records the release as promoted
+        description: auto dispatches the deploy of `to` after promoting; manual only records the release as promoted
         required: false
         type: string
         default: auto
+      from:
+        description: Environment the release is green in; e2e runs with its ward scopes
+        required: false
+        type: string
+        default: staging
+      to:
+        description: Environment the promoted release is deployed to; must differ from `from`
+        required: false
+        type: string
+        default: production
       runner_small:
         description: Runner label of the light jobs
         required: false
@@ -135,12 +146,12 @@ jobs:
           side: code
           dir: ${{ inputs.code_dir }}
           step: e2e
-          environment: staging
+          environment: ${{ inputs.from }}
           vault: ${{ inputs.vault }}
           key: ${{ secrets.WARD_KEY }}
           scopes: |
-            ${{ inputs.vault }}:secrets.ci.staging
-            ${{ inputs.vault }}:secrets.${{ inputs.module }}.code.staging
+            ${{ inputs.vault }}:secrets.ci.${{ inputs.from }}
+            ${{ inputs.vault }}:secrets.${{ inputs.module }}.code.${{ inputs.from }}
           tag: ${{ inputs.tag }}
           target-url: ${{ inputs.release_url }}
       - name: failures
@@ -172,6 +183,8 @@ jobs:
           module: ${{ inputs.module }}
           max_per_day: ${{ inputs.max_per_day }}
           production: ${{ inputs.production }}
+          from: ${{ inputs.from }}
+          to: ${{ inputs.to }}
           token: ${{ github.token }}
   notify:
     name: notify
@@ -194,7 +207,7 @@ jobs:
       - name: notify
         uses: br4zz4/pipelines/actions/notify@v3
         with:
-          environment: staging
+          environment: ${{ inputs.from }}
           module: ${{ inputs.module }}
           tag: ${{ inputs.tag }}
           url: ${{ inputs.release_url }}
