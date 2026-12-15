@@ -522,6 +522,37 @@ else
   fail "registry with packages renders the same workflows as without"
 fi
 
+echo "# cache_env validation"
+mk_cache_env() {
+  d="${WORK}/cenv-${1}"
+  mkdir -p "${d}/.github"
+  cp -R "${FIXTURES}/single-module/.ward" "${d}/.ward"
+  printf '{"shared": [".github/"], "modules": {"solo": {"cache_env": %s}}}\n' "${2}" > "${d}/.github/modules.json"
+}
+for pair in 'not-object:"bundle"' 'list:["a"]' 'bad-name-dash:{"MY-VAR":"x"}' 'bad-name-digit:{"1VAR":"x"}' 'bad-name-empty:{"":"x"}' 'bad-name-space:{"A B":"x"}' 'absolute:{"MY_VAR":"/abs"}' 'dotdot:{"MY_VAR":"../x"}' 'dotdot-mid:{"MY_VAR":"a/../b"}' 'non-string:{"MY_VAR":1}' 'empty-subdir:{"MY_VAR":""}'; do
+  name="${pair%%:*}"
+  value="${pair#*:}"
+  mk_cache_env "${name}" "${value}"
+  status=0
+  "${PY}" "${RENDER}" --root "${WORK}/cenv-${name}" --out "${WORK}/cenv-${name}-out" \
+    >/dev/null 2>"${WORK}/cenv-${name}-err" || status=$?
+  if [ "${status}" -eq 2 ] && head -n 1 "${WORK}/cenv-${name}-err" | grep -q '^render: cache_env:' && [ ! -e "${WORK}/cenv-${name}-out/pr.yml" ]; then
+    pass "cache_env ${name} exits 2 with 'render: cache_env:'"
+  else
+    fail "cache_env ${name} exits 2 with 'render: cache_env:' (status=${status}: $(head -n 1 "${WORK}/cenv-${name}-err"))"
+  fi
+done
+
+echo "# cache_env does not change the rendered workflows"
+mk_cache_env same '{"MY_VAR":"mine","GOCACHE":null,"BUNDLE_PATH":"gems"}'
+"${PY}" "${RENDER}" --root "${FIXTURES}/single-module" --out "${WORK}/cenv-base-out" >/dev/null 2>&1 || true
+"${PY}" "${RENDER}" --root "${WORK}/cenv-same" --out "${WORK}/cenv-same-out" >/dev/null 2>&1 || true
+if [ -f "${WORK}/cenv-same-out/pr.yml" ] && diff -r "${WORK}/cenv-base-out" "${WORK}/cenv-same-out" >/dev/null; then
+  pass "registry with cache_env renders the same workflows as without"
+else
+  fail "registry with cache_env renders the same workflows as without"
+fi
+
 echo "# runners: without the key nothing changes"
 for fx in four-modules single-module no-restricted promote sentry; do
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/norunners-${fx}" >/dev/null 2>&1 || true

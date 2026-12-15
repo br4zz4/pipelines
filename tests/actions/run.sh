@@ -157,6 +157,126 @@ hook_local_cache_diff_only() {
   check_has "hook diff-only receives local CI_CACHE_DIR" "${WORK}/out" "diff-cache=${expected}"
 }
 
+CACHE_ENV_TABLE="BUNDLE_PATH:bundle npm_config_cache:npm YARN_CACHE_FOLDER:yarn PNPM_STORE_DIR:pnpm GOMODCACHE:go-mod GOCACHE:go-build PIP_CACHE_DIR:pip UV_CACHE_DIR:uv CARGO_HOME:cargo"
+
+cache_env_dump() {
+  printf '#!/bin/sh\nfor v in BUNDLE_PATH npm_config_cache YARN_CACHE_FOLDER PNPM_STORE_DIR GOMODCACHE GOCACHE PIP_CACHE_DIR UV_CACHE_DIR CARGO_HOME; do eval "x=\\${$v-UNSET}"; echo "$v=$x"; done\n'
+}
+
+hook_cache_env_table_file() {
+  # arrange
+  f="${ROOT}/actions/hook/cache-env.tsv"
+  # act
+  ok_file=0
+  [ -f "${f}" ] && ok_file=1
+  # assert
+  if [ "${ok_file}" -eq 1 ]; then ok "hook ships cache-env.tsv"; else ko "hook ships cache-env.tsv"; return; fi
+  for pair in ${CACHE_ENV_TABLE}; do
+    var="${pair%%:*}"
+    dir="${pair#*:}"
+    if grep -qxF "$(printf '%s\t%s' "${var}" "${dir}")" "${f}"; then ok "cache-env.tsv maps ${var} to ${dir}"; else ko "cache-env.tsv maps ${var} to ${dir}"; fi
+  done
+}
+
+hook_cache_env_exports_all() {
+  # arrange
+  m="$(mkmodule hook-cenv-all)"
+  cache_env_dump > "${m}/ci/checks/lint.sh"
+  # act
+  status=0
+  (cd "${m}" && env -u BUNDLE_PATH -u npm_config_cache -u YARN_CACHE_FOLDER -u PNPM_STORE_DIR -u GOMODCACHE -u GOCACHE -u PIP_CACHE_DIR -u UV_CACHE_DIR -u CARGO_HOME STEP=lint sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook cache env run" "${status}" 0
+  base="$(cd "${m}" && pwd)/.ci-cache"
+  for pair in ${CACHE_ENV_TABLE}; do
+    var="${pair%%:*}"
+    dir="${pair#*:}"
+    check_has "hook exports ${var} absolute under CI_CACHE_DIR" "${WORK}/out" "${var}=${base}/${dir}"
+    if [ -d "${base}/${dir}" ]; then ok "hook creates ${dir} cache folder"; else ko "hook creates ${dir} cache folder: ${base}/${dir}"; fi
+  done
+}
+
+hook_cache_env_local_cache() {
+  # arrange
+  m="$(mkmodule hook-cenv-local)"
+  lc="$(new_dir hook-cenv-local-root)"
+  cache_env_dump > "${m}/ci/checks/test.sh"
+  # act
+  status=0
+  (cd "${m}" && env -u GOCACHE STEP=test MODULE=core CI_LOCAL_CACHE="${lc}" sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  expected="${lc}/core-$(basename "${m}")/go-build"
+  check_status "hook cache env local run" "${status}" 0
+  check_has "hook cache env follows CI_LOCAL_CACHE" "${WORK}/out" "GOCACHE=${expected}"
+  if [ -d "${expected}" ]; then ok "hook creates local go-build folder"; else ko "hook creates local go-build folder"; fi
+}
+
+hook_cache_env_keeps_defined() {
+  # arrange
+  m="$(mkmodule hook-cenv-keep)"
+  cache_env_dump > "${m}/ci/checks/build.sh"
+  # act
+  status=0
+  (cd "${m}" && env -u GOCACHE BUNDLE_PATH=/custom/bundle npm_config_cache= STEP=build sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook cache env keep run" "${status}" 0
+  check_has "hook keeps a defined BUNDLE_PATH" "${WORK}/out" "BUNDLE_PATH=/custom/bundle"
+  check_has "hook keeps a defined empty npm_config_cache" "${WORK}/out" "npm_config_cache="
+  check_lacks "hook does not override a defined variable" "${WORK}/out" "BUNDLE_PATH=$(cd "${m}" && pwd)/.ci-cache/bundle"
+  check_has "hook still exports the undefined ones" "${WORK}/out" "GOCACHE=$(cd "${m}" && pwd)/.ci-cache/go-build"
+  if [ ! -e "${m}/.ci-cache/bundle" ]; then ok "hook does not create the folder of a defined variable"; else ko "hook does not create the folder of a defined variable"; fi
+}
+
+hook_cache_env_checks_steps() {
+  for step in lint audit test build regression e2e; do
+    # arrange
+    m="$(mkmodule hook-cenv-step-${step})"
+    cache_env_dump > "${m}/ci/checks/${step}.sh"
+    # act
+    status=0
+    (cd "${m}" && env -u GOCACHE STEP="${step}" sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+    # assert
+    check_status "hook cache env ${step} run" "${status}" 0
+    check_has "hook exports cache env for ${step}" "${WORK}/out" "GOCACHE=$(cd "${m}" && pwd)/.ci-cache/go-build"
+  done
+  for step in validate plan; do
+    m="$(mkmodule hook-cenv-step-${step})"
+    cache_env_dump > "${m}/ci/checks/${step}.sh"
+    status=0
+    (cd "${m}" && env -u GOCACHE STEP="${step}" sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+    check_status "hook cache env ${step} run" "${status}" 0
+    check_has "hook exports cache env for ${step}" "${WORK}/out" "GOCACHE=$(cd "${m}" && pwd)/.ci-cache/go-build"
+  done
+}
+
+hook_cache_env_diff_only() {
+  # arrange
+  m="$(mkrun hook-cenv-diff)"
+  cache_env_dump > "${m}/run/test.diff"
+  # act
+  status=0
+  (cd "${m}" && env -u GOCACHE STEP=test DIFF_ONLY=true sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook cache env diff-only run" "${status}" 0
+  check_has "hook cache env reaches run/test.diff" "${WORK}/out" "GOCACHE=$(cd "${m}" && pwd)/.ci-cache/go-build"
+}
+
+hook_cache_env_skips_deploy() {
+  for step in apply deployment verify migrate rollout; do
+    # arrange
+    m="$(mkmodule hook-cenv-deploy-${step})"
+    cache_env_dump > "${m}/ci/deploy/${step}.sh"
+    # act
+    status=0
+    (cd "${m}" && env -u BUNDLE_PATH -u npm_config_cache -u YARN_CACHE_FOLDER -u PNPM_STORE_DIR -u GOMODCACHE -u GOCACHE -u PIP_CACHE_DIR -u UV_CACHE_DIR -u CARGO_HOME STEP="${step}" sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+    # assert
+    check_status "hook ${step} run" "${status}" 0
+    check_has "hook ${step} gets no cache env" "${WORK}/out" "GOCACHE=UNSET"
+    check_has "hook ${step} gets no BUNDLE_PATH" "${WORK}/out" "BUNDLE_PATH=UNSET"
+    if [ ! -e "${m}/.ci-cache/go-build" ]; then ok "hook ${step} creates no tool cache folder"; else ko "hook ${step} creates no tool cache folder"; fi
+  done
+}
+
 hook_missing_script() {
   # arrange
   m="$(mkmodule hook-missing)"
@@ -1881,6 +2001,13 @@ hook_exports_cache_dir
 hook_local_cache_dir
 hook_local_cache_missing_dir
 hook_local_cache_diff_only
+hook_cache_env_table_file
+hook_cache_env_exports_all
+hook_cache_env_local_cache
+hook_cache_env_keeps_defined
+hook_cache_env_checks_steps
+hook_cache_env_diff_only
+hook_cache_env_skips_deploy
 hook_missing_script
 TAG="${ROOT}/actions/tag/tag.sh"
 TAG_ZONE="America/Sao_Paulo"
