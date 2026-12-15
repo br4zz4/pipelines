@@ -77,6 +77,7 @@ ward derives it (`has_warranty` → `WARD_KEY_HAS_WARRANTY`).
 - **Every other hook is mandatory.** A missing script fails the step
   (`::error::missing ci/checks/<hook>.sh`, or `missing run/<hook> or ci/checks/<hook>.sh` for lint/audit/test, or `ci/deploy/<hook>.sh`). A module with nothing to do keeps a script
   that prints why and exits 0.
+- **Seeds never run in production.** conform rejects a module whose boot or deploy files call `db:seed`, `db:setup`, `db:reset`, `db.seed` or `seed:replant`: `<code>/run/server`, `<code>/run/start`, `<code>/run/entrypoint`, `<code>/bin/docker-entrypoint`, `<code>/bin/entrypoint`, `<code>/Dockerfile*`, `<code>/Containerfile*` and every `<infra>/ci/deploy/**/*.sh`. Reference data comes from a data migration or is created lazily and idempotently; the first user comes from a first-access screen.
 - A `ci/<context>/*.sh` outside the table is rejected by conform. Helpers live next to the
   hooks (for example `lib/`), never in `ci/`.
 - A hook runs with its side directory as the working directory and receives

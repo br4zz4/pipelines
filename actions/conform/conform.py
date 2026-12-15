@@ -12,7 +12,9 @@ Usage: conform.py --root <project> --mode check|fix
 
 import argparse
 import difflib
+import glob
 import os
+import re
 import subprocess
 import sys
 
@@ -79,6 +81,32 @@ def check_workflows(root, project):
 
 
 RUN_HOOKS = ("lint", "audit", "test", "regression", "e2e")
+
+SEED_PATTERN = re.compile(r"db[:.](seed|setup|reset)\b|seed:replant")
+BOOT_FILES = ("run/server", "bin/docker-entrypoint", "bin/entrypoint", "run/start", "run/entrypoint")
+BOOT_GLOBS = ("Dockerfile*", "Containerfile*")
+
+
+def seed_files(root, module):
+    code = os.path.join(root, module["code"])
+    infra = os.path.join(root, module["infra"])
+    found = [os.path.join(code, name) for name in BOOT_FILES]
+    for pattern in BOOT_GLOBS:
+        found += glob.glob(os.path.join(code, pattern))
+    found += glob.glob(os.path.join(infra, "ci", "deploy", "*.sh"))
+    found += glob.glob(os.path.join(infra, "ci", "deploy", "*", "*.sh"))
+    return sorted(path for path in set(found) if os.path.isfile(path))
+
+
+def check_no_seed(root, project):
+    problems = []
+    for module in project["modules"]:
+        for path in seed_files(root, module):
+            match = SEED_PATTERN.search(read(path) or "")
+            if match:
+                shown = os.path.relpath(path, root)
+                problems.append(f"module {module['name']}: {shown} runs {match.group(0)}; seeds never run in production (create reference data with a data migration or lazily, and the first user through a first-access screen)")
+    return problems
 
 
 def check_hooks(root, directory, side, module, promote=False):
@@ -187,6 +215,7 @@ def main(argv=None):
 
     problems += check_workflows(root, project)
     problems += check_modules(root, project)
+    problems += check_no_seed(root, project)
     for problem in problems:
         print(f"::error::{problem}")
     if problems:
