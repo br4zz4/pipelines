@@ -631,6 +631,58 @@ new_case ag-stale-nokey
 printf 'name: agent-image\n' > "${CASE}/.github/workflows/agent-image.yml"
 expect_violation "stale agent-image.yml without the key is an undeclared workflow" "${CASE}" "agent-image.yml is not part of the standard"
 
+echo "# environments: production only is part of the standard"
+set_registry() {
+  python3 - "${1}/.github/modules.json" "${2}" "${3}" <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as handle:
+    data = json.load(handle)
+data[sys.argv[2]] = json.loads(sys.argv[3])
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(data, handle)
+PY
+}
+
+cp -R "${WORK}/good" "${WORK}/env-prod"
+set_registry "${WORK}/env-prod" environments '["production"]'
+python3 "${RENDER}" --root "${WORK}/env-prod" >/dev/null 2>&1 || fail "render.py produces the production-only workflows"
+conform check "${WORK}/env-prod"
+if [ "${STATUS}" -eq 0 ] && [ -f "${WORK}/env-prod/.github/workflows/deploy.yml" ] && ! grep -qi staging "${WORK}/env-prod/.github/workflows/deploy.yml"; then
+  pass "conformant production-only project exits 0 with a deploy.yml without staging"
+else
+  fail "conformant production-only project exits 0 with a deploy.yml without staging: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+
+CASE="${WORK}/case-env-drift"
+cp -R "${WORK}/env-prod" "${CASE}"
+cp "${WORK}/good/.github/workflows/deploy.yml" "${CASE}/.github/workflows/deploy.yml"
+expect_violation "a staging deploy.yml in a production-only registry is reported" "${CASE}" "deploy.yml differs from the render"
+
+CASE="${WORK}/case-env-promote-stale"
+cp -R "${WORK}/env-prod" "${CASE}"
+printf 'name: promote\n' > "${CASE}/.github/workflows/promote.yml"
+expect_violation "promote.yml in a production-only registry is an undeclared workflow" "${CASE}" "promote.yml"
+
+CASE="${WORK}/case-env-switch"
+cp -R "${WORK}/good" "${CASE}"
+set_registry "${CASE}" environments '["production"]'
+expect_violation "switching the registry to production only without re-rendering is reported" "${CASE}" "deploy.yml differs from the render"
+
+for pair in empty:'[]' duplicate:'["production","production"]' unknown:'["dev"]' reversed:'["production","staging"]'; do
+  name="${pair%%:*}"
+  cp -R "${WORK}/good" "${WORK}/env-bad-${name}"
+  set_registry "${WORK}/env-bad-${name}" environments "${pair#*:}"
+  expect_violation "environments ${name} is reported by conform" "${WORK}/env-bad-${name}" "environments"
+done
+
+cp -R "${WORK}/good" "${WORK}/env-promote-prod"
+set_registry "${WORK}/env-promote-prod" environments '["production"]'
+set_registry "${WORK}/env-promote-prod" promote '{}'
+expect_violation "promote with environments [production] is reported by conform" "${WORK}/env-promote-prod" "environments"
+
 echo
 echo "passed=${PASSED} failed=${FAILED}"
 [ "${FAILED}" -eq 0 ] || exit 1
