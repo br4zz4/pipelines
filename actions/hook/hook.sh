@@ -28,6 +28,23 @@ case "$STEP" in
   *) echo "::error::unknown step '$STEP' — not in any hook vocabulary"; exit 1 ;;
 esac
 
+HERE="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
+
+if [ "$CONTEXT" = "checks" ]; then
+  TAB="$(printf '\t')"
+  if ! CACHE_PATHS="$(python3 "${HERE}/cache_paths.py" "${HERE}/cache-env.tsv" "$CI_CACHE_DIR")"; then
+    echo "::warning::cache_env: could not resolve the tool cache variables; the hook runs without them"
+    CACHE_PATHS=""
+  fi
+  while IFS="$TAB" read -r name path; do
+    [ -n "$name" ] || continue
+    mkdir -p "$path"
+    export "$name=$path"
+  done <<EOF
+$CACHE_PATHS
+EOF
+fi
+
 if [ "$STEP" = "test" ] && [ "${DIFF_ONLY:-false}" = "true" ]; then
   if [ ! -f "run/test.diff" ]; then
     echo "::error::missing run/test.diff in $(pwd) — diff_only is true, so the test step needs run/test.diff (set diff_only: false to run run/test)"
@@ -59,7 +76,6 @@ if [ -z "$RUN_SCRIPT" ] && [ ! -f "ci/${CONTEXT}/${STEP}.sh" ]; then
   exit 1
 fi
 
-HERE="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 OUTPUT_LOG="tmp/artifacts/output.log"
 
 launch() {

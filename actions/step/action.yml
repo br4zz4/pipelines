@@ -110,6 +110,13 @@ runs:
         MODULE: ${{ inputs.module }}
       run: echo "value=$(python3 "${{ github.action_path }}/workers.py" --registry .github/modules.json --module "${MODULE}")" >> "${GITHUB_OUTPUT}"
 
+    - name: cache-env
+      id: cache-env
+      shell: bash
+      env:
+        MODULE: ${{ inputs.module }}
+      run: echo "value=$(python3 "${{ github.action_path }}/cache_env.py" --registry .github/modules.json --module "${MODULE}")" >> "${GITHUB_OUTPUT}"
+
     - name: hook
       id: hook
       uses: br4zz4/pipelines/actions/hook@v3
@@ -126,3 +133,4 @@ runs:
         step: ${{ inputs.step }}
         dir: ${{ inputs.dir }}
         diff-only: ${{ inputs.diff-only }}
+        cache-env: ${{ steps.cache-env.outputs.value }}

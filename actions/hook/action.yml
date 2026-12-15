@@ -1,5 +1,5 @@
 name: hook
-description: Run a hook inside a module side directory. Context is derived from the step name (checks or deploy). For lint, audit and test, run/<step> is preferred and ci/checks/<step>.sh is still accepted. Every hook of the vocabulary is mandatory; a missing script fails.
+description: Run a hook inside a module side directory. Context is derived from the step name (checks or deploy). For lint, audit and test, run/<step> is preferred and ci/checks/<step>.sh is still accepted. Every hook of the vocabulary is mandatory; a missing script fails. Check hooks also get the tool cache variables of cache-env.tsv pointing inside CI_CACHE_DIR, unless already defined.
 inputs:
   step:
     description: Step name, matching <dir>/ci/<context>/<step>.sh
@@ -10,6 +10,9 @@ inputs:
   diff-only:
     description: "'true' makes the test step run run/test.diff, mandatory; other steps ignore it"
     default: 'false'
+  cache-env:
+    description: "The module's cache_env from the registry, a JSON object VARIABLE -> subfolder of CI_CACHE_DIR (null turns a variable off); adds to or replaces cache-env.tsv for the check hooks. Empty keeps the table"
+    default: ''
 outputs:
   url:
     description: Environment URL written by the verify hook, passed to record and notify
@@ -27,4 +30,5 @@ runs:
       env:
         STEP: ${{ inputs.step }}
         DIFF_ONLY: ${{ inputs.diff-only }}
+        CACHE_ENV_JSON: ${{ inputs.cache-env }}
       run: sh "${{ github.action_path }}/hook.sh"

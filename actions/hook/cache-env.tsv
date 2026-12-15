@@ -1,0 +1,9 @@
+BUNDLE_PATH	bundle
+npm_config_cache	npm
+YARN_CACHE_FOLDER	yarn
+PNPM_STORE_DIR	pnpm
+GOMODCACHE	go-mod
+GOCACHE	go-build
+PIP_CACHE_DIR	pip
+UV_CACHE_DIR	uv
+CARGO_HOME	cargo

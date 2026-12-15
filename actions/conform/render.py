@@ -207,6 +207,28 @@ def validate_packages(module, packages):
                 raise RenderError(f"{where}.{hook}: invalid package name {package!r}")
 
 
+CACHE_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def validate_cache_env(module, cache_env):
+    where = f"modules.{module}.cache_env"
+    if not isinstance(cache_env, dict):
+        raise RenderError(f"cache_env: {where} must be an object of VARIABLE -> subfolder of CI_CACHE_DIR (or null)")
+    for name, subfolder in cache_env.items():
+        if not CACHE_ENV_NAME.match(name):
+            raise RenderError(f"cache_env: {where}: invalid variable name {name!r} (must match [A-Za-z_][A-Za-z0-9_]*)")
+        if subfolder is None:
+            continue
+        if (
+            not isinstance(subfolder, str)
+            or not subfolder
+            or subfolder.startswith("/")
+            or any(ord(char) < 32 for char in subfolder)
+            or ".." in subfolder.split("/")
+        ):
+            raise RenderError(f"cache_env: {where}.{name}: must be a relative subfolder without '..', or null to turn it off")
+
+
 def load_project(root):
     registry = read_json(os.path.join(root, ".github", "modules.json"))
     ns, restricted = namespace(ward_vaults(os.path.join(root, ".ward", "config.yaml")))
@@ -227,6 +249,8 @@ def load_project(root):
         for service in services:
             if service not in SERVICES:
                 raise RenderError(f"module '{name}': service '{service}' is not in the catalog ({', '.join(SERVICES)})")
+        if "cache_env" in spec:
+            validate_cache_env(name, spec["cache_env"])
         code_spec = spec.get("code") or {}
         if "test_workers" in code_spec:
             workers = code_spec["test_workers"]
