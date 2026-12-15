@@ -51,6 +51,7 @@ modules/<m>/infra/ci/deploy/{apply,deployment,migrate,rollout,verify}.sh
 | `promote` | object; its presence turns on the generated `promote.yml` (see Promote); absent changes nothing |
 | `promote.max_per_day` | integer ≥ 1, promotions allowed per 24 hours; absent means no limit. An unknown key is a render error |
 | `promote.production` | `auto` (default) or `manual`; with `manual` the promote records the release as `promoted` but does not dispatch the production deploy (anything else is a render error). The rendered promote.yml passes `production: manual` only in that case |
+| `promote.from`, `promote.to` | environment the promote takes the release from (default: the first of `environments`, `staging`) and the one it deploys it to (default: the last, `production`). Each must be an environment of the project (`promote: from "<x>" is not an environment of this project ([staging, production])`) and `from` must come before `to` (`promote: from '<a>' must come before to '<b>' in environments [staging, production]`); anything else exits 2. The rendered promote.yml passes `from:` (to the `target` step and the reusable) and `to:` (to the reusable) only when they differ from the defaults, so declaring the defaults renders the same bytes |
 | `sentry` | object; its presence turns on the Sentry release and deploy marks (see Sentry releases); absent changes nothing |
 | `sentry.org`, `sentry.project` | required with `sentry`; slug `[a-z0-9][a-z0-9_-]*`. Every module of the project reports to the same Sentry project |
 | `sentry.url` | optional, default `https://sentry.io`; `https://…` without a trailing slash. An unknown key in `sentry` is a render error. The keys `autofix` and `fix`, removed in v3, are a render error |
@@ -272,6 +273,12 @@ workflow_dispatch(tag) ─► target ─► promote.yml: regression ∥ e2e ─�
   and dispatches `deploy.yml` on the tag with `environment=production`.
 - `regression` and `e2e` never see `GH_PIPELINES_TOKEN` or `secrets.ci.common`; `tasks/check.py` enforces it.
 - `notify` reports `promoted`, `superseded`, `capped` or `failed`.
+- `staging` and `production` above are the defaults of `promote.from` and `promote.to`. The reusable `promote.yml` and
+  `actions/promote` take `from` (default `staging`) and `to` (default `production`): `target` and the first `superseded`
+  check read the green records of `from`, `e2e` runs with the ward scopes of `from` (`secrets.ci.<from>`,
+  `secrets.<m>.code.<from>`), the second `superseded` check reads `to` and `promoted` dispatches `deploy.yml` with
+  `environment=<to>`. `actions/promote` fails with `promote: from and to must be different environments, …` when they
+  are equal and `promote: invalid <from|to> environment '<x>'` for a name outside `[a-z][a-z0-9_-]*`.
 
 ### The steps of a hook job
 
