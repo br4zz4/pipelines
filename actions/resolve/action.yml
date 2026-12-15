@@ -13,6 +13,9 @@ inputs:
   wait:
     description: 'Seconds to poll for the record before giving up (0 = fail immediately).'
     default: '0'
+  optional:
+    description: "'true' turns \"no release recorded green\" (empty `tag`) into a notice with empty outputs instead of an error; a given `tag` still fails"
+    default: 'false'
 outputs:
   tag:
     description: Release tag resolved for the module in the environment
@@ -31,6 +34,7 @@ runs:
         INPUT_MODULE: ${{ inputs.module }}
         INPUT_TAG: ${{ inputs.tag }}
         INPUT_WAIT: ${{ inputs.wait }}
+        INPUT_OPTIONAL: ${{ inputs.optional }}
         GITHUB_REPOSITORY: ${{ github.repository }}
         GH_TOKEN: ${{ github.token }}
       run: python3 "${{ github.action_path }}/resolve.py"
