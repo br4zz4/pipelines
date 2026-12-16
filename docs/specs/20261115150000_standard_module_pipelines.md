@@ -101,7 +101,7 @@ Steps de todo job que roda hook: `checkout` → `secrets` (setup-ward) → `tool
 
 O ruleset da `main` de todo projeto exige **um único** status check: `check/pr` (integration GitHub Actions, `strict`). Exigir os checks de cada trilha não funciona. Um PR que não toca nenhum módulo (só `docs/`, por exemplo) pula todas as trilhas, e um check que nunca é criado deixa o merge travado em "Waiting for status to be reported".
 
-- O `pr.yml` gerado sempre tem o job de nível superior `gate`, com `name: check/pr`, `if: ${{ always() }}` e `needs: [conform, detect, <todos os módulos>]`. Ele roda direto no projeto, não via reusable: um reusable criaria o nome `<caller> / <job>`, que não casa com o contexto exigido.
+- O `pr.yml` gerado sempre tem o job de nível superior `gate`, com `name: check/pr`, `if: ${{ !cancelled() }}` e `needs: [conform, detect, <todos os módulos>]`. Ele roda direto no projeto, não via reusable: um reusable criaria o nome `<caller> / <job>`, que não casa com o contexto exigido.
 - O job tem um único step, `gate` (action remota, sem precisar de checkout), que chama `br4zz4/pipelines/actions/gate@v1` com `results: ${{ toJSON(needs) }}`. A action falha se algum `result` for `failure` ou `cancelled`. `skipped` conta como sucesso.
 - O nome `check/pr` é uma exceção declarada à regra `<módulo> / <job>`: é o contrato com o ruleset e é igual em todo projeto.
 - `main.yml` e `deploy.yml` não têm gate: nenhum ruleset exige checks neles.

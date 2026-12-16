@@ -316,8 +316,8 @@ def gate_problems(origin, jobs):
     problems = []
     if gate.get("name") != "check/pr":
         problems.append(f"{origin}#gate: the name must be exactly `check/pr`")
-    if "always()" not in str(gate.get("if", "")):
-        problems.append(f"{origin}#gate: `if` must contain always()")
+    if "!cancelled()" not in str(gate.get("if", "")):
+        problems.append(f"{origin}#gate: `if` must contain !cancelled()")
     if gate.get("uses"):
         problems.append(f"{origin}#gate: the gate runs directly, it cannot call a reusable workflow")
     needs_spec = gate.get("needs") or []

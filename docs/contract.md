@@ -310,8 +310,8 @@ For `regression` and `e2e`, `actions/hook` tees the output of the hook to its ow
 ## Gate — `check/pr`
 
 The generated `pr.yml` ends with a job whose name is exactly `check/pr`:
-`if: always()`, `needs` every other job, no reusable. It fails when any needed job
-`failed` or was `cancelled`; `skipped` passes. It exists because a pull request that
+`if: ${{ !cancelled() }}`, `needs` every other job, no reusable. It fails when any needed job
+`failed` or was `cancelled`; `skipped` passes. A run superseded by a newer push is cancelled as a whole, so the gate is skipped and no red job appears. It exists because a pull request that
 touches no module skips every track, and a check that is never created blocks a
 merge forever. `check/pr` is the only status check a project's ruleset requires.
 It is the one declared exception to the `<module> / <job>` naming.
