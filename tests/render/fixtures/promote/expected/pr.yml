@@ -192,7 +192,7 @@ jobs:
       WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
   gate:
     name: check/pr
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [ conform, detect, core-changes, core-code, core-infra, engine-changes, engine-code, engine-infra, events-changes, events-code, events-infra, gateway-changes, gateway-code, gateway-infra ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

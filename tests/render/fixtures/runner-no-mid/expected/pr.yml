@@ -130,7 +130,7 @@ jobs:
       WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
   gate:
     name: check/pr
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [ conform, detect, core-changes, core-code, core-infra, gateway-changes, gateway-code, gateway-infra ]
     runs-on: brazza-1vcpu
     timeout-minutes: 5

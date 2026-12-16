@@ -455,7 +455,7 @@ def gate_job(project, ref):
     return [
         "  gate:",
         "    name: check/pr",
-        "    if: ${{ always() }}",
+        "    if: ${{ !cancelled() }}",
         f"    needs: [ {', '.join(needs)} ]",
         f"    runs-on: {project['runners']['small']}",
         "    timeout-minutes: 5",

@@ -25,7 +25,7 @@ jobs:
         run: make test
   gate:
     name: check/pr
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [conform, detect, core]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
