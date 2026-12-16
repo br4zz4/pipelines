@@ -10,6 +10,6 @@ jobs:
         run: make conform
   gate:
     name: check/pr
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [conform]
     uses: br4zz4/pipelines/.github/workflows/gate.yml@v3

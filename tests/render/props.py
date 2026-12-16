@@ -337,7 +337,7 @@ def check(directory, ns, modules):
             fail("pr.yml: gate is not the last job")
         if scalar(block, "name") != "check/pr":
             fail(f"pr.yml: gate name {scalar(block, 'name')}")
-        if scalar(block, "if") != "${{ always() }}":
+        if scalar(block, "if") != "${{ !cancelled() }}":
             fail(f"pr.yml: gate if {scalar(block, 'if')}")
         lanes = {f"{m}-{part}" for m in names for part in ("changes", "code", "infra")}
         if needs(block) != {"conform", "detect"} | lanes:
