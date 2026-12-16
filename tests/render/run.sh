@@ -61,6 +61,21 @@ if ! grep -q 'services/events' "${WORK}/four/deploy.yml" "${WORK}/four/build.yml
 else
   fail "custom code.dir never reaches the generated workflows"
 fi
+if grep -q '^  warm:$' "${WORK}/four/main.yml" && grep -q 'uses: br4zz4/pipelines/.github/workflows/warm.yml@v3' "${WORK}/four/main.yml"; then
+  pass "main.yml has the warm job calling warm.yml"
+else
+  fail "main.yml has the warm job calling warm.yml"
+fi
+if ! grep -q 'code_dir\|timeout_minutes\|services' "${WORK}/four/main.yml"; then
+  pass "main.yml warm job carries no code_dir, services or timeout_minutes"
+else
+  fail "main.yml warm job carries no code_dir, services or timeout_minutes"
+fi
+if awk '/^  build:$/{b=1} b&&/cancel-in-progress:/{print $2; exit}' "${WORK}/four/build.yml" | grep -qx false; then
+  pass "build.yml build job has cancel-in-progress: false"
+else
+  fail "build.yml build job has cancel-in-progress: false"
+fi
 if grep -q 'code_dir: ${{ needs.release-start.outputs.code_dir }}' "${WORK}/four/deploy.yml"; then
   pass "deploy.yml gets code_dir from release-start"
 else

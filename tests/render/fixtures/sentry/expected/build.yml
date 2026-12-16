@@ -52,7 +52,7 @@ jobs:
     needs: [ conform, target ]
     concurrency:
       group: build-${{ needs.target.outputs.module }}
-      cancel-in-progress: true
+      cancel-in-progress: false
     uses: br4zz4/pipelines/.github/workflows/build.yml@v3
     with:
       module: ${{ needs.target.outputs.module }}

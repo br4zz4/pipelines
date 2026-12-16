@@ -128,7 +128,7 @@ def check(directory, ns, modules):
 
     expected_ids = {
         "pr.yml": ["conform", "detect"] + [f"{m}-{part}" for m in names for part in ("changes", "code", "infra")] + ["gate"],
-        "main.yml": ["conform", "detect", "split"],
+        "main.yml": ["conform", "detect", "split", "warm"],
         "build.yml": ["conform", "target", "build"],
         "deploy.yml": ["conform", "release-start", "deploy"],
     }
@@ -263,6 +263,24 @@ def check(directory, ns, modules):
         if split_with.get("token") != "${{ env.GH_PIPELINES_TOKEN }}":
             fail(f"main.yml: split token {split_with.get('token')!r}")
 
+    warm = main_jobs["warm"]
+    if warm.get("needs") != ["conform", "detect"]:
+        fail(f"main.yml: warm needs {warm.get('needs')!r}")
+    if warm.get("name") != "build / warm":
+        fail(f"main.yml: warm name {warm.get('name')!r}")
+    if warm.get("uses") != "br4zz4/pipelines/.github/workflows/warm.yml@v3":
+        fail(f"main.yml: warm uses {warm.get('uses')!r}")
+    warm_with = warm.get("with") or {}
+    if warm_with.get("changes") != "${{ needs.detect.outputs.changes }}":
+        fail(f"main.yml: warm changes {warm_with.get('changes')!r}")
+    if "vault" not in warm_with:
+        fail("main.yml: warm without vault")
+    if "WARD_KEY" not in (warm.get("secrets") or {}):
+        fail("main.yml: warm without WARD_KEY secret")
+    for key in ("code_dir", "timeout_minutes"):
+        if key in warm_with:
+            fail(f"main.yml: warm carries {key}")
+
     build_doc = docs["build.yml"]
     build_text = texts["build.yml"]
     triggers = build_doc.get("on") if "on" in build_doc else build_doc.get(True)
@@ -283,7 +301,7 @@ def check(directory, ns, modules):
     if build_job.get("needs") != ["conform", "target"]:
         fail(f"build.yml: build needs {build_job.get('needs')!r}")
     concurrency = build_job.get("concurrency") or {}
-    if concurrency.get("group") != "build-${{ needs.target.outputs.module }}" or concurrency.get("cancel-in-progress") is not True:
+    if concurrency.get("group") != "build-${{ needs.target.outputs.module }}" or concurrency.get("cancel-in-progress") is not False:
         fail(f"build.yml: build concurrency {concurrency!r}")
     if build_job.get("uses") != "br4zz4/pipelines/.github/workflows/build.yml@v3":
         fail(f"build.yml: build uses {build_job.get('uses')!r}")

@@ -60,3 +60,12 @@ jobs:
         with:
           changes: ${{ needs.detect.outputs.changes }}
           token: ${{ env.GH_PIPELINES_TOKEN }}
+  warm:
+    name: build / warm
+    needs: [ conform, detect ]
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v3
+    with:
+      changes: ${{ needs.detect.outputs.changes }}
+      vault: has_warranty
+    secrets:
+      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
