@@ -506,10 +506,27 @@ def split_job(project, ref):
     return lines
 
 
+def warm_job(project, ref):
+    ns = project["ns"]
+    lines = [
+        "  warm:",
+        "    name: build / warm",
+        "    needs: [ conform, detect ]",
+        f"    uses: {PIPELINES}/.github/workflows/warm.yml@{ref}",
+        "    with:",
+        "      changes: ${{ needs.detect.outputs.changes }}",
+        f"      vault: {ns}",
+    ]
+    lines += runner_inputs(project)
+    lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}"]
+    return lines
+
+
 def render_main(project, ref):
     lines = [HEADER, "name: main", "on:", "  push:", "    branches: [ main ]", "permissions:"]
     lines += ["  contents: read", "  id-token: write", "jobs:"]
     lines += conform_job(project, "check", ref) + detect_job(project, ref) + split_job(project, ref)
+    lines += warm_job(project, ref)
     return lines
 
 
@@ -537,7 +554,7 @@ def build_job(project, ref):
         "    needs: [ conform, target ]",
         "    concurrency:",
         f"      group: build-${{{{ {t}.module }}}}",
-        "      cancel-in-progress: true",
+        "      cancel-in-progress: false",
         f"    uses: {PIPELINES}/.github/workflows/build.yml@{ref}",
         "    with:",
         f"      module: ${{{{ {t}.module }}}}",
