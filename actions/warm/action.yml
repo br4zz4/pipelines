@@ -1,0 +1,26 @@
+name: warm
+description: Which modules changed their code side on main, as a matrix for the job that warms their caches.
+inputs:
+  changes:
+    description: Output of the detect action
+    required: true
+  registry:
+    description: Path to modules.json
+    default: .github/modules.json
+outputs:
+  matrix:
+    description: 'JSON {"include": [{module, code_dir, services, timeout_minutes}]}'
+    value: ${{ steps.plan.outputs.matrix }}
+  any:
+    description: 'true when at least one module has a code side to warm'
+    value: ${{ steps.plan.outputs.any }}
+runs:
+  using: composite
+  steps:
+    - name: plan
+      id: plan
+      shell: bash
+      env:
+        CHANGES: ${{ inputs.changes }}
+        REGISTRY: ${{ inputs.registry }}
+      run: python3 "${{ github.action_path }}/plan.py"

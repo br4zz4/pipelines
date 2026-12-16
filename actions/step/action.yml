@@ -81,10 +81,12 @@ runs:
         # runner com cache local: o toolchain já vive na imagem/no hostPath; salvar o cache
         # do mise no GitHub (centenas de MB por job) só atrasa o fim do job
         cache: ${{ steps.local-cache.outputs.enabled != 'true' }}
+        cache_save: ${{ github.ref_type != 'tag' }}
 
     - name: cache
+      id: cache
       if: steps.local-cache.outputs.enabled != 'true'
-      uses: actions/cache@v5
+      uses: actions/cache/restore@v5
       with:
         path: ${{ inputs.dir }}/.ci-cache
         key: ${{ inputs.module }}-${{ inputs.side }}-${{ hashFiles(format('{0}/mise.toml', inputs.dir), format('{0}/**/*.lock', inputs.dir), format('{0}/**/go.sum', inputs.dir)) }}
@@ -134,3 +136,10 @@ runs:
         dir: ${{ inputs.dir }}
         diff-only: ${{ inputs.diff-only }}
         cache-env: ${{ steps.cache-env.outputs.value }}
+
+    - name: cache-save
+      if: success() && steps.local-cache.outputs.enabled != 'true' && github.ref_type != 'tag' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: ${{ inputs.dir }}/.ci-cache
+        key: ${{ steps.cache.outputs.cache-primary-key }}
