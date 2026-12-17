@@ -37,6 +37,7 @@ jobs:
       code: ${{ steps.target.outputs.code }}
       infra: ${{ steps.target.outputs.infra }}
       reuse: ${{ steps.target.outputs.reuse }}
+      base: ${{ steps.target.outputs.base }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -64,6 +65,7 @@ jobs:
       code: ${{ needs.target.outputs.code }}
       infra: ${{ needs.target.outputs.infra }}
       reuse: ${{ needs.target.outputs.reuse }}
+      base: ${{ needs.target.outputs.base }}
       runner_small: brazza-1vcpu
       runner_large: brazza-4vcpu
       runner_production: blacksmith-2vcpu-ubuntu-2404

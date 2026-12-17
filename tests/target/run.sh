@@ -335,18 +335,31 @@ git tag core.2026-11-01.001
 touch_code one
 run_target build/core.2026-11-21.001
 check "one first-parent commit behind" reuse true
+check "one first-parent commit behind" base core.2026-11-01.001
 
 new_repo
 git tag core.2026-11-01.001
 touch_code one
 touch_code two
 run_target build/core.2026-11-21.001
-check "two commits behind" reuse false
+check "two commits behind" reuse true
+check "two commits behind" base core.2026-11-01.001
+
+new_repo
+git tag core.2026-11-01.001
+touch_code one
+touch_code two
+printf 'more\n' >> docs/a.md
+commit docs
+run_target build/core.2026-11-21.001
+check "three commits behind" reuse true
+check "three commits behind" base core.2026-11-01.001
 
 new_repo
 touch_code one
 run_target build/core.2026-11-21.001
 check "no release" reuse false
+check "no release" base ""
 
 new_repo
 git tag core.2026-11-01.001
@@ -362,7 +375,8 @@ git checkout -q main
 touch_code main
 git merge -q --no-ff side -m merge
 run_target build/core.2026-11-21.001
-check "merge commit counts first-parent steps" reuse false
+check "merge commit counts first-parent steps" reuse true
+check "merge commit counts first-parent steps" base core.2026-11-01.001
 
 new_repo
 git tag core.2026-11-01.001
