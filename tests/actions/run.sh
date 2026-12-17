@@ -1184,6 +1184,45 @@ hook_optional_missing_skips() {
   done
 }
 
+hook_deps_runs_run_deps() {
+  # arrange
+  m="$(mkrun hook-deps-run)"
+  mkdir -p "${m}/ci/checks"
+  printf '#!/bin/sh\necho ran-deps\n' > "${m}/run/deps"
+  printf '#!/bin/sh\necho ran-lint\n' > "${m}/run/lint"
+  # act
+  status=0
+  (cd "${m}" && env STEP=deps sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook deps runs run/deps" "${status}" 0
+  check_has "hook deps announces run/deps" "${WORK}/out" "== run/deps"
+  check_has "hook deps output" "${WORK}/out" "ran-deps"
+  check_lacks "hook deps does not run run/lint" "${WORK}/out" "ran-lint"
+}
+
+hook_deps_falls_back_to_lint() {
+  # arrange
+  m="$(mkrun hook-deps-lint)"
+  printf '#!/bin/sh\necho ran-lint\n' > "${m}/run/lint"
+  # act
+  status=0
+  (cd "${m}" && env STEP=deps sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook deps falls back to run/lint" "${status}" 0
+  check_has "hook deps fallback output" "${WORK}/out" "ran-lint"
+}
+
+hook_deps_missing_everything() {
+  # arrange
+  m="$(mkrun hook-deps-none)"
+  # act
+  status=0
+  (cd "${m}" && env STEP=deps sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_nonzero "hook deps without any script fails" "${status}"
+  check_has "hook deps without any script reports ::error::" "${WORK}/err" "::error::"
+}
+
 hook_optional_present_runs() {
   for s in migrate rollout; do
     for mode in 755 644; do
@@ -3242,6 +3281,9 @@ hook_build_ignores_run
 hook_run_exports_cache_dir
 hook_run_propagates_exit
 hook_optional_missing_skips
+hook_deps_runs_run_deps
+hook_deps_falls_back_to_lint
+hook_deps_missing_everything
 hook_optional_present_runs
 hook_optional_propagates_exit
 hook_deploy_mandatory_still_fail

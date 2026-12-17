@@ -81,13 +81,16 @@ def steps(block):
     return items
 
 
-def check(directory, ns, modules):
+def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=None):
+    modules_dir = modules_dir or {}
+    timeouts = timeouts or {}
     failures = []
 
     def fail(message):
         failures.append(message)
 
     names = sorted(modules)
+    warm_names = [m for m in names if m not in cache_local]
     upper = ns.upper()
     texts = {name: read(directory, name) for name in ("pr.yml", "main.yml", "build.yml", "deploy.yml")}
 
@@ -128,7 +131,7 @@ def check(directory, ns, modules):
 
     expected_ids = {
         "pr.yml": ["conform", "detect"] + [f"{m}-{part}" for m in names for part in ("changes", "code", "infra")] + ["gate"],
-        "main.yml": ["conform", "detect", "split", "warm"],
+        "main.yml": ["conform", "detect"] + [f"warm-{m}" for m in warm_names] + ["split", "check-main"],
         "build.yml": ["conform", "target", "build"],
         "deploy.yml": ["conform", "release-start", "deploy"],
     }
@@ -241,8 +244,12 @@ def check(directory, ns, modules):
         fail("main.yml: has concurrency")
     main_jobs = job_map("main.yml")
     split = main_jobs["split"]
-    if split.get("needs") != ["conform", "detect"]:
+    warm_needs = [f"warm-{m}" for m in warm_names]
+    if split.get("needs") != ["conform", "detect"] + warm_needs:
         fail(f"main.yml: split needs {split.get('needs')!r}")
+    want_split_if = "${{ !cancelled() && needs.conform.result == 'success' && needs.detect.result == 'success' }}"
+    if split.get("if") != want_split_if:
+        fail(f"main.yml: split if {split.get('if')!r}")
     if split.get("name") != "build / split":
         fail(f"main.yml: split name {split.get('name')!r}")
     split_steps = split.get("steps", [])
@@ -263,23 +270,109 @@ def check(directory, ns, modules):
         if split_with.get("token") != "${{ env.GH_PIPELINES_TOKEN }}":
             fail(f"main.yml: split token {split_with.get('token')!r}")
 
-    warm = main_jobs["warm"]
-    if warm.get("needs") != ["conform", "detect"]:
-        fail(f"main.yml: warm needs {warm.get('needs')!r}")
-    if warm.get("name") != "build / warm":
-        fail(f"main.yml: warm name {warm.get('name')!r}")
-    if warm.get("uses") != "br4zz4/pipelines/.github/workflows/warm.yml@v3":
-        fail(f"main.yml: warm uses {warm.get('uses')!r}")
-    warm_with = warm.get("with") or {}
-    if warm_with.get("changes") != "${{ needs.detect.outputs.changes }}":
-        fail(f"main.yml: warm changes {warm_with.get('changes')!r}")
-    if "vault" not in warm_with:
-        fail("main.yml: warm without vault")
-    if "WARD_KEY" not in (warm.get("secrets") or {}):
-        fail("main.yml: warm without WARD_KEY secret")
-    for key in ("code_dir", "timeout_minutes"):
-        if key in warm_with:
-            fail(f"main.yml: warm carries {key}")
+    if "warm" in main_jobs:
+        fail("main.yml: still has the single warm job")
+    detect = main_jobs["detect"]
+    detect_steps = detect.get("steps", [])
+    detect_outputs = detect.get("outputs") or {}
+    want_step_names = ["checkout", "detect"] + [f"cache-{m}" for m in warm_names]
+    if step_names(detect) != want_step_names:
+        fail(f"main.yml: detect steps {step_names(detect)} != {want_step_names}")
+    if set(detect_outputs) != {"changes"} | {f"warm_{m}" for m in warm_names}:
+        fail(f"main.yml: detect outputs {sorted(detect_outputs)}")
+    for module in names:
+        dirs = {m: (modules_dir.get(m) or f"modules/{m}/code") for m in names}
+        code_dir = dirs[module]
+        cache_steps = [s for s in detect_steps if s.get("id") == f"cache-{module}"]
+        if module in cache_local:
+            if cache_steps or f"warm_{module}" in detect_outputs or f"warm-{module}" in main_jobs:
+                fail(f"main.yml: module {module} with cache local has cache step, output or warm job")
+            for job_id, job in main_jobs.items():
+                if f"warm-{module}" in need_set(job):
+                    fail(f"main.yml: job {job_id} needs warm-{module}")
+            continue
+        if len(cache_steps) != 1:
+            fail(f"main.yml: detect has {len(cache_steps)} cache-{module} steps")
+        else:
+            cache_step = cache_steps[0]
+            if cache_step.get("name") != f"cache-{module}":
+                fail(f"main.yml: cache-{module} name {cache_step.get('name')!r}")
+            if cache_step.get("uses") != "actions/cache/restore@v5":
+                fail(f"main.yml: cache-{module} uses {cache_step.get('uses')!r}")
+            cache_with = cache_step.get("with") or {}
+            if cache_with.get("lookup-only") is not True:
+                fail(f"main.yml: cache-{module} lookup-only {cache_with.get('lookup-only')!r}")
+            if cache_with.get("path") != f"{code_dir}/.ci-cache":
+                fail(f"main.yml: cache-{module} path {cache_with.get('path')!r}")
+            want_key = (
+                f"{module}-code-${{{{ hashFiles('{code_dir}/mise.toml', '{code_dir}/**/*.lock', '{code_dir}/**/go.sum') }}}}"
+            )
+            if cache_with.get("key") != want_key:
+                fail(f"main.yml: cache-{module} key {cache_with.get('key')!r}")
+            if "if" in cache_step:
+                fail(f"main.yml: cache-{module} has if")
+        want_output = (
+            f"${{{{ steps.cache-{module}.outputs.cache-hit != 'true' && "
+            f"fromJSON(steps.detect.outputs.changes).{module}.code }}}}"
+        )
+        if detect_outputs.get(f"warm_{module}") != want_output:
+            fail(f"main.yml: detect output warm_{module} {detect_outputs.get(f'warm_{module}')!r}")
+        warm = main_jobs.get(f"warm-{module}")
+        if warm is None:
+            fail(f"main.yml: job warm-{module} missing")
+            continue
+        if warm.get("name") != f"warm / {module}":
+            fail(f"main.yml: warm-{module} name {warm.get('name')!r}")
+        if warm.get("needs") != ["conform", "detect"]:
+            fail(f"main.yml: warm-{module} needs {warm.get('needs')!r}")
+        if warm.get("if") != f"${{{{ needs.detect.outputs.warm_{module} == 'true' }}}}":
+            fail(f"main.yml: warm-{module} if {warm.get('if')!r}")
+        if warm.get("uses") != "br4zz4/pipelines/.github/workflows/warm.yml@v3":
+            fail(f"main.yml: warm-{module} uses {warm.get('uses')!r}")
+        if "strategy" in warm or "runs-on" in warm:
+            fail(f"main.yml: warm-{module} is not a plain reusable call")
+        warm_with = warm.get("with") or {}
+        if warm_with.get("module") != module:
+            fail(f"main.yml: warm-{module} module {warm_with.get('module')!r}")
+        if warm_with.get("code_dir") != code_dir:
+            fail(f"main.yml: warm-{module} code_dir {warm_with.get('code_dir')!r}")
+        if "vault" not in warm_with:
+            fail(f"main.yml: warm-{module} without vault")
+        if "changes" in warm_with or "services" in warm_with:
+            fail(f"main.yml: warm-{module} carries changes or services")
+        want_timeout = timeouts.get(module)
+        if want_timeout is None and "timeout_minutes" in warm_with:
+            fail(f"main.yml: warm-{module} carries the default timeout_minutes")
+        if want_timeout is not None and warm_with.get("timeout_minutes") != want_timeout:
+            fail(f"main.yml: warm-{module} timeout_minutes {warm_with.get('timeout_minutes')!r}")
+        if "WARD_KEY" not in (warm.get("secrets") or {}):
+            fail(f"main.yml: warm-{module} without WARD_KEY secret")
+    if "plan" in main_jobs:
+        fail("main.yml: has a plan job")
+
+    check_main = main_jobs.get("check-main")
+    if check_main is None:
+        fail("main.yml: job check-main missing")
+        check_main = {}
+    if check_main.get("name") != "check/main":
+        fail(f"main.yml: check-main name {check_main.get('name')!r}")
+    if check_main.get("if") != "${{ !cancelled() }}":
+        fail(f"main.yml: check-main if {check_main.get('if')!r}")
+    others = [job_id for job_id in main_jobs if job_id != "check-main"]
+    if check_main.get("needs") != others:
+        fail(f"main.yml: check-main needs {check_main.get('needs')!r} != {others!r}")
+    if "uses" in check_main:
+        fail("main.yml: check-main has uses")
+    if check_main.get("runs-on") != RUNNER:
+        fail(f"main.yml: check-main runs-on {check_main.get('runs-on')!r}")
+    gate_steps = check_main.get("steps", [])
+    if step_names(check_main) != ["gate"]:
+        fail(f"main.yml: check-main steps {step_names(check_main)}")
+    else:
+        if gate_steps[0].get("uses") != "br4zz4/pipelines/actions/gate@v3":
+            fail(f"main.yml: check-main uses {gate_steps[0].get('uses')!r}")
+        if (gate_steps[0].get("with") or {}).get("results") != "${{ toJSON(needs) }}":
+            fail(f"main.yml: check-main results {(gate_steps[0].get('with') or {}).get('results')!r}")
 
     build_doc = docs["build.yml"]
     build_text = texts["build.yml"]
@@ -378,12 +471,31 @@ def check(directory, ns, modules):
 
 
 def main():
-    directory, ns = sys.argv[1], sys.argv[2]
+    args = sys.argv[1:]
+    cache_local = []
+    modules_dir = {}
+    timeouts = {}
+    while "--cache-local" in args or "--code-dir" in args or "--timeout" in args:
+        for flag in ("--cache-local", "--code-dir", "--timeout"):
+            if flag not in args:
+                continue
+            at = args.index(flag)
+            value = args[at + 1]
+            del args[at : at + 2]
+            if flag == "--cache-local":
+                cache_local += value.split(",")
+            elif flag == "--code-dir":
+                key, _, path = value.partition("=")
+                modules_dir[key] = path
+            else:
+                key, _, minutes = value.partition("=")
+                timeouts[key] = int(minutes)
+    directory, ns = args[0], args[1]
     modules = {}
-    for spec in sys.argv[3:]:
+    for spec in args[2:]:
         name, _, services = spec.partition(":")
         modules[name] = [s for s in services.split(",") if s]
-    failures = check(directory, ns, modules)
+    failures = check(directory, ns, modules, cache_local, modules_dir, timeouts)
     for failure in failures:
         print(failure)
     sys.exit(1 if failures else 0)
