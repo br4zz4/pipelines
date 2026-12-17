@@ -7,8 +7,8 @@ sides the `detect` computes for the range last release..HEAD, where the last
 release is the newest release tag of the module that is an ancestor of HEAD.
 Without one, or on any error, both sides are `true`.
 A build tag behind an already published release of the module fails: a Re-run must never
-put older code after newer. `reuse` is `true` only when the last release is one first-parent
-step behind HEAD, the only case where the merged pull request proof covers the whole range.
+put older code after newer. `reuse` is `true` when there is a last release, and the reuse
+evaluates the range last release..HEAD. `base` is the last release tag, empty when there is none.
 
 Environment: REF_NAME, REGISTRY (default .github/modules.json), GITHUB_OUTPUT,
 GITHUB_STEP_SUMMARY (optional).
@@ -65,11 +65,6 @@ def newer_release(module, tag):
     return max(found)[1] if found else ""
 
 
-def single_step(release):
-    res = git("rev-list", "--first-parent", "--count", f"{release}..HEAD")
-    return res.returncode == 0 and res.stdout.strip() == "1"
-
-
 def sides_since(module, release):
     before = git("rev-parse", "--verify", f"{release}^{{commit}}")
     if before.returncode != 0:
@@ -107,7 +102,7 @@ def main():
         print(f"::error::build tag {ref} is behind {newer}: a newer release of {module} is already published")
         return 1
     release = last_release(module)
-    reuse = bool(release) and single_step(release)
+    reuse = bool(release)
     code = infra = True
     if release:
         try:
@@ -127,7 +122,7 @@ def main():
             "code": flag(code),
             "infra": flag(infra),
             "reuse": flag(reuse),
-            "base": "",
+            "base": release,
         }
     )
     return 0
