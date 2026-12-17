@@ -506,6 +506,18 @@ def split_job(project, ref):
     return lines
 
 
+def cache_lookup_steps(module, project, ref):
+    return []
+
+
+def warm_jobs(project, ref):
+    return []
+
+
+def check_main_job(project, ref):
+    return []
+
+
 def warm_job(project, ref):
     ns = project["ns"]
     lines = [
