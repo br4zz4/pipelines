@@ -17,13 +17,15 @@ import os
 import urllib.error
 import urllib.request
 
-API = "https://api.github.com"
 TOKEN = os.environ.get("TOKEN", "")
 REPOSITORY = os.environ["REPOSITORY"]
 SHA = os.environ["SHA"]
 MODULE = os.environ["MODULE"]
 STEPS = os.environ.get("STEPS", "")
 CHECK_PREFIX = os.environ.get("CHECK_PREFIX", "")
+BASE = os.environ.get("BASE", "")
+SIDE_DIR = os.environ.get("SIDE_DIR", "")
+API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 
 
 def call(path):

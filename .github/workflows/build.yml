@@ -50,6 +50,11 @@ on:
         required: false
         type: string
         default: 'false'
+      base:
+        description: 'Last release tag of the module, the start of the range the reuse reads; empty reads only the commit of the run'
+        required: false
+        type: string
+        default: ''
       timeout_minutes:
         description: 'Minutes each of lint, audit and test may run before the job is cancelled, passed to code.yml'
         required: false
@@ -117,6 +122,8 @@ jobs:
           module: ${{ inputs.module }}
           steps: lint,audit,test
           check_prefix: ${{ inputs.module }} / code
+          base: ${{ inputs.base }}
+          side_dir: ${{ inputs.code_dir }}
           token: ${{ github.token }}
   reuse-infra:
     name: reuse / infra
@@ -133,6 +140,8 @@ jobs:
           module: ${{ inputs.module }}
           steps: validate,plan
           check_prefix: ${{ inputs.module }} / infra
+          base: ${{ inputs.base }}
+          side_dir: ${{ inputs.infra_dir }}
           token: ${{ github.token }}
   code:
     name: code
