@@ -10,3 +10,11 @@ jobs:
     steps:
       - name: Test
         run: make test
+  check-main:
+    name: check/main
+    if: ${{ !cancelled() }}
+    needs: [core]
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - name: Gate
+        run: echo gate

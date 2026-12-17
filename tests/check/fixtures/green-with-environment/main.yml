@@ -9,3 +9,11 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       environment: staging
+  check-main:
+    name: check/main
+    if: ${{ !cancelled() }}
+    needs: [staging]
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - name: Gate
+        run: echo gate
