@@ -49,9 +49,6 @@ PORT="$(cat "${PORT_FILE}")"
 SHA_PR10="1010101aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 SHA_PR11="1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 SHA_DOCS="d0c5d0c5cccccccccccccccccccccccccccccccc"
-SHA_DIRECT="d1d1d1d1dddddddddddddddddddddddddddddddd"
-HEAD10="aaaa10aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-HEAD11="bbbb11bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
 write_config() {
   python3 - "${CONFIG}" "$@" <<'PY'
@@ -130,10 +127,9 @@ PY
 
 run_reuse() {
   : > "${OUT}"
-  STATUS=0
   TOKEN=t REPOSITORY=acme/app MODULE=core GITHUB_OUTPUT="${OUT}" GITHUB_API_URL="http://127.0.0.1:${PORT}" \
     STEPS="${STEPS}" SHA="${SHA}" BASE="${BASE}" SIDE_DIR="${SIDE_DIR}" CHECK_PREFIX="" \
-    python3 "${REUSE}" > "${LOG}" 2>&1 || STATUS=$?
+    python3 "${REUSE}" > "${LOG}" 2>&1 || true
 }
 
 field() {
