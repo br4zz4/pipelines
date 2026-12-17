@@ -1,0 +1,8 @@
+{
+  "shared": [".github/"],
+  "modules": {
+    "core": {},
+    "docs": {"cache": "local"},
+    "events": {"code": {"dir": "services/events"}}
+  }
+}

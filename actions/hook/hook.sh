@@ -22,7 +22,7 @@ fi
 export CI_CACHE_DIR
 
 case "$STEP" in
-  lint|audit|test|regression|e2e|build|validate|plan) CONTEXT=checks ;;
+  lint|audit|test|regression|e2e|build|validate|plan|deps) CONTEXT=checks ;;
   apply|deployment|verify)                 CONTEXT=deploy ;;
   migrate|rollout)                      CONTEXT=deploy; OPTIONAL=1 ;;
   *) echo "::error::unknown step '$STEP' — not in any hook vocabulary"; exit 1 ;;
@@ -43,6 +43,26 @@ if [ "$CONTEXT" = "checks" ]; then
   done <<EOF
 $CACHE_PATHS
 EOF
+fi
+
+if [ "$STEP" = "deps" ]; then
+  for candidate in run/deps run/lint ci/checks/lint.sh; do
+    if [ -f "$candidate" ]; then
+      DEPS_SCRIPT="$candidate"
+      break
+    fi
+  done
+  if [ -z "${DEPS_SCRIPT:-}" ]; then
+    echo "::error::missing run/deps, run/lint or ci/checks/lint.sh in $(pwd) — the deps step needs one of them" >&2
+    exit 1
+  fi
+  echo "== ${DEPS_SCRIPT}"
+  if [ -x "$DEPS_SCRIPT" ]; then
+    "./${DEPS_SCRIPT}"
+  else
+    sh "$DEPS_SCRIPT"
+  fi
+  exit 0
 fi
 
 if [ "$STEP" = "test" ] && [ "${DIFF_ONLY:-false}" = "true" ]; then
