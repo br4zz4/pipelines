@@ -102,6 +102,16 @@ on:
         required: false
         type: string
         default: blacksmith-2vcpu-ubuntu-2404
+      timeout_verify:
+        description: Minutes the verify job may run before it is cancelled
+        required: false
+        type: number
+        default: 15
+      timeout_steps:
+        description: Minutes each of preflight, apply, deployment, migrate and rollout may run before it is cancelled
+        required: false
+        type: number
+        default: 10
     secrets:
       WARD_KEY:
         required: false
@@ -118,7 +128,7 @@ jobs:
     name: preflight
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.timeout_steps }}
     permissions:
       contents: read
       deployments: read
@@ -175,7 +185,7 @@ jobs:
     needs: preflight
     if: ${{ needs.preflight.outputs.apply == 'true' && inputs.rollback_of == '' }}
     runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -204,7 +214,7 @@ jobs:
     needs: [ preflight, apply ]
     if: ${{ !failure() && !cancelled() }}
     runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -230,7 +240,7 @@ jobs:
     needs: [ preflight, apply ]
     if: ${{ !failure() && !cancelled() }}
     runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -256,7 +266,7 @@ jobs:
     needs: [ preflight, apply, deployment, migrate ]
     if: ${{ !failure() && !cancelled() }}
     runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -282,7 +292,7 @@ jobs:
     needs: [ preflight, apply, deployment, migrate, rollout ]
     if: ${{ !failure() && !cancelled() }}
     runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.timeout_verify }}
     outputs:
       url: ${{ steps.verify.outputs.url }}
       release_url: ${{ steps.verify.outputs.release_url }}

@@ -2885,6 +2885,99 @@ print("order=" + str(bool(w and h and steps.index(w[0]) < steps.index(h[0]))))'
   case "${got}" in *"order=True"*) ok "step workers runs before hook";; *) ko "step workers runs before hook: '${got}'";; esac
 }
 
+deploy_timeout_inputs() {
+  # arrange
+  inputs="${WORK}/deploy-timeout-inputs"
+  awk '/^  workflow_call:/{f=1} f{print} /^jobs:/{exit}' "${DEPLOY_WORKFLOW}" > "${inputs}"
+  # assert
+  check_has "deploy declares timeout_verify" "${inputs}" "      timeout_verify:"
+  check_has "deploy declares timeout_steps" "${inputs}" "      timeout_steps:"
+  v="$(awk '/^      timeout_verify:/{f=1;next} f&&/^      [a-z_]+:/{exit} f{print}' "${inputs}")"
+  s="$(awk '/^      timeout_steps:/{f=1;next} f&&/^      [a-z_]+:/{exit} f{print}' "${inputs}")"
+  case "${v}" in *"type: number"*"default: 15"*) ok "timeout_verify is a number defaulting to 15";; *) ko "timeout_verify is a number defaulting to 15: ${v}";; esac
+  case "${s}" in *"type: number"*"default: 10"*) ok "timeout_steps is a number defaulting to 10";; *) ko "timeout_steps is a number defaulting to 10: ${s}";; esac
+}
+
+deploy_timeout_job() {
+  # arrange
+  block="${WORK}/deploy-timeout-${1}"
+  job_block "${DEPLOY_WORKFLOW}" "${1}" > "${block}"
+  # assert
+  check_has "deploy ${1} timeout-minutes is ${2}" "${block}" "    timeout-minutes: ${2}"
+}
+
+deploy_timeouts() {
+  deploy_timeout_inputs
+  deploy_timeout_job verify '${{ inputs.timeout_verify }}'
+  for j in preflight apply deployment migrate rollout; do
+    deploy_timeout_job "${j}" '${{ inputs.timeout_steps }}'
+  done
+  deploy_timeout_job record 5
+  deploy_timeout_job notify 5
+}
+
+missing_run() {
+  # arrange
+  d="$(new_dir "missing-${1}")"
+  mkdir -p "${d}/bin" "${d}/work"
+  : > "${d}/out"
+  case "${1}" in
+    empty) printf '#!/bin/sh\nprintf "%%s\\n" "$*" > "%s/args"\necho "{}"\n' "${d}" > "${d}/bin/mise" ;;
+    emptylist) printf '#!/bin/sh\nprintf "%%s\\n" "$*" > "%s/args"\necho "[]"\n' "${d}" > "${d}/bin/mise" ;;
+    listed) printf '#!/bin/sh\nprintf "%%s\\n" "$*" > "%s/args"\necho %s\n' "${d}" "'{\"ruby\":[{\"version\":\"3.4.13\"}]}'" > "${d}/bin/mise" ;;
+    error) printf '#!/bin/sh\necho boom >&2\nexit 1\n' > "${d}/bin/mise" ;;
+    absent) ;;
+  esac
+  [ -f "${d}/bin/mise" ] && chmod +x "${d}/bin/mise"
+  # act
+  status=0
+  (cd "${d}/work" && env PATH="${d}/bin:/usr/bin:/bin" GITHUB_OUTPUT="${d}/out" /bin/sh "${ROOT}/actions/step/missing.sh") >"${d}/stdout" 2>"${d}/stderr" || status=$?
+  missing_dir="${d}"
+}
+
+missing_empty_object() {
+  missing_run empty
+  check_status "missing: empty object exits 0" "${status}" 0
+  check_has "missing: empty object writes any=false" "${missing_dir}/out" "any=false"
+  check_has "missing: asks mise for missing tools as json" "${missing_dir}/args" "ls --missing --json"
+}
+
+missing_empty_list() {
+  missing_run emptylist
+  check_has "missing: empty list writes any=false" "${missing_dir}/out" "any=false"
+}
+
+missing_listed_tool() {
+  missing_run listed
+  check_has "missing: listed tool writes any=true" "${missing_dir}/out" "any=true"
+  check_lacks "missing: listed tool never writes any=false" "${missing_dir}/out" "any=false"
+}
+
+missing_mise_error() {
+  missing_run error
+  check_has "missing: mise error writes any=true" "${missing_dir}/out" "any=true"
+  check_lacks "missing: mise error never writes any=false" "${missing_dir}/out" "any=false"
+}
+
+missing_mise_absent() {
+  missing_run absent
+  check_has "missing: absent mise writes any=true" "${missing_dir}/out" "any=true"
+  check_lacks "missing: absent mise never writes any=false" "${missing_dir}/out" "any=false"
+}
+
+step_toolchain_cache_follows_missing() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+t = [s for s in d["runs"]["steps"] if str(s.get("uses", "")).startswith("jdx/mise-action")]
+print("cache=" + (str(t[0]["with"].get("cache")) if t else "missing"))'
+  # act
+  got="$(yaml_eval "${expr}" "${STEP_ACTION}")"
+  # assert
+  want="cache=\${{ steps.local-cache.outputs.enabled != 'true' && steps.missing.outputs.any == 'true' }}"
+  if [ "${got}" = "${want}" ]; then ok "step toolchain cache depends on missing tools"; else ko "step toolchain cache depends on missing tools: '${got}'"; fi
+}
+
 promote_e2e_runner() {
   # arrange
   expr='import sys, yaml
@@ -3435,6 +3528,13 @@ cache_env_script_values
 cache_env_script_registry_missing
 step_wires_cache_env
 hook_action_wires_cache_env
+deploy_timeouts
+missing_empty_object
+missing_empty_list
+missing_listed_tool
+missing_mise_error
+missing_mise_absent
+step_toolchain_cache_follows_missing
 promote_e2e_runner
 promote_job_graph
 promote_workflow_from_to
