@@ -53,7 +53,7 @@ if [ "$STEP" = "deps" ]; then
     fi
   done
   if [ -z "${DEPS_SCRIPT:-}" ]; then
-    echo "::error::missing run/deps, run/lint or ci/checks/lint.sh in $(pwd) — the deps step needs one of them"
+    echo "::error::missing run/deps, run/lint or ci/checks/lint.sh in $(pwd) — the deps step needs one of them" >&2
     exit 1
   fi
   echo "== ${DEPS_SCRIPT}"

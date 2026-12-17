@@ -529,13 +529,13 @@ def cache_lookup_steps(module, project, ref):
     name, code = module["name"], module["code"]
     files = ", ".join(f"'{code}/{pattern}'" for pattern in ("mise.toml", "**/*.lock", "**/go.sum"))
     return [
-        f"      - name: cache {name}",
+        f"      - name: cache-{name}",
         f"        id: cache-{name}",
         "        uses: actions/cache/restore@v5",
         "        with:",
+        "          lookup-only: true",
         f"          path: {code}/.ci-cache",
         f"          key: {name}-code-${{{{ hashFiles({files}) }}}}",
-        "          lookup-only: true",
     ]
 
 
