@@ -74,6 +74,12 @@ runs:
       shell: bash
       run: sh "${{ github.action_path }}/local-cache.sh"
 
+    - name: missing
+      id: missing
+      shell: bash
+      working-directory: ${{ inputs.dir }}
+      run: sh "${{ github.action_path }}/missing.sh"
+
     - name: toolchain
       uses: jdx/mise-action@v4
       with:

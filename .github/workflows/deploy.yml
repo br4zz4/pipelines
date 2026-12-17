@@ -102,6 +102,16 @@ on:
         required: false
         type: string
         default: blacksmith-2vcpu-ubuntu-2404
+      timeout_verify:
+        description: Minutes the verify job may run before it is cancelled
+        required: false
+        type: number
+        default: 15
+      timeout_steps:
+        description: Minutes each of preflight, apply, deployment, migrate and rollout may run before it is cancelled
+        required: false
+        type: number
+        default: 10
     secrets:
       WARD_KEY:
         required: false
