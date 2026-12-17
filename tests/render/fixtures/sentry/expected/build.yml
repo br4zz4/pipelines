@@ -37,6 +37,7 @@ jobs:
       code: ${{ steps.target.outputs.code }}
       infra: ${{ steps.target.outputs.infra }}
       reuse: ${{ steps.target.outputs.reuse }}
+      base: ${{ steps.target.outputs.base }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -64,6 +65,7 @@ jobs:
       code: ${{ needs.target.outputs.code }}
       infra: ${{ needs.target.outputs.infra }}
       reuse: ${{ needs.target.outputs.reuse }}
+      base: ${{ needs.target.outputs.base }}
       sentry_org: brazza-tech
       sentry_project: has_warranty
       sentry_url: https://sentry.io

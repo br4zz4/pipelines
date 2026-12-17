@@ -13,6 +13,12 @@ inputs:
   check_prefix:
     description: 'Prefix of the check names in the pull request; defaults to `<module> / check / `'
     default: ''
+  base:
+    description: 'Last release tag; the reuse reads every commit of base..sha. Empty reads only the commit of the run'
+    default: ''
+  side_dir:
+    description: 'Directory of the side; commits that do not touch it are ignored'
+    default: ''
   token:
     description: 'Token with `checks: read` and `pull-requests: read`'
     required: true
@@ -51,4 +57,6 @@ runs:
         MODULE: ${{ inputs.module }}
         STEPS: ${{ inputs.steps }}
         CHECK_PREFIX: ${{ inputs.check_prefix }}
+        BASE: ${{ inputs.base }}
+        SIDE_DIR: ${{ inputs.side_dir }}
       run: python3 "${{ github.action_path }}/reuse.py"

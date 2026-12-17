@@ -640,11 +640,11 @@ if [ -f "${WORK}/timeout-ok10-out/build.yml" ] && "${PY}" -c '
 import sys
 lines = open(sys.argv[1]).read().split("\n")
 want = "      timeout_minutes: ${{ fromJSON('"'"'{\"solo\":10}'"'"')[needs.target.outputs.module] || 5 }}"
-r = [n for n, l in enumerate(lines) if l.startswith("      reuse:") and "needs.target" in l]
+r = [n for n, l in enumerate(lines) if l.startswith("      base:") and "needs.target" in l]
 sys.exit(0 if r and lines[r[0] + 1] == want and lines.count(want) == 1 else 1)' "${WORK}/timeout-ok10-out/build.yml"; then
-  pass "build.yml passes the timeout map right after reuse:"
+  pass "build.yml passes the timeout map right after base:"
 else
-  fail "build.yml passes the timeout map right after reuse:"
+  fail "build.yml passes the timeout map right after base:"
 fi
 
 echo "# timeout_minutes: the build map lists only modules other than 5, sorted"

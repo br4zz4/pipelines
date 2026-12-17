@@ -17,13 +17,15 @@ import os
 import urllib.error
 import urllib.request
 
-API = "https://api.github.com"
 TOKEN = os.environ.get("TOKEN", "")
 REPOSITORY = os.environ["REPOSITORY"]
 SHA = os.environ["SHA"]
 MODULE = os.environ["MODULE"]
 STEPS = os.environ.get("STEPS", "")
 CHECK_PREFIX = os.environ.get("CHECK_PREFIX", "")
+BASE = os.environ.get("BASE", "")
+SIDE_DIR = os.environ.get("SIDE_DIR", "")
+API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 
 
 def call(path):
@@ -82,15 +84,13 @@ def request_blobs(number):
     return {entry["filename"]: entry.get("sha") for entry in pages(f"/repos/{REPOSITORY}/pulls/{number}/files")}
 
 
-def decide():
-    """Return ({step: bool}, reason): a step is proved when the merged pull
-    request is green on it and tested exactly the content that landed."""
+def prove(sha, landed=None):
     steps = [step for step in STEPS.split(",") if step]
-    landed = commit_blobs(SHA)
-    merged = [request for request in call(f"/repos/{REPOSITORY}/commits/{SHA}/pulls") if request.get("merged_at")]
+    landed = commit_blobs(sha) if landed is None else landed
+    merged = [request for request in call(f"/repos/{REPOSITORY}/commits/{sha}/pulls") if request.get("merged_at")]
     proved = {step: False for step in steps}
     if not merged:
-        return proved, f"no merged pull request delivered {SHA[:7]}"
+        return proved, f"no merged pull request delivered {sha[:7]}"
 
     reasons = []
     prefix = CHECK_PREFIX or f"{MODULE} / check"
@@ -110,6 +110,47 @@ def decide():
         else:
             return proved, f"PR #{number} is green on {', '.join(steps)} for this content"
     return proved, "; ".join(reasons)
+
+
+def first_parent_range():
+    commits, page = {}, 1
+    while page <= 30:
+        chunk = call(f"/repos/{REPOSITORY}/compare/{BASE}...{SHA}?per_page=100&page={page}").get("commits") or []
+        for entry in chunk:
+            commits[entry["sha"]] = entry
+        if len(chunk) < 100:
+            break
+        page += 1
+    chain, current = [], SHA
+    while current in commits:
+        chain.append(current)
+        parents = commits[current].get("parents") or []
+        current = parents[0]["sha"] if parents else None
+    return chain
+
+
+def decide():
+    steps = [step for step in STEPS.split(",") if step]
+    if not BASE:
+        return prove(SHA)
+
+    side = f"{SIDE_DIR}/" if SIDE_DIR else ""
+    chain = first_parent_range()
+    if not chain:
+        return {step: False for step in steps}, f"no commits found in {BASE}..{SHA[:7]}"
+
+    proven = []
+    for sha in reversed(chain):
+        landed = commit_blobs(sha)
+        if not any(path.startswith(side) for path in landed):
+            continue
+        proved, reason = prove(sha, landed)
+        if not all(proved.values()):
+            return {step: False for step in steps}, f"{sha[:7]} has no proof: {reason}"
+        proven.append(sha[:7])
+    if not proven:
+        return {step: True for step in steps}, f"no commit in {BASE}..{SHA[:7]} touches {SIDE_DIR or 'the repository'}/"
+    return {step: True for step in steps}, f"every commit touching {SIDE_DIR or 'the repository'}/ is proved ({', '.join(proven)})"
 
 
 def main():
