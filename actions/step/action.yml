@@ -84,9 +84,7 @@ runs:
       uses: jdx/mise-action@v4
       with:
         working_directory: ${{ inputs.dir }}
-        # runner com cache local: o toolchain já vive na imagem/no hostPath; salvar o cache
-        # do mise no GitHub (centenas de MB por job) só atrasa o fim do job
-        cache: ${{ steps.local-cache.outputs.enabled != 'true' }}
+        cache: ${{ steps.local-cache.outputs.enabled != 'true' && steps.missing.outputs.any == 'true' }}
         cache_save: ${{ github.ref_type != 'tag' }}
 
     - name: cache
