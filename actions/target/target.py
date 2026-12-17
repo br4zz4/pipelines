@@ -65,6 +65,11 @@ def newer_release(module, tag):
     return max(found)[1] if found else ""
 
 
+def has_range(release):
+    res = git("rev-list", "--first-parent", "--count", f"{release}..HEAD")
+    return res.returncode == 0 and res.stdout.strip().isdigit() and int(res.stdout.strip()) >= 1
+
+
 def sides_since(module, release):
     before = git("rev-parse", "--verify", f"{release}^{{commit}}")
     if before.returncode != 0:
@@ -102,7 +107,7 @@ def main():
         print(f"::error::build tag {ref} is behind {newer}: a newer release of {module} is already published")
         return 1
     release = last_release(module)
-    reuse = bool(release)
+    reuse = bool(release) and has_range(release)
     code = infra = True
     if release:
         try:
@@ -110,6 +115,7 @@ def main():
         except (RuntimeError, KeyError, StopIteration, ValueError, OSError) as error:
             print(f"target: could not compute the range since {release} ({error})")
             code = infra = True
+            reuse = False
     flag = lambda value: "true" if value else "false"
     summary(f"last release: {release or 'none'}; code={flag(code)} infra={flag(infra)}")
     emit(

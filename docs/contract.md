@@ -190,11 +190,12 @@ of a run that was cancelled or failed stays.
   one, or on any error, both sides). A failed build is therefore re-checked by the next one.
 - `reuse` asks whether the merged pull request already proved each check. It runs as two jobs, `reuse / code`
   (`check_prefix: <module> / code`) and `reuse / infra` (`check_prefix: <module> / infra`), so `code` and `infra`
-  have different `needs` and the graph draws them in separate boxes. Reuse applies only when the last release is
-  one first-parent commit behind HEAD (`target` answers `reuse`); otherwise every check runs. Each job queries GitHub check runs whose name
-  starts with the prefix. A check counts as proved only when the pull request was green
-  on it, the merge happened and every file of the merged commit has the blob the pull
-  request tested. A doubt, an error or other content answers `false` and the check runs.
+  have different `needs` and the graph draws them in separate boxes. `target` answers `reuse` whenever a last release
+  exists and passes it as `base`; the reuse then reads every first-parent commit of `base..sha`. A commit that does
+  not touch the side directory is ignored; a commit that does must have landed through a merged pull request that was
+  green on every check with the same content, and one commit without that proof makes every check run. Each job queries
+  GitHub check runs whose name starts with the prefix. A check counts as proved only when the pull request was green
+  on it, the merge happened and every file of the merged commit has the blob the pull request tested. A doubt, an error or other content answers `false` and the check runs.
   It never compares shas: a squash or rebase merge writes a new commit. The result
   reaches the lanes as `skip_<check>`.
 - `image` runs the `build` hook under the release name (it receives `TAG`, and `SENTRY_RELEASE=<sentry.project>@<TAG>` when the registry has the `sentry` key, empty otherwise) when no side failed. `release` publishes the
