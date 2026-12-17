@@ -324,7 +324,12 @@ def load_project(root):
         timeout = timeout_minutes(name, code_spec)
         code = code_spec.get("dir") or f"modules/{name}/code"
         infra = (spec.get("infra") or {}).get("dir") or f"modules/{name}/infra"
-        result.append({"name": name, "services": services, "code": code, "infra": infra, "timeout_minutes": timeout})
+        cache = spec.get("cache")
+        if cache not in (None, "local"):
+            raise RenderError(f"modules.{name}.cache: must be omitted or \"local\", got {json.dumps(cache)}")
+        result.append(
+            {"name": name, "services": services, "code": code, "infra": infra, "timeout_minutes": timeout, "cache": cache}
+        )
     return {
         "ns": ns,
         "restricted": restricted,
@@ -382,7 +387,12 @@ def conform_job(project, mode, ref):
     return lines
 
 
-def detect_job(project, ref):
+def warmed_modules(project):
+    return [m for m in project["modules"] if m["cache"] != "local"]
+
+
+def detect_job(project, ref, with_cache=False):
+    warmed = warmed_modules(project) if with_cache else []
     lines = [
         "  detect:",
         "    name: detect",
@@ -390,10 +400,17 @@ def detect_job(project, ref):
         "    timeout-minutes: 5",
         "    outputs:",
         "      changes: ${{ steps.detect.outputs.changes }}",
-        "    steps:",
     ]
+    for module in warmed:
+        name = module["name"]
+        lines.append(
+            f"      warm_{name}: ${{{{ steps.cache-{name}.outputs.cache-hit != 'true' && fromJSON(steps.detect.outputs.changes).{name}.code }}}}"
+        )
+    lines.append("    steps:")
     lines += checkout(["fetch-depth: 0", "fetch-tags: true", "persist-credentials: false"])
     lines += ["      - name: detect", "        id: detect", f"        uses: {PIPELINES}/actions/detect@{ref}"]
+    for module in warmed:
+        lines += cache_lookup_steps(module, project, ref)
     return lines
 
 
@@ -481,10 +498,12 @@ def render_pr(project, ref):
 
 def split_job(project, ref):
     ns = project["ns"]
+    needs = ["conform", "detect"] + [f"warm-{m['name']}" for m in warmed_modules(project)]
     lines = [
         "  split:",
         "    name: build / split",
-        "    needs: [ conform, detect ]",
+        f"    needs: [ {', '.join(needs)} ]",
+        "    if: ${{ !cancelled() && needs.conform.result == 'success' && needs.detect.result == 'success' }}",
         f"    runs-on: {project['runners']['small']}",
         "    timeout-minutes: 10",
         "    steps:",
@@ -507,38 +526,64 @@ def split_job(project, ref):
 
 
 def cache_lookup_steps(module, project, ref):
-    return []
+    name, code = module["name"], module["code"]
+    files = ", ".join(f"'{code}/{pattern}'" for pattern in ("mise.toml", "**/*.lock", "**/go.sum"))
+    return [
+        f"      - name: cache {name}",
+        f"        id: cache-{name}",
+        "        uses: actions/cache/restore@v5",
+        "        with:",
+        f"          path: {code}/.ci-cache",
+        f"          key: {name}-code-${{{{ hashFiles({files}) }}}}",
+        "          lookup-only: true",
+    ]
 
 
 def warm_jobs(project, ref):
-    return []
+    ns = project["ns"]
+    lines = []
+    for module in warmed_modules(project):
+        name = module["name"]
+        lines += [
+            f"  warm-{name}:",
+            f"    name: warm / {name}",
+            "    needs: [ conform, detect ]",
+            f"    if: ${{{{ needs.detect.outputs.warm_{name} == 'true' }}}}",
+            f"    uses: {PIPELINES}/.github/workflows/warm.yml@{ref}",
+            "    with:",
+            f"      module: {name}",
+            f"      code_dir: {module['code']}",
+            f"      vault: {ns}",
+        ]
+        if module["timeout_minutes"] != DEFAULT_TIMEOUT_MINUTES:
+            lines.append(f"      timeout_minutes: {module['timeout_minutes']}")
+        lines += runner_inputs(project)
+        lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}"]
+    return lines
 
 
 def check_main_job(project, ref):
-    return []
-
-
-def warm_job(project, ref):
-    ns = project["ns"]
-    lines = [
-        "  warm:",
-        "    name: build / warm",
-        "    needs: [ conform, detect ]",
-        f"    uses: {PIPELINES}/.github/workflows/warm.yml@{ref}",
-        "    with:",
-        "      changes: ${{ needs.detect.outputs.changes }}",
-        f"      vault: {ns}",
+    needs = ["conform", "detect"] + [f"warm-{m['name']}" for m in warmed_modules(project)] + ["split"]
+    return [
+        "  check-main:",
+        "    name: check/main",
+        "    if: ${{ !cancelled() }}",
+        f"    needs: [ {', '.join(needs)} ]",
+        f"    runs-on: {project['runners']['small']}",
+        "    timeout-minutes: 5",
+        "    steps:",
+        "      - name: gate",
+        f"        uses: {PIPELINES}/actions/gate@{ref}",
+        "        with:",
+        "          results: ${{ toJSON(needs) }}",
     ]
-    lines += runner_inputs(project)
-    lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}"]
-    return lines
 
 
 def render_main(project, ref):
     lines = [HEADER, "name: main", "on:", "  push:", "    branches: [ main ]", "permissions:"]
     lines += ["  contents: read", "  id-token: write", "jobs:"]
-    lines += conform_job(project, "check", ref) + detect_job(project, ref) + split_job(project, ref)
-    lines += warm_job(project, ref)
+    lines += conform_job(project, "check", ref) + detect_job(project, ref, with_cache=True)
+    lines += warm_jobs(project, ref) + split_job(project, ref) + check_main_job(project, ref)
     return lines
 
 

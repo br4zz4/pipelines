@@ -290,6 +290,8 @@ def standard_problems(path):
                 problems.append(f"{where}: step `{label}` uses the restricted key without an `== 'production'` guard")
     if origin == "pr.yml" and text.startswith(GENERATED_HEADER):
         problems += gate_problems(origin, jobs)
+    if origin == "main.yml" and text.startswith(GENERATED_HEADER):
+        problems += gate_problems(origin, jobs, "check-main", "check/main")
     if origin == "promote.yml":
         problems += promote_problems(origin, jobs)
     return problems
@@ -309,21 +311,21 @@ def promote_problems(origin, jobs):
     return problems
 
 
-def gate_problems(origin, jobs):
-    gate = jobs.get("gate")
+def gate_problems(origin, jobs, job_id="gate", name="check/pr"):
+    gate = jobs.get(job_id)
     if not gate:
-        return [f"{origin}: the generated pr.yml has no `gate` job"]
+        return [f"{origin}: the generated {origin} has no `{job_id}` job"]
     problems = []
-    if gate.get("name") != "check/pr":
-        problems.append(f"{origin}#gate: the name must be exactly `check/pr`")
+    if gate.get("name") != name:
+        problems.append(f"{origin}#{job_id}: the name must be exactly `{name}`")
     if "!cancelled()" not in str(gate.get("if", "")):
-        problems.append(f"{origin}#gate: `if` must contain !cancelled()")
+        problems.append(f"{origin}#{job_id}: `if` must contain !cancelled()")
     if gate.get("uses"):
-        problems.append(f"{origin}#gate: the gate runs directly, it cannot call a reusable workflow")
+        problems.append(f"{origin}#{job_id}: the gate runs directly, it cannot call a reusable workflow")
     needs_spec = gate.get("needs") or []
     needs = {needs_spec} if isinstance(needs_spec, str) else set(needs_spec)
-    for missing in sorted(set(jobs) - {"gate"} - needs):
-        problems.append(f"{origin}#gate: `needs` is missing job {missing}")
+    for missing in sorted(set(jobs) - {job_id} - needs):
+        problems.append(f"{origin}#{job_id}: `needs` is missing job {missing}")
     return problems
 
 
