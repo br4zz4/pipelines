@@ -17,7 +17,16 @@ PORT_FILE="${WORK}/port"
 OUT="${WORK}/output"
 LOG="${WORK}/log"
 SERVER_PID=""
-trap '[ -z "${SERVER_PID}" ] || kill "${SERVER_PID}" 2>/dev/null; wait "${SERVER_PID}" 2>/dev/null; rm -rf "${WORK}"' EXIT
+cleanup() {
+  code=$?
+  if [ -n "${SERVER_PID}" ]; then
+    kill "${SERVER_PID}" 2>/dev/null || true
+    wait "${SERVER_PID}" 2>/dev/null || true
+  fi
+  rm -rf "${WORK}"
+  exit "${code}"
+}
+trap cleanup EXIT
 
 PASSED=0
 FAILED=0
