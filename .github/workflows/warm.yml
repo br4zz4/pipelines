@@ -1,19 +1,28 @@
-# warm — runs lint of the changed code sides on main, so the toolchain and gem caches live in
-# the scope of the default branch. Caches of a pull request or a build tag are private to their
-# ref; the default branch is the only scope every other ref can restore from.
+# warm — installs the dependencies of one module side on the default branch, so the toolchain
+# and gem caches live in the scope of main. Caches of a pull request or a build tag are private to
+# their ref; the default branch is the only scope every other ref can restore from.
 name: warm
 
 on:
   workflow_call:
     inputs:
-      changes:
-        description: Output of the detect action
+      module:
+        description: Module name
+        required: true
+        type: string
+      code_dir:
+        description: Directory of the code side
         required: true
         type: string
       vault:
         description: Ward namespace of the project
         required: true
         type: string
+      timeout_minutes:
+        description: Minutes the deps job may run before it is cancelled
+        required: false
+        type: number
+        default: 5
       runner_small:
         description: Runner label of the light jobs
         required: false
@@ -43,42 +52,22 @@ permissions:
   id-token: write
 
 jobs:
-  plan:
-    name: plan
-    runs-on: ${{ inputs.runner_small }}
-    timeout-minutes: 5
-    outputs:
-      matrix: ${{ steps.warm.outputs.matrix }}
-      any: ${{ steps.warm.outputs.any }}
+  deps:
+    name: deps
+    runs-on: ${{ inputs.runner_mid || inputs.runner_large }}
+    timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
         with:
-          persist-credentials: false
-      - name: warm
-        id: warm
-        uses: br4zz4/pipelines/actions/warm@v3
+          submodules: recursive
+      - name: deps
+        uses: br4zz4/pipelines/actions/step@v3
         with:
-          changes: ${{ inputs.changes }}
-  lint:
-    name: lint
-    needs: plan
-    if: ${{ needs.plan.outputs.any == 'true' }}
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v3
-    with:
-      module: ${{ matrix.module }}
-      vault: ${{ inputs.vault }}
-      code_dir: ${{ matrix.code_dir }}
-      services: ${{ matrix.services }}
-      skip_audit: 'true'
-      skip_test: 'true'
-      timeout_minutes: ${{ matrix.timeout_minutes }}
-      runner_small: ${{ inputs.runner_small }}
-      runner_mid: ${{ inputs.runner_mid }}
-      runner_large: ${{ inputs.runner_large }}
-      runner_production: ${{ inputs.runner_production }}
-    secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY }}
+          module: ${{ inputs.module }}
+          side: code
+          dir: ${{ inputs.code_dir }}
+          step: deps
+          environment: test
+          vault: ${{ inputs.vault }}
+          key: ${{ secrets.WARD_KEY }}

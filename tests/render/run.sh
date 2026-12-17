@@ -41,35 +41,40 @@ if "${PY}" "${RENDER}" --root "${FIXTURES}/four-modules" --out "${WORK}/four"; t
 else
   fail "four-modules renders with exit 0"
 fi
-if props "${WORK}/four" has_warranty core:postgres engine: events:postgres,redis gateway: ; then
+if props "${WORK}/four" has_warranty core:postgres engine: events:postgres,redis gateway: --code-dir events=services/events ; then
   pass "four-modules satisfies every generated-workflow property"
 else
   fail "four-modules satisfies every generated-workflow property"
 fi
 
-echo "# main, build and deploy do not depend on the modules"
+echo "# build and deploy do not depend on the modules"
 "${PY}" "${RENDER}" --root "${FIXTURES}/single-module" --out "${WORK}/single" >/dev/null 2>&1 || true
-for f in main.yml build.yml deploy.yml; do
+for f in build.yml deploy.yml; do
   if cmp -s "${WORK}/four/${f}" "${WORK}/single/${f}"; then
     pass "${f} is byte-identical across different module registries"
   else
     fail "${f} is byte-identical across different module registries"
   fi
 done
-if ! grep -q 'services/events' "${WORK}/four/deploy.yml" "${WORK}/four/build.yml" "${WORK}/four/main.yml"; then
-  pass "custom code.dir never reaches the generated workflows"
+if ! grep -q 'services/events' "${WORK}/four/deploy.yml" "${WORK}/four/build.yml"; then
+  pass "custom code.dir never reaches build.yml and deploy.yml"
 else
-  fail "custom code.dir never reaches the generated workflows"
+  fail "custom code.dir never reaches build.yml and deploy.yml"
 fi
-if grep -q '^  warm:$' "${WORK}/four/main.yml" && grep -q 'uses: br4zz4/pipelines/.github/workflows/warm.yml@v3' "${WORK}/four/main.yml"; then
-  pass "main.yml has the warm job calling warm.yml"
+if grep -q '^  warm-events:$' "${WORK}/four/main.yml" && grep -q '^      code_dir: services/events$' "${WORK}/four/main.yml" && grep -q 'path: services/events/.ci-cache' "${WORK}/four/main.yml"; then
+  pass "custom code.dir reaches the warm job and the cache lookup of main.yml"
 else
-  fail "main.yml has the warm job calling warm.yml"
+  fail "custom code.dir reaches the warm job and the cache lookup of main.yml"
 fi
-if ! grep -q 'code_dir\|timeout_minutes\|services' "${WORK}/four/main.yml"; then
-  pass "main.yml warm job carries no code_dir, services or timeout_minutes"
+if [ "$(grep -c 'uses: br4zz4/pipelines/.github/workflows/warm.yml@v3' "${WORK}/four/main.yml")" -eq 4 ] && ! grep -q '^  warm:$' "${WORK}/four/main.yml"; then
+  pass "main.yml has one warm-<module> job per module and no single warm job"
 else
-  fail "main.yml warm job carries no code_dir, services or timeout_minutes"
+  fail "main.yml has one warm-<module> job per module and no single warm job"
+fi
+if ! grep -q 'services:' "${WORK}/four/main.yml" && ! grep -q 'timeout_minutes' "${WORK}/four/main.yml"; then
+  pass "main.yml warm jobs carry no services and, at the default timeout, no timeout_minutes"
+else
+  fail "main.yml warm jobs carry no services and, at the default timeout, no timeout_minutes"
 fi
 if awk '/^  build:$/{b=1} b&&/cancel-in-progress:/{print $2; exit}' "${WORK}/four/build.yml" | grep -qx false; then
   pass "build.yml build job has cancel-in-progress: false"
@@ -169,8 +174,51 @@ else
   fail "br4zz4/setup-ward stays @v1 regardless of --ref"
 fi
 
+echo "# main: warm per module, split after warm, check/main"
+CACHE_LOCAL="${FIXTURES}/cache-local"
+cl_status=0
+"${PY}" "${RENDER}" --root "${CACHE_LOCAL}" --out "${WORK}/cache-local" >/dev/null 2>"${WORK}/err-cache-local" || cl_status=$?
+if [ "${cl_status}" -eq 0 ]; then
+  pass "cache-local renders with exit 0"
+else
+  fail "cache-local renders with exit 0 (status=${cl_status})"
+fi
+if [ -f "${WORK}/cache-local/main.yml" ] && cmp -s "${WORK}/cache-local/main.yml" "${CACHE_LOCAL}/expected/main.yml"; then
+  pass "cache-local main.yml matches the expected bytes"
+else
+  fail "cache-local main.yml matches the expected bytes"
+  diff "${CACHE_LOCAL}/expected/main.yml" "${WORK}/cache-local/main.yml" 2>&1 | head -10 || true
+fi
+if [ -f "${WORK}/cache-local/main.yml" ] && ! grep -q 'docs' "${WORK}/cache-local/main.yml"; then
+  pass "a module with cache local has no cache step, warm job or needs entry"
+else
+  fail "a module with cache local has no cache step, warm job or needs entry"
+fi
+if props "${WORK}/cache-local" has_warranty core: docs: events: --cache-local docs --code-dir events=services/events; then
+  pass "cache-local satisfies every generated-workflow property"
+else
+  fail "cache-local satisfies every generated-workflow property"
+fi
+if [ -f "${WORK}/cache-local/pr.yml" ] && grep -q '^  docs-code:$' "${WORK}/cache-local/pr.yml"; then
+  pass "cache local leaves the module lanes in pr.yml"
+else
+  fail "cache local leaves the module lanes in pr.yml"
+fi
+if [ -s "${WORK}/err-cache-local" ]; then
+  fail "cache-local renders without stderr"
+else
+  pass "cache-local renders without stderr"
+fi
+status=0
+"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/cache-not-local" --out "${WORK}/inv-cache-value" >/dev/null 2>"${WORK}/err-cache-value" || status=$?
+if [ "${status}" -eq 2 ] && head -n 1 "${WORK}/err-cache-value" | grep -q '^render: .*cache' && grep -q 'local' "${WORK}/err-cache-value" && [ ! -e "${WORK}/inv-cache-value/main.yml" ]; then
+  pass "cache other than local exits 2 naming cache and local, writing nothing"
+else
+  fail "cache other than local exits 2 naming cache and local, writing nothing (status=${status})"
+fi
+
 echo "# invalid inputs"
-for case in bad-module-name bad-service ward-two-defaults ward-no-default ward-many-defaults ward-two-namespaces; do
+for case in bad-module-name bad-service cache-not-local ward-two-defaults ward-no-default ward-many-defaults ward-two-namespaces; do
   status=0
   "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
     >/dev/null 2>"${WORK}/err-${case}" || status=$?
@@ -631,10 +679,15 @@ sys.exit(0 if s and len(t) == 1 and t[0] == s[0] + 1 else 1)' "${WORK}/timeout-o
 else
   fail "pr.yml solo-code job gets '      timeout_minutes: 10' right after services:"
 fi
-if [ -f "${WORK}/timeout-ok10-out/main.yml" ] && ! grep -q 'timeout_minutes' "${WORK}/timeout-ok10-out/main.yml" "${WORK}/timeout-ok10-out/deploy.yml"; then
-  pass "main.yml and deploy.yml carry no timeout_minutes"
+if [ -f "${WORK}/timeout-ok10-out/main.yml" ] && ! grep -q 'timeout_minutes' "${WORK}/timeout-ok10-out/deploy.yml"; then
+  pass "deploy.yml carries no timeout_minutes"
 else
-  fail "main.yml and deploy.yml carry no timeout_minutes"
+  fail "deploy.yml carries no timeout_minutes"
+fi
+if [ -f "${WORK}/timeout-ok10-out/main.yml" ] && [ "$(grep -c 'timeout_minutes' "${WORK}/timeout-ok10-out/main.yml")" -eq 1 ] && grep -q '^      timeout_minutes: 10$' "${WORK}/timeout-ok10-out/main.yml"; then
+  pass "main.yml warm job carries the module timeout_minutes: 10"
+else
+  fail "main.yml warm job carries the module timeout_minutes: 10"
 fi
 if [ -f "${WORK}/timeout-ok10-out/build.yml" ] && "${PY}" -c '
 import sys

@@ -27,6 +27,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       changes: ${{ steps.detect.outputs.changes }}
+      warm_core: ${{ steps.cache-core.outputs.cache-hit != 'true' && fromJSON(steps.detect.outputs.changes).core.code }}
+      warm_engine: ${{ steps.cache-engine.outputs.cache-hit != 'true' && fromJSON(steps.detect.outputs.changes).engine.code }}
+      warm_events: ${{ steps.cache-events.outputs.cache-hit != 'true' && fromJSON(steps.detect.outputs.changes).events.code }}
+      warm_gateway: ${{ steps.cache-gateway.outputs.cache-hit != 'true' && fromJSON(steps.detect.outputs.changes).gateway.code }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -37,9 +41,82 @@ jobs:
       - name: detect
         id: detect
         uses: br4zz4/pipelines/actions/detect@v3
+      - name: cache-core
+        id: cache-core
+        uses: actions/cache/restore@v5
+        with:
+          lookup-only: true
+          path: modules/core/code/.ci-cache
+          key: core-code-${{ hashFiles('modules/core/code/mise.toml', 'modules/core/code/**/*.lock', 'modules/core/code/**/go.sum') }}
+      - name: cache-engine
+        id: cache-engine
+        uses: actions/cache/restore@v5
+        with:
+          lookup-only: true
+          path: modules/engine/code/.ci-cache
+          key: engine-code-${{ hashFiles('modules/engine/code/mise.toml', 'modules/engine/code/**/*.lock', 'modules/engine/code/**/go.sum') }}
+      - name: cache-events
+        id: cache-events
+        uses: actions/cache/restore@v5
+        with:
+          lookup-only: true
+          path: services/events/.ci-cache
+          key: events-code-${{ hashFiles('services/events/mise.toml', 'services/events/**/*.lock', 'services/events/**/go.sum') }}
+      - name: cache-gateway
+        id: cache-gateway
+        uses: actions/cache/restore@v5
+        with:
+          lookup-only: true
+          path: modules/gateway/code/.ci-cache
+          key: gateway-code-${{ hashFiles('modules/gateway/code/mise.toml', 'modules/gateway/code/**/*.lock', 'modules/gateway/code/**/go.sum') }}
+  warm-core:
+    name: warm / core
+    needs: [ conform, detect ]
+    if: ${{ needs.detect.outputs.warm_core == 'true' }}
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v3
+    with:
+      module: core
+      code_dir: modules/core/code
+      vault: has_warranty
+    secrets:
+      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+  warm-engine:
+    name: warm / engine
+    needs: [ conform, detect ]
+    if: ${{ needs.detect.outputs.warm_engine == 'true' }}
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v3
+    with:
+      module: engine
+      code_dir: modules/engine/code
+      vault: has_warranty
+    secrets:
+      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+  warm-events:
+    name: warm / events
+    needs: [ conform, detect ]
+    if: ${{ needs.detect.outputs.warm_events == 'true' }}
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v3
+    with:
+      module: events
+      code_dir: services/events
+      vault: has_warranty
+    secrets:
+      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+  warm-gateway:
+    name: warm / gateway
+    needs: [ conform, detect ]
+    if: ${{ needs.detect.outputs.warm_gateway == 'true' }}
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v3
+    with:
+      module: gateway
+      code_dir: modules/gateway/code
+      vault: has_warranty
+    secrets:
+      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
   split:
     name: build / split
-    needs: [ conform, detect ]
+    needs: [ conform, detect, warm-core, warm-engine, warm-events, warm-gateway ]
+    if: ${{ !cancelled() && needs.conform.result == 'success' && needs.detect.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -60,12 +137,14 @@ jobs:
         with:
           changes: ${{ needs.detect.outputs.changes }}
           token: ${{ env.GH_PIPELINES_TOKEN }}
-  warm:
-    name: build / warm
-    needs: [ conform, detect ]
-    uses: br4zz4/pipelines/.github/workflows/warm.yml@v3
-    with:
-      changes: ${{ needs.detect.outputs.changes }}
-      vault: has_warranty
-    secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+  check-main:
+    name: check/main
+    if: ${{ !cancelled() }}
+    needs: [ conform, detect, warm-core, warm-engine, warm-events, warm-gateway, split ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: gate
+        uses: br4zz4/pipelines/actions/gate@v3
+        with:
+          results: ${{ toJSON(needs) }}
