@@ -33,7 +33,7 @@ def with_inputs(directory, small, large, production):
     calls = 0
     for name in CALLERS:
         text = open(os.path.join(directory, name), encoding="utf-8").read()
-        reusable = len(re.findall(r"uses: br4zz4/pipelines/\.github/workflows/[a-z]+\.yml@v3", text))
+        reusable = len(re.findall(r"uses: br4zz4/pipelines/\.github/workflows/[a-z]+\.yml@v4", text))
         for job_id, job in (load(directory, name).get("jobs") or {}).items():
             if not re.search(r"/\.github/workflows/[a-z]+\.yml@", job.get("uses", "")):
                 continue

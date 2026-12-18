@@ -19,7 +19,7 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v3
+        uses: br4zz4/pipelines/actions/conform@v4
         with:
           mode: check
           vault: has_warranty
@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - name: detect
         id: detect
-        uses: br4zz4/pipelines/actions/detect@v3
+        uses: br4zz4/pipelines/actions/detect@v4
   core-changes:
     name: core / changes
     needs: [ conform, detect ]
@@ -57,7 +57,7 @@ jobs:
     name: core / code
     needs: core-changes
     if: ${{ needs.core-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v3
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v4
     with:
       module: core
       vault: has_warranty
@@ -69,7 +69,7 @@ jobs:
     name: core / infra
     needs: [ core-changes, detect ]
     if: ${{ needs.core-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v3
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v4
     with:
       module: core
       vault: has_warranty
@@ -94,7 +94,7 @@ jobs:
     name: engine / code
     needs: engine-changes
     if: ${{ needs.engine-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v3
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v4
     with:
       module: engine
       vault: has_warranty
@@ -106,7 +106,7 @@ jobs:
     name: engine / infra
     needs: [ engine-changes, detect ]
     if: ${{ needs.engine-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v3
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v4
     with:
       module: engine
       vault: has_warranty
@@ -131,7 +131,7 @@ jobs:
     name: events / code
     needs: events-changes
     if: ${{ needs.events-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v3
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v4
     with:
       module: events
       vault: has_warranty
@@ -143,7 +143,7 @@ jobs:
     name: events / infra
     needs: [ events-changes, detect ]
     if: ${{ needs.events-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v3
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v4
     with:
       module: events
       vault: has_warranty
@@ -168,7 +168,7 @@ jobs:
     name: gateway / code
     needs: gateway-changes
     if: ${{ needs.gateway-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v3
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v4
     with:
       module: gateway
       vault: has_warranty
@@ -180,7 +180,7 @@ jobs:
     name: gateway / infra
     needs: [ gateway-changes, detect ]
     if: ${{ needs.gateway-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v3
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v4
     with:
       module: gateway
       vault: has_warranty
@@ -195,6 +195,6 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: gate
-        uses: br4zz4/pipelines/actions/gate@v3
+        uses: br4zz4/pipelines/actions/gate@v4
         with:
           results: ${{ toJSON(needs) }}
