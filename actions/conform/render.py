@@ -578,7 +578,7 @@ def check_main_job(project, ref):
 
 def render_main(project, ref):
     lines = [HEADER, "name: main", "on:", "  push:", "    branches: [ main ]", "  workflow_dispatch:", "    inputs:"]
-    lines += ["      base:", "        description: base commit for change detection", "        required: false", "        default: ''", "        type: string"]
+    lines += ["      base:", "        type: string", "        default: ''"]
     lines += ["permissions:"]
     lines += ["  contents: read", "  id-token: write", "jobs:"]
     lines += conform_job(project, "check", ref) + detect_job(project, ref, with_cache=True)

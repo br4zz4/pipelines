@@ -118,6 +118,7 @@ done
 echo "builds=${PUSHED}" >> "${OUT}"
 summary "build tags: ${PUSHED:-none}"
 if [ -n "${SUPERSEDED}" ]; then
+  echo "superseded: ${SUPERSEDED} (recovery dispatched on ${DEFAULT_BRANCH})"
   summary "superseded: ${SUPERSEDED} (recovery dispatched on ${DEFAULT_BRANCH})"
 fi
 

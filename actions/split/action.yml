@@ -5,7 +5,7 @@ inputs:
     description: 'The detect output, {"<module>": {"any": bool, ...}}'
     required: true
   token:
-    description: The run's `GITHUB_TOKEN`; the job needs `contents: write` (push the tag) and `actions: write` (dispatch the workflows)
+    description: "The run's `GITHUB_TOKEN`; the job needs `contents: write` (push the tag) and `actions: write` (dispatch the workflows)"
     required: true
   base:
     description: The `before` of the push; the recovery run of `main.yml` compares from it
