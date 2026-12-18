@@ -75,6 +75,7 @@ expect_ok green-promote
 expect_ok green-node24-actions
 expect_ok green-checkout-v4-only
 expect_ok green-node-above-limit
+expect_ok green-contents-write-allowed
 
 expect_violation bad-name-expr-job ci.yml 'ci.yml#core'
 expect_violation bad-name-expr-step ci.yml 'ci.yml#core'
@@ -106,7 +107,8 @@ expect_violation bad-node20-actions ci.yml 'ci.yml: action jdx/mise-action@v2 ta
 expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/upload-artifact@v4 targets Node 20; use actions/upload-artifact@v6$'
 expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/download-artifact@v4 targets Node 20; use actions/download-artifact@v7$'
 expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/setup-node@v4 targets Node 20; use actions/setup-node@v6$'
-
+expect_violation bad-contents-write-outside-release build.yml 'build.yml#image'
+expect_violation bad-contents-write-main-detect main.yml 'main.yml#detect'
 
 run_consumer() {
   name="${1}"
