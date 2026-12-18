@@ -2833,7 +2833,7 @@ stamp_forces_existing_release_tag() {
 stamp_rerun_with_existing_deploy_run_skips_dispatch() {
   # arrange
   t="$(stamp_repo rerun)"
-  echo "987654" > "${t}/runs"
+  echo '[{"status":"in_progress","conclusion":""}]' > "${t}/runs"
   # act
   stamp_run "${t}" "build/core.2026-01-01.001"
   # assert
@@ -2842,6 +2842,18 @@ stamp_rerun_with_existing_deploy_run_skips_dispatch() {
   check_status "stamp does not dispatch deploy.yml again" "$(grep -c 'workflow run deploy.yml' "${t}/gh.args" || true)" 0
   check_has "stamp notices the existing deploy run" "${t}/out" "::notice::"
   check_has "stamp still reports released=true on re-run" "${t}/gh" "released=true"
+}
+
+stamp_rerun_with_only_cancelled_runs_dispatches() {
+  # arrange
+  t="$(stamp_repo cancelled)"
+  echo '[{"status":"completed","conclusion":"cancelled"}]' > "${t}/runs"
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  # assert
+  check_status "stamp with only cancelled runs exits 0" "${stamp_status}" 0
+  check_status "stamp dispatches deploy.yml when every run was cancelled" "$(stamp_lines "${t}" "workflow run deploy.yml --ref core.2026-01-01.001")" 1
+  check_has "stamp reports released=true after cancelled runs" "${t}/gh" "released=true"
 }
 
 stamp_workflow_refusal_dispatches_heal() {
@@ -3028,8 +3040,9 @@ build_release_permissions_and_token() {
   d="${WORK}/build-release"
   # assert
   for j in reuse-code reuse-infra code infra image; do
-    check_has "build ${j} reads contents" "${d}" "${j}_perms=contents=read"
-    check_lacks "build ${j} has no contents write" "${d}" "${j}_perms=contents=write"
+    line="$(grep "^${j}_perms=" "${d}" || true)"
+    case " ${line#*=} " in *" contents=read "*) ok "build ${j} reads contents";; *) ko "build ${j} reads contents: '${line}'";; esac
+    case "${line}" in *"contents=write"*) ko "build ${j} has no contents write: '${line}'";; *) ok "build ${j} has no contents write";; esac
   done
   check_has "build release has only contents and actions write" "${d}" "release_perms=actions=write contents=write"
   check_has "build declares the base input" "${d}" "base_input=True"
@@ -3692,6 +3705,7 @@ stamp_delete_failure_warns
 stamp_dispatches_deploy_once
 stamp_forces_existing_release_tag
 stamp_rerun_with_existing_deploy_run_skips_dispatch
+stamp_rerun_with_only_cancelled_runs_dispatches
 stamp_workflow_refusal_dispatches_heal
 stamp_workflow_refusal_without_base_omits_it
 stamp_other_push_refusal_fails
