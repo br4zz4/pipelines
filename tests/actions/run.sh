@@ -2659,13 +2659,69 @@ stamp_repo() {
     git config user.name fixture
     git config commit.gpgsign false
     git config tag.gpgsign false
-    git commit -q --allow-empty -m base
+    git checkout -q -b main
+    mkdir -p .github/workflows
+    echo "on: push" > .github/workflows/a.yml
+    git add .github
+    git commit -q -m base
     git remote add origin "${t}/origin.git"
     git config "url.${t}/origin.git.insteadOf" "${STAMP_URL}"
+    git push -q origin main
     git tag "build/core.2026-01-01.001"
     git push -q origin "refs/tags/build/core.2026-01-01.001"
   )
+  mkdir -p "${t}/bin"
+  cat > "${t}/bin/gh" <<'GH'
+#!/bin/sh
+echo "$*" >> "${FAKE_DIR}/gh.args"
+case "$1 $2" in
+  "run list") cat "${FAKE_DIR}/runs" 2>/dev/null; exit 0;;
+  "workflow run") if [ "$3" = "deploy.yml" ] && [ -f "${FAKE_DIR}/deploy.fail" ]; then exit 1; fi; exit 0;;
+esac
+exit 0
+GH
+  chmod +x "${t}/bin/gh"
+  : > "${t}/gh.args"
+  : > "${t}/gh"
   echo "${t}"
+}
+
+stamp_drift_workflows() {
+  (
+    cd "${1}/work" || exit 1
+    echo "on: pull_request" > .github/workflows/a.yml
+    git commit -q -am "change workflow"
+  )
+  mkdir -p "${1}/origin.git/hooks"
+  cat > "${1}/origin.git/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+while read -r old new ref; do
+  case "${ref}" in refs/tags/*) ;; *) continue;; esac
+  if [ "${new}" = "0000000000000000000000000000000000000000" ]; then continue; fi
+  a="$(git rev-parse "${new}^{commit}:.github/workflows")"
+  b="$(git rev-parse "refs/heads/main:.github/workflows")"
+  if [ "${a}" != "${b}" ]; then
+    echo "refusing to allow a GitHub App to create or update workflow \`.github/workflows/a.yml\` without \`workflows\` permission" >&2
+    exit 1
+  fi
+done
+HOOK
+  chmod +x "${1}/origin.git/hooks/pre-receive"
+}
+
+stamp_refuse_release_tag() {
+  mkdir -p "${1}/origin.git/hooks"
+  cat > "${1}/origin.git/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+while read -r old new ref; do
+  case "${ref}" in refs/tags/core.*) echo "denied by policy" >&2; exit 1;; esac
+done
+HOOK
+  chmod +x "${1}/origin.git/hooks/pre-receive"
+}
+
+stamp_lines() {
+  grep -cxF -- "${2}" "${1}/gh.args" 2>/dev/null || true
 }
 
 stamp_refuse_deletes() {
@@ -2681,7 +2737,7 @@ HOOK
 
 stamp_run() {
   stamp_status=0
-  (cd "${1}/work" && env TAG_INPUT="core.2026-01-01.001" GH_PIPELINES_TOKEN=tok GITHUB_REPOSITORY="${STAMP_REPO}" ${2:+BUILD_TAG="${2}"} sh "${STAMP}") >"${1}/out" 2>"${1}/err" || stamp_status=$?
+  (cd "${1}/work" && env PATH="${1}/bin:${PATH}" FAKE_DIR="${1}" GITHUB_OUTPUT="${1}/gh" TAG_INPUT="core.2026-01-01.001" GH_TOKEN="${STAMP_TOKEN-tok}" HEAL_BASE="${STAMP_BASE-}" GITHUB_REPOSITORY="${STAMP_REPO}" ${2:+BUILD_TAG="${2}"} sh "${STAMP}") >"${1}/out" 2>"${1}/err" || stamp_status=$?
 }
 
 stamp_remote_has() {
@@ -2716,7 +2772,7 @@ stamp_empty_build_tag_keeps_it() {
   t="$(stamp_repo empty)"
   # act
   stamp_status=0
-  (cd "${t}/work" && env TAG_INPUT="core.2026-01-01.001" GH_PIPELINES_TOKEN=tok BUILD_TAG="" GITHUB_REPOSITORY="${STAMP_REPO}" sh "${STAMP}") >"${t}/out" 2>"${t}/err" || stamp_status=$?
+  (cd "${t}/work" && env PATH="${t}/bin:${PATH}" FAKE_DIR="${t}" GITHUB_OUTPUT="${t}/gh" TAG_INPUT="core.2026-01-01.001" GH_TOKEN=tok BUILD_TAG="" GITHUB_REPOSITORY="${STAMP_REPO}" sh "${STAMP}") >"${t}/out" 2>"${t}/err" || stamp_status=$?
   # assert
   check_status "stamp with empty BUILD_TAG exits 0" "${stamp_status}" 0
   if stamp_remote_has "${t}" "build/core.2026-01-01.001"; then ok "stamp with empty BUILD_TAG leaves the build tag"; else ko "stamp with empty BUILD_TAG leaves the build tag"; fi
@@ -2746,6 +2802,128 @@ print("env=" + str(s.get("BUILD_TAG")))' "${STAMP_ACTION}" 2>/dev/null)"
   # assert
   case "${got}" in *"required=False"*) ok "stamp action declares build_tag as optional";; *) ko "stamp action declares build_tag as optional: '${got}'";; esac
   case "${got}" in *'env=${{ inputs.build_tag }}'*) ok "stamp action passes build_tag to BUILD_TAG";; *) ko "stamp action passes build_tag to BUILD_TAG: '${got}'";; esac
+}
+
+stamp_dispatches_deploy_once() {
+  # arrange
+  t="$(stamp_repo deploy)"
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  # assert
+  check_status "stamp release exits 0" "${stamp_status}" 0
+  check_status "stamp dispatches deploy.yml on the tag once" "$(stamp_lines "${t}" "workflow run deploy.yml --ref core.2026-01-01.001")" 1
+  check_has "stamp reports released=true" "${t}/gh" "released=true"
+  if stamp_remote_has "${t}" "build/core.2026-01-01.001"; then ko "stamp deletes the build tag after dispatching"; else ok "stamp deletes the build tag after dispatching"; fi
+  check_status "stamp does not dispatch the heal workflow on success" "$(grep -c 'workflow run main.yml' "${t}/gh.args" || true)" 0
+}
+
+stamp_forces_existing_release_tag() {
+  # arrange
+  t="$(stamp_repo force)"
+  (cd "${t}/work" && git tag core.2026-01-01.001 && git push -q origin refs/tags/core.2026-01-01.001 && git commit -q --allow-empty -m next)
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  # assert
+  check_status "stamp re-run exits 0" "${stamp_status}" 0
+  want="$(git -C "${t}/work" rev-parse HEAD)"
+  got="$(git -C "${t}/origin.git" rev-parse "refs/tags/core.2026-01-01.001^{commit}" 2>/dev/null || true)"
+  if [ "${got}" = "${want}" ]; then ok "stamp force-pushes the release tag to HEAD"; else ko "stamp force-pushes the release tag to HEAD: '${got}' != '${want}'"; fi
+}
+
+stamp_rerun_with_existing_deploy_run_skips_dispatch() {
+  # arrange
+  t="$(stamp_repo rerun)"
+  echo "987654" > "${t}/runs"
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  # assert
+  check_status "stamp with an existing deploy run exits 0" "${stamp_status}" 0
+  check_has "stamp looks up the deploy runs of the tag" "${t}/gh.args" "run list --workflow deploy.yml --branch core.2026-01-01.001"
+  check_status "stamp does not dispatch deploy.yml again" "$(grep -c 'workflow run deploy.yml' "${t}/gh.args" || true)" 0
+  check_has "stamp notices the existing deploy run" "${t}/out" "::notice::"
+  check_has "stamp still reports released=true on re-run" "${t}/gh" "released=true"
+}
+
+stamp_workflow_refusal_dispatches_heal() {
+  # arrange
+  t="$(stamp_repo heal)"
+  stamp_drift_workflows "${t}"
+  STAMP_BASE="abc123"
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  unset STAMP_BASE
+  # assert
+  check_status "stamp exits 0 when workflows are refused" "${stamp_status}" 0
+  check_status "stamp dispatches the heal workflow once with base" "$(stamp_lines "${t}" "workflow run main.yml --ref main -f base=abc123")" 1
+  check_status "stamp does not dispatch the deploy" "$(grep -c 'workflow run deploy.yml' "${t}/gh.args" || true)" 0
+  check_has "stamp reports released=false" "${t}/gh" "released=false"
+  check_has "stamp notices superseded" "${t}/out" "superseded"
+  check_lacks "stamp workflow refusal is not an error" "${t}/out" "::error::"
+  if stamp_remote_has "${t}" "build/core.2026-01-01.001"; then ko "stamp deletes the build tag when superseded"; else ok "stamp deletes the build tag when superseded"; fi
+  if stamp_remote_has "${t}" "core.2026-01-01.001"; then ko "stamp leaves no release tag when superseded"; else ok "stamp leaves no release tag when superseded"; fi
+}
+
+stamp_workflow_refusal_without_base_omits_it() {
+  # arrange
+  t="$(stamp_repo healnobase)"
+  stamp_drift_workflows "${t}"
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  # assert
+  check_status "stamp without base exits 0 when workflows are refused" "${stamp_status}" 0
+  check_status "stamp dispatches the heal workflow without -f base" "$(stamp_lines "${t}" "workflow run main.yml --ref main")" 1
+}
+
+stamp_other_push_refusal_fails() {
+  # arrange
+  t="$(stamp_repo refuse)"
+  stamp_refuse_release_tag "${t}"
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  # assert
+  check_status "stamp exits 1 on another push refusal" "${stamp_status}" 1
+  check_has "stamp names the tag it could not push" "${t}/out" "could not push core.2026-01-01.001"
+  check_has "stamp reports the push refusal as an error" "${t}/out" "::error::"
+  check_lacks "stamp no longer blames the workflow scope" "${t}/out" "workflow' scope"
+  check_status "stamp does not dispatch anything" "$(grep -c 'workflow run' "${t}/gh.args" || true)" 0
+  if stamp_remote_has "${t}" "build/core.2026-01-01.001"; then ok "stamp keeps the build tag when the push fails"; else ko "stamp keeps the build tag when the push fails"; fi
+}
+
+stamp_deploy_dispatch_failure_fails() {
+  # arrange
+  t="$(stamp_repo dispatchfail)"
+  : > "${t}/deploy.fail"
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  # assert
+  check_status "stamp exits 1 when the deploy dispatch fails" "${stamp_status}" 1
+  check_has "stamp reports the deploy dispatch failure" "${t}/out" "::error::could not start deploy.yml for core.2026-01-01.001"
+  check_lacks "stamp does not claim a release on dispatch failure" "${t}/gh" "released=true"
+}
+
+stamp_missing_token_fails() {
+  # arrange
+  t="$(stamp_repo notoken)"
+  STAMP_TOKEN=""
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  unset STAMP_TOKEN
+  # assert
+  check_status "stamp without GH_TOKEN exits 1" "${stamp_status}" 1
+  check_has "stamp names the missing GH_TOKEN" "${t}/out" "::error::missing token: GH_TOKEN is not set"
+  check_status "stamp without token dispatches nothing" "$(grep -c 'workflow run' "${t}/gh.args" || true)" 0
+}
+
+stamp_action_reads_github_token() {
+  # arrange
+  got="$(python3 -I -c 'import sys, yaml
+a = yaml.safe_load(open(sys.argv[1]))
+e = a["runs"]["steps"][0]["env"]
+print("gh_token=" + str(e.get("GH_TOKEN")))
+print("legacy=" + str("GH_PIPELINES_TOKEN" in e))' "${STAMP_ACTION}" 2>/dev/null)"
+  # assert
+  case "${got}" in *'gh_token=${{ inputs.token }}'*) ok "stamp action passes token to GH_TOKEN";; *) ko "stamp action passes token to GH_TOKEN: '${got}'";; esac
+  case "${got}" in *"legacy=False"*) ok "stamp action no longer sets GH_PIPELINES_TOKEN";; *) ko "stamp action no longer sets GH_PIPELINES_TOKEN: '${got}'";; esac
 }
 
 BUILD_WORKFLOW="${ROOT}/.github/workflows/build.yml"
@@ -2820,6 +2998,48 @@ build_workflow_shape() {
     check_has "build ${j} has no environment" "${d}" "${j}_environment=False"
     check_has "build ${j} has no matrix" "${d}" "${j}_matrix=False"
   done
+}
+
+build_release_dump() {
+  python3 -I -c 'import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+j = d["jobs"]
+print("base_input=" + str("base" in d.get("on", d.get(True))["workflow_call"]["inputs"]))
+for n in ("reuse-code", "reuse-infra", "code", "infra", "image", "release"):
+    p = j.get(n, {}).get("permissions")
+    print(n + "_perms=" + ("MISSING" if p is None else " ".join(k + "=" + str(v) for k, v in sorted(p.items()))))
+steps = j["release"]["steps"]
+sec = next((s for s in steps if s.get("name") == "secrets"), {})
+print("secrets_if=" + str(sec.get("if")))
+st = next((s for s in steps if s.get("name") == "stamp"), {})
+print("stamp_id=" + str(st.get("id")))
+print("stamp_token=" + str((st.get("with") or {}).get("token")))
+print("stamp_base=" + str((st.get("with") or {}).get("base")))
+sr = next((s for s in steps if s.get("name") == "sentry-release"), {})
+print("sr_if=" + str(sr.get("if")))' "${BUILD_WORKFLOW}" > "${WORK}/build-release" 2>/dev/null || true
+  python3 -I -c 'import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+print(yaml.dump(d["jobs"]["release"]))' "${BUILD_WORKFLOW}" > "${WORK}/build-release-job" 2>/dev/null || true
+}
+
+build_release_permissions_and_token() {
+  # arrange
+  build_release_dump
+  d="${WORK}/build-release"
+  # assert
+  for j in reuse-code reuse-infra code infra image; do
+    check_has "build ${j} reads contents" "${d}" "${j}_perms=contents=read"
+    check_lacks "build ${j} has no contents write" "${d}" "${j}_perms=contents=write"
+  done
+  check_has "build release has only contents and actions write" "${d}" "release_perms=actions=write contents=write"
+  check_has "build declares the base input" "${d}" "base_input=True"
+  check_has "build stamp step has id stamp" "${d}" "stamp_id=stamp"
+  check_has "build stamp uses the github token" "${d}" "stamp_token=\${{ github.token }}"
+  check_has "build stamp passes the base input" "${d}" "stamp_base=\${{ inputs.base }}"
+  check_has "build release secrets step only with sentry_org" "${d}" "secrets_if=inputs.sentry_org != ''"
+  check_has "build sentry-release requires a released stamp" "${d}" "steps.stamp.outputs.released == 'true'"
+  check_has "build sentry-release keeps the sentry_org guard" "${d}" "sr_if=inputs.sentry_org != ''"
+  check_lacks "build release job has no GH_PIPELINES_TOKEN" "${WORK}/build-release-job" "GH_PIPELINES_TOKEN"
 }
 
 build_image_if_has_all() {
@@ -3469,8 +3689,18 @@ stamp_deletes_build_tag
 stamp_without_build_tag_keeps_it
 stamp_empty_build_tag_keeps_it
 stamp_delete_failure_warns
+stamp_dispatches_deploy_once
+stamp_forces_existing_release_tag
+stamp_rerun_with_existing_deploy_run_skips_dispatch
+stamp_workflow_refusal_dispatches_heal
+stamp_workflow_refusal_without_base_omits_it
+stamp_other_push_refusal_fails
+stamp_deploy_dispatch_failure_fails
+stamp_missing_token_fails
+stamp_action_reads_github_token
 stamp_action_declares_build_tag
 build_workflow_shape
+build_release_permissions_and_token
 build_image_if_has_all
 step_declares_sentry_release_input
 step_exports_sentry_release_to_hook
