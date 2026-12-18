@@ -497,7 +497,6 @@ def render_pr(project, ref):
 
 
 def split_job(project, ref):
-    ns = project["ns"]
     needs = ["conform", "detect"] + [f"warm-{m['name']}" for m in warmed_modules(project)]
     lines = [
         "  split:",
@@ -506,21 +505,19 @@ def split_job(project, ref):
         "    if: ${{ !cancelled() && needs.conform.result == 'success' && needs.detect.result == 'success' }}",
         f"    runs-on: {project['runners']['small']}",
         "    timeout-minutes: 10",
+        "    permissions:",
+        "      contents: write",
+        "      actions: write",
         "    steps:",
     ]
     lines += checkout(["fetch-depth: 0", "fetch-tags: true", "persist-credentials: false"])
     lines += [
-        "      - name: secrets",
-        "        uses: br4zz4/setup-ward@v1",
-        "        with:",
-        f"          vault: {ns}",
-        f"          key: ${{{{ secrets.{key_name(ns)} }}}}",
-        f"          scopes: {ns}:secrets.ci.common",
         "      - name: split",
         f"        uses: {PIPELINES}/actions/split@{ref}",
         "        with:",
         "          changes: ${{ needs.detect.outputs.changes }}",
-        "          token: ${{ env.GH_PIPELINES_TOKEN }}",
+        "          token: ${{ github.token }}",
+        "          base: ${{ github.event.before || inputs.base }}",
     ]
     return lines
 
@@ -580,7 +577,9 @@ def check_main_job(project, ref):
 
 
 def render_main(project, ref):
-    lines = [HEADER, "name: main", "on:", "  push:", "    branches: [ main ]", "permissions:"]
+    lines = [HEADER, "name: main", "on:", "  push:", "    branches: [ main ]", "  workflow_dispatch:", "    inputs:"]
+    lines += ["      base:", "        description: base commit for change detection", "        required: false", "        default: ''", "        type: string"]
+    lines += ["permissions:"]
     lines += ["  contents: read", "  id-token: write", "jobs:"]
     lines += conform_job(project, "check", ref) + detect_job(project, ref, with_cache=True)
     lines += warm_jobs(project, ref) + split_job(project, ref) + check_main_job(project, ref)
@@ -609,6 +608,12 @@ def build_job(project, ref):
         "  build:",
         "    name: build",
         "    needs: [ conform, target ]",
+        "    permissions:",
+        "      contents: write",
+        "      actions: write",
+        "      id-token: write",
+        "      checks: read",
+        "      pull-requests: read",
         "    concurrency:",
         f"      group: build-${{{{ {t}.module }}}}",
         "      cancel-in-progress: false",
@@ -639,7 +644,7 @@ def build_job(project, ref):
 
 
 def render_build(project, ref):
-    lines = [HEADER, "name: build", "run-name: ${{ github.ref_name }}", "on:", "  push:", "    tags: [ 'build/**' ]"]
+    lines = [HEADER, "name: build", "run-name: ${{ github.ref_name }}", "on:", "  push:", "    tags: [ 'build/**' ]", "  workflow_dispatch:"]
     lines += ["permissions:", "  contents: read", "  id-token: write", "  checks: read", "  pull-requests: read", "jobs:"]
     lines += conform_job(project, "check", ref) + target_job(project, ref) + build_job(project, ref)
     return lines
