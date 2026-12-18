@@ -97,14 +97,15 @@ flowchart LR
    never reports.
 
 Run the generator by hand with
-`python3 actions/conform/render.py --root <project> [--ref v3]`: `--ref` is the tag of this
-repository the workflows call, and `conform` passes the tag it was itself called with.
+`python3 actions/conform/conform.py --root <project> --mode write [--ref v4]` (or `render.py --root <project> --out <dir>`): `--ref` is the tag of this
+repository the workflows call, and `conform` passes the tag it was itself called with. There is no automatic fix: a pull request with outdated workflows fails `conform`, and
+you regenerate with that command and commit.
 The `::restricted` vault is optional until a project has production secrets; without it a
 production dispatch stops in `preflight` asking for the restricted key.
 
 A pre-release tag is cut with `sh tasks/release.sh <name> --push`: it is a
 commit with every internal reference rewritten to the tag, so a consumer on the pre-release
-never reaches code of `v3`.
+never reaches code of `v4`.
 
 ## Runners
 
