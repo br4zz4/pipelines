@@ -187,7 +187,7 @@ def commit_and_push(root, token):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", required=True)
-    parser.add_argument("--mode", choices=("check", "fix"), default="check")
+    parser.add_argument("--mode", choices=("check", "fix", "write"), default="check")
     parser.add_argument("--ref", default=render.DEFAULT_REF, help="ref of br4zz4/pipelines the workflows call")
     args = parser.parse_args(argv)
     root = os.path.abspath(args.root)
