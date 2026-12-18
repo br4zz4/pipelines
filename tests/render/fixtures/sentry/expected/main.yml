@@ -3,6 +3,11 @@ name: main
 on:
   push:
     branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      base:
+        type: string
+        default: ''
 permissions:
   contents: read
   id-token: write
@@ -119,6 +124,9 @@ jobs:
     if: ${{ !cancelled() && needs.conform.result == 'success' && needs.detect.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -126,17 +134,12 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
-      - name: secrets
-        uses: br4zz4/setup-ward@v1
-        with:
-          vault: has_warranty
-          key: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
-          scopes: has_warranty:secrets.ci.common
       - name: split
         uses: br4zz4/pipelines/actions/split@v3
         with:
           changes: ${{ needs.detect.outputs.changes }}
-          token: ${{ env.GH_PIPELINES_TOKEN }}
+          token: ${{ github.token }}
+          base: ${{ github.event.before || inputs.base }}
   check-main:
     name: check/main
     if: ${{ !cancelled() }}
