@@ -152,7 +152,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
                 module = job_id[: -len(lane) - 1]
                 if job.get("name") != f"{module} / {lane}":
                     fail(f"{name}: job {job_id} name is {job.get('name')}")
-                if job.get("uses") != f"br4zz4/pipelines/.github/workflows/{workflow}@v3":
+                if job.get("uses") != f"br4zz4/pipelines/.github/workflows/{workflow}@v4":
                     fail(f"{name}: job {job_id} uses {job.get('uses')}")
                 if name == "pr.yml":
                     expected_if = f"${{{{ needs.{module}-changes.outputs.{lane} == 'true' }}}}"
@@ -227,7 +227,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
         if job_id in modules:
             if job.get("name") != job_id:
                 fail(f"deploy.yml: job {job_id} name is {job.get('name')}")
-            if job.get("uses") != "br4zz4/pipelines/.github/workflows/deploy.yml@v3":
+            if job.get("uses") != "br4zz4/pipelines/.github/workflows/deploy.yml@v4":
                 fail(f"deploy.yml: job {job_id} uses {job.get('uses')}")
     for name in ("main.yml", "deploy.yml"):
         if "gate" in job_map(name):
@@ -260,7 +260,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
         checkout_with = split_steps[0].get("with") or {}
         if checkout_with.get("fetch-depth") != 0 or checkout_with.get("fetch-tags") is not True:
             fail(f"main.yml: split checkout {checkout_with!r}")
-        if split_steps[1].get("uses") != "br4zz4/pipelines/actions/split@v3":
+        if split_steps[1].get("uses") != "br4zz4/pipelines/actions/split@v4":
             fail(f"main.yml: split uses {split_steps[1].get('uses')!r}")
         split_with = split_steps[1].get("with") or {}
         if split_with.get("changes") != "${{ needs.detect.outputs.changes }}":
@@ -357,7 +357,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
             fail(f"main.yml: warm-{module} needs {warm.get('needs')!r}")
         if warm.get("if") != f"${{{{ needs.detect.outputs.warm_{module} == 'true' }}}}":
             fail(f"main.yml: warm-{module} if {warm.get('if')!r}")
-        if warm.get("uses") != "br4zz4/pipelines/.github/workflows/warm.yml@v3":
+        if warm.get("uses") != "br4zz4/pipelines/.github/workflows/warm.yml@v4":
             fail(f"main.yml: warm-{module} uses {warm.get('uses')!r}")
         if "strategy" in warm or "runs-on" in warm:
             fail(f"main.yml: warm-{module} is not a plain reusable call")
@@ -399,7 +399,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
     if step_names(check_main) != ["gate"]:
         fail(f"main.yml: check-main steps {step_names(check_main)}")
     else:
-        if gate_steps[0].get("uses") != "br4zz4/pipelines/actions/gate@v3":
+        if gate_steps[0].get("uses") != "br4zz4/pipelines/actions/gate@v4":
             fail(f"main.yml: check-main uses {gate_steps[0].get('uses')!r}")
         if (gate_steps[0].get("with") or {}).get("results") != "${{ toJSON(needs) }}":
             fail(f"main.yml: check-main results {(gate_steps[0].get('with') or {}).get('results')!r}")
@@ -440,7 +440,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
     concurrency = build_job.get("concurrency") or {}
     if concurrency.get("group") != "build-${{ needs.target.outputs.module }}" or concurrency.get("cancel-in-progress") is not False:
         fail(f"build.yml: build concurrency {concurrency!r}")
-    if build_job.get("uses") != "br4zz4/pipelines/.github/workflows/build.yml@v3":
+    if build_job.get("uses") != "br4zz4/pipelines/.github/workflows/build.yml@v4":
         fail(f"build.yml: build uses {build_job.get('uses')!r}")
     build_with = build_job.get("with") or {}
     for key in ("module", "tag", "code_dir", "infra_dir", "services", "code", "infra", "reuse", "base"):
@@ -504,7 +504,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
         joined = "\n".join(block)
         if not re.search(r"^      - name: gate\s*$", joined, re.M):
             fail("pr.yml: gate step name")
-        if "uses: br4zz4/pipelines/actions/gate@v3" not in joined:
+        if "uses: br4zz4/pipelines/actions/gate@v4" not in joined:
             fail("pr.yml: gate action")
         if "results: ${{ toJSON(needs) }}" not in joined:
             fail("pr.yml: gate results")

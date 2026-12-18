@@ -1,6 +1,6 @@
 # Contract
 
-What a repository must provide for `br4zz4/pipelines@v3` to run it, and what the
+What a repository must provide for `br4zz4/pipelines@v4` to run it, and what the
 pipelines guarantee in return. Everything is convention plus one file:
 `.github/modules.json`.
 
@@ -164,16 +164,27 @@ one. `check / plan` is skipped on a pull request from a fork (it needs credentia
 
 ```
 conform ─┐
-detect ──┴─► split ──► build/core.2026-11-21.001, build/gateway.2026-11-21.001 …   (one tag per changed module)
+detect ──┴─► split ──► build/core.2026-11-21.001, build/gateway.2026-11-21.001 …   (one tag per changed module, each starts build.yml)
 ```
 
 `main` has no track and no `concurrency` (its single job reads `build / split` in the graph) (a cancelled pending run would lose its `before..HEAD`). `split`
 computes the release name of every module `detect` reports as changed (a name is taken when the release tag
-**or** its build tag `build/<name>` exists, locally or on the remote) and pushes the annotated build tag with
-`GH_PIPELINES_TOKEN`, never forced: a rejected push takes the next number, up to 5 tries. A module that fails does
+**or** its build tag `build/<name>` exists, locally or on the remote), pushes the annotated build tag with the
+run's `GITHUB_TOKEN`, never forced, and starts the build with `gh workflow run build.yml --ref build/<name>`: a tag pushed
+with `GITHUB_TOKEN` does not start workflows, a `workflow_dispatch` does. A rejected push takes the next number, up to 5 tries. A module that fails does
 not stop the others; the job fails at the end naming it. No changed module is `nothing to build`.
 
+`main.yml` also accepts `workflow_dispatch` with an optional `base` input: `detect` then compares `base..HEAD` (a missing or
+unknown `base` means every module changed). That is the **recovery run**: GitHub refuses a tag whose commit differs from the
+default branch tip in `.github/workflows` unless the pusher has the `workflows` permission, which `GITHUB_TOKEN` cannot have. When
+`split` or `release` sees that refusal (`refusing to allow a GitHub App to create or update workflow`), it dispatches `main.yml` on
+the default branch with the `base` of the work it could not tag; the new run builds the tip, where the push is accepted. The run that
+was refused ends green with `superseded` in its summary.
+
 ### build
+
+Started by `split` (`gh workflow run build.yml --ref build/<name>`, a dispatch on the build tag); a push of a `build/**` tag by
+a person starts it too. A dispatch on a branch fails in `target`: the run needs a build tag ref.
 
 ```
 build/core.2026-11-21.001 ─► conform ─┐
@@ -199,8 +210,11 @@ of a run that was cancelled or failed stays.
   It never compares shas: a squash or rebase merge writes a new commit. The result
   reaches the lanes as `skip_<check>`.
 - `image` runs the `build` hook under the release name (it receives `TAG`, and `SENTRY_RELEASE=<sentry.project>@<TAG>` when the registry has the `sentry` key, empty otherwise) when no side failed. `release` publishes the
-  release tag only when `image` succeeded (that push is the order to deploy staging, so a tag always has an image) and
-  deletes the build tag; failing to delete it is a warning.
+  release tag only when `image` succeeded (so a tag always has an image), starts the staging deploy with
+  `gh workflow run deploy.yml --ref <release tag>` (it skips the dispatch when a deploy run of that tag already exists) and
+  deletes the build tag; failing to delete it is a warning. When the release tag is refused for a workflow change on the
+  default branch, `release` dispatches the recovery run of `main.yml` (see `main`), deletes the build tag, writes
+  `superseded` and publishes no release (`released=false`, so the Sentry release is skipped too).
 - A failing track never stops the others.
 
 ### deploy
@@ -343,11 +357,11 @@ config and compares them with the committed ones. It fails when:
 - the registry does not render, for example an `environments` other than `["staging", "production"]` or
   `["production"]`, or `promote` with `["production"]`.
 
-Modes: `fix` (pull requests from the repository itself, where the key is
-available) writes the render, commits `ci: render workflows` to the branch and
-fails so the next run starts on the new commit; `check` (main, deploy, forks)
-only fails and writes the expected diff to the run summary. `render.py` and
-`conform.py` use only the Python standard library and run the same on macOS and Linux.
+Modes: `check` (every workflow) only fails and writes the expected diff to the run summary, with the
+command that regenerates the files; `write` regenerates `.github/workflows` in the working tree (only the files whose
+bytes change), with no git and no token, and is meant to run on a developer machine with the `conform.py` and `render.py` of
+the version in use (`python3 conform.py --root . --mode write`). The `fix` mode (commit and push by the pipeline) was removed in v4 and exits 2.
+`render.py` and `conform.py` use only the Python standard library and run the same on macOS and Linux.
 
 ## Secrets
 
@@ -356,7 +370,7 @@ The ward is the source of truth. GitHub holds `WARD_KEY_<NS>` and
 
 | who | scopes |
 |---|---|
-| conform (fix), tag, notify | `<ns>:secrets.ci.common` — `GH_PIPELINES_TOKEN`, `NOTIFY_WEBHOOK_URL` |
+| notify | `<ns>:secrets.ci.common` — `NOTIFY_WEBHOOK_URL` |
 | Sentry release and deploy marks | `<ns>:secrets.ci.common` — `SENTRY_AUTH_TOKEN`, an Internal Integration (or organization) token with `project:releases` and `org:read`; missing only warns |
 | jobs in `test` / `staging` | `<ns>:secrets.ci.<env>` and `<ns>:secrets.<m>.<code\|infra>.<env>` |
 | jobs in `production` | `<ns>::restricted:secrets.ci.production` and `<ns>::restricted:secrets.<m>.<code\|infra>.production` |
@@ -376,9 +390,11 @@ The ward is the source of truth. GitHub holds `WARD_KEY_<NS>` and
   job, masked, along with the keys themselves. An empty scope is a notice, not an error.
 - `GITHUB_TOKEN` permissions are declared by the generated workflows: `contents: read`
   and `id-token: write`, `checks: read` and `pull-requests: read` on build for `reuse`,
-  `deployments: write` and `actions: write` on deploy for `record` and the rollback dispatch. The release tag is pushed with
-  `GH_PIPELINES_TOKEN`, a PAT with the `workflow` scope, because a tag pushed with
-  `GITHUB_TOKEN` does not start workflows.
+  `deployments: write` and `actions: write` on deploy for `record` and the rollback dispatch. Only three jobs write:
+  `split` (`main.yml`), `build` (`build.yml`, which hands the permission to the reusable) and `release` (the reusable), each with
+  `contents: write` and `actions: write`; `tasks/check.py` rejects `contents: write` anywhere else. A tag pushed with
+  `GITHUB_TOKEN` does not start workflows, so the pipeline starts the next workflow with a `workflow_dispatch`. There is no
+  PAT, GitHub App or any secret besides the ward keys: `GH_PIPELINES_TOKEN` was removed in v4 and `tasks/check.py` rejects it.
 
 ## Tags
 
@@ -415,7 +431,7 @@ the registry, read as `fromJSON(needs.detect.outputs.changes).core.any`.
   GitHub's limit.
 - A job-level `if` reads only `github`, `needs`, `inputs` and `vars`.
 - Relative `uses:` resolve against the caller's repository, so internal references are
-  absolute (`br4zz4/pipelines/...@v3`). The one exception is `./.github/actions/setup`,
+  absolute (`br4zz4/pipelines/...@v4`). The one exception is `./.github/actions/setup`,
   which must resolve in the project.
 - A reusable workflow cannot read `secrets` in a composite action, so actions take
   tokens as inputs.
@@ -423,8 +439,10 @@ the registry, read as `fromJSON(needs.detect.outputs.changes).core.any`.
   `tasks/check.py` enforces it, together with the naming rules, the closed workflow
   set and the retired names.
 - `examples/` is static documentation; a project copies and owns what it needs.
-- **Versioning:** the published tag is `v3`. The format of the generated workflows
-  does not change inside `v3`; a change to it is a new major version. `v2` is frozen at its last commit with no
-  maintenance branch: a project migrates from `v2` by regenerating with `--ref v3` and deleting the `autofix` and `fix` keys of
+- **Versioning:** the published tag is `v4`. The format of the generated workflows
+  does not change inside `v4`; a change to it is a new major version. `v3` and `v2` are frozen at their last commit with no
+  maintenance branch. A project migrates from `v3` by regenerating with `--ref v4` (`python3 conform.py --root . --mode write --ref v4`
+  with the `conform.py` and `render.py` of `v4`) and, once it runs on `v4`, deleting `GH_PIPELINES_TOKEN` from its ward vault and GitHub secrets.
+  A project migrates from `v2` by regenerating with `--ref v3` and deleting the `autofix` and `fix` keys of
   `.github/modules.json` (`conform` flags `autofix.yml`, `fix.yml` and `sentry-intake.yml` as outside the standard, so delete them; the agents that fix Critical
   issues now live in Paperclip, outside this repository). A dispatch on a tag from before the migration runs the `deploy.yml` of that tag.

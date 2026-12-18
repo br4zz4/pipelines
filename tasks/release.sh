@@ -5,8 +5,8 @@
 #   release.sh v3-beta      tag a commit whose internal references say @v3-beta
 #
 # The workflows and actions call each other by absolute reference
-# (br4zz4/pipelines/...@v3), so a consumer on @v3-beta would still reach the code
-# of @v3 inside the reusable workflows. A pre-release tag is therefore a commit
+# (br4zz4/pipelines/...@v4), so a consumer on @v3-beta would still reach the code
+# of @v4 inside the reusable workflows. A pre-release tag is therefore a commit
 # that is not on any branch: the current one with every internal reference rewritten
 # to the tag. Pre-release tags move: re-running replaces them.
 #

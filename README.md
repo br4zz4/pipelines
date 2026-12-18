@@ -25,9 +25,9 @@ A project has four workflows, plus `promote.yml` when the registry asks for it, 
 | event | workflow | what happens |
 |---|---|---|
 | pull request | `pr.yml` | `conform` → `detect` → per changed module and side: `code` (`lint · audit · test`) and `infra` (`validate · plan`) → `check/pr` |
-| push main | `main.yml` | `conform ∥ detect` → `build / split`: one **build tag** `build/<module>.YYYY-MM-DD.NNN` per changed module |
-| push build tag | `build.yml` | one run per module: `conform ∥ target` → `build`: `reuse / code` → `code` and `reuse / infra` → `infra` (the sides changed since the last release, minus what the pull request proved) → `image` → `release` (publishes the release tag, deletes the build tag) |
-| push release tag | `deploy.yml` | staging (production with `"environments": ["production"]`): `preflight → apply (only when infra changed) → deployment ∥ migrate → rollout → verify → record → notify` (`migrate` and `rollout` are optional hooks) |
+| push main | `main.yml` | `conform ∥ detect` → `build / split`: one **build tag** `build/<module>.YYYY-MM-DD.NNN` per changed module, each starting `build.yml` by dispatch |
+| dispatch on a build tag | `build.yml` | one run per module: `conform ∥ target` → `build`: `reuse / code` → `code` and `reuse / infra` → `infra` (the sides changed since the last release, minus what the pull request proved) → `image` → `release` (publishes the release tag, starts the staging deploy by dispatch, deletes the build tag) |
+| dispatch on a release tag | `deploy.yml` | staging (production with `"environments": ["production"]`): `preflight → apply (only when infra changed) → deployment ∥ migrate → rollout → verify → record → notify` (`migrate` and `rollout` are optional hooks) |
 | dispatch | `deploy.yml` | production: the same track, on the ref; **never builds** |
 | failed deploy | `deploy.yml` | a **rollback**: the deploy dispatches this workflow on its own ref with `rollback_to=<last release recorded green>`, and the same track raises that release |
 
@@ -40,8 +40,8 @@ run reads `build / code / test` and `build / image`, named by its build tag.
 flowchart LR
   pr[PR] --> lanes["core / code · core / infra"] --> gate["check/pr"]
   main[push main] --> split["split: one build tag per changed module"]
-  split -->|push build tag| build["build: reuse → code · infra → image → release"]
-  build -->|push release tag| staging["staging: preflight → apply → deployment → verify → record → notify"]
+  split -->|dispatch on the build tag| build["build: reuse → code · infra → image → release"]
+  build -->|dispatch on the release tag| staging["staging: preflight → apply → deployment → verify → record → notify"]
   staging -->|dispatch| production["production: same track, restricted vault"]
   staging -.->|failure: dispatch with rollback_to| rb["deploy of the last green release"]
 ```
@@ -97,14 +97,15 @@ flowchart LR
    never reports.
 
 Run the generator by hand with
-`python3 actions/conform/render.py --root <project> [--ref v3]`: `--ref` is the tag of this
-repository the workflows call, and `conform` passes the tag it was itself called with.
+`python3 actions/conform/conform.py --root <project> --mode write [--ref v4]` (or `render.py --root <project> --out <dir>`): `--ref` is the tag of this
+repository the workflows call, and `conform` passes the tag it was itself called with. There is no automatic fix: a pull request with outdated workflows fails `conform`, and
+you regenerate with that command and commit.
 The `::restricted` vault is optional until a project has production secrets; without it a
 production dispatch stops in `preflight` asking for the restricted key.
 
 A pre-release tag is cut with `sh tasks/release.sh <name> --push`: it is a
 commit with every internal reference rewritten to the tag, so a consumer on the pre-release
-never reaches code of `v3`.
+never reaches code of `v4`.
 
 ## Runners
 

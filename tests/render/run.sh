@@ -66,7 +66,7 @@ if grep -q '^  warm-events:$' "${WORK}/four/main.yml" && grep -q '^      code_di
 else
   fail "custom code.dir reaches the warm job and the cache lookup of main.yml"
 fi
-if [ "$(grep -c 'uses: br4zz4/pipelines/.github/workflows/warm.yml@v3' "${WORK}/four/main.yml")" -eq 4 ] && ! grep -q '^  warm:$' "${WORK}/four/main.yml"; then
+if [ "$(grep -c 'uses: br4zz4/pipelines/.github/workflows/warm.yml@v4' "${WORK}/four/main.yml")" -eq 4 ] && ! grep -q '^  warm:$' "${WORK}/four/main.yml"; then
   pass "main.yml has one warm-<module> job per module and no single warm job"
 else
   fail "main.yml has one warm-<module> job per module and no single warm job"
@@ -173,7 +173,7 @@ refs() {
 }
 "${PY}" "${RENDER}" --root "${FIXTURES}/four-modules" --out "${WORK}/beta" --ref v1-beta || true
 refs "${WORK}/beta" > "${WORK}/beta-refs"
-refs "${WORK}/four" > "${WORK}/v3-refs"
+refs "${WORK}/four" > "${WORK}/v4-refs"
 if [ -s "${WORK}/beta-refs" ] && ! grep -v '@v1-beta$' "${WORK}/beta-refs" | grep -q . ; then
   pass "--ref v1-beta rewrites every br4zz4/pipelines reference"
 else
@@ -186,10 +186,15 @@ for part in actions/conform actions/detect actions/split actions/target actions/
     fail "--ref v1-beta reaches ${part}"
   fi
 done
-if [ -s "${WORK}/v3-refs" ] && ! grep -v '@v3$' "${WORK}/v3-refs" | grep -q . ; then
-  pass "default ref is v3"
+if [ -s "${WORK}/v4-refs" ] && ! grep -v '@v4$' "${WORK}/v4-refs" | grep -q . ; then
+  pass "default ref is v4"
 else
-  fail "default ref is v3"
+  fail "default ref is v4"
+fi
+if ! grep -rEq 'br4zz4/pipelines/[A-Za-z0-9_./-]*@v3' "${ROOT}/.github" "${ROOT}/actions"; then
+  pass "no internal br4zz4/pipelines reference stays @v3"
+else
+  fail "no internal br4zz4/pipelines reference stays @v3: $(grep -rEho 'br4zz4/pipelines/[A-Za-z0-9_./-]*@v3' "${ROOT}/.github" "${ROOT}/actions" | sort -u | tr '\n' ' ')"
 fi
 if ! grep -rq 'br4zz4/setup-ward' "${WORK}/beta" "${WORK}/four" \
   || ! grep -rho 'br4zz4/setup-ward@[A-Za-z0-9_.-]*' "${WORK}/beta" "${WORK}/four" | grep -v '@v1$' | grep -q . ; then
@@ -749,7 +754,7 @@ import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
 i = d[True]["workflow_call"]["inputs"]["timeout_minutes"]
 ok = i.get("type") == "number" and i.get("default") == 5 and not i.get("required")
-fwd = [j for j in d["jobs"].values() if str(j.get("uses", "")).endswith("/code.yml@v3") and (j.get("with") or {}).get("timeout_minutes") == "${{ inputs.timeout_minutes }}"]
+fwd = [j for j in d["jobs"].values() if str(j.get("uses", "")).endswith("/code.yml@v4") and (j.get("with") or {}).get("timeout_minutes") == "${{ inputs.timeout_minutes }}"]
 sys.exit(0 if ok and fwd else 1)' "${ROOT}/.github/workflows/build.yml"; then
   pass "build.yml has input timeout_minutes (number, default 5) forwarded to code.yml"
 else
