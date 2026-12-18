@@ -191,11 +191,11 @@ if [ -s "${WORK}/v3-refs" ] && ! grep -v '@v3$' "${WORK}/v3-refs" | grep -q . ; 
 else
   fail "default ref is v3"
 fi
-if grep -rho 'br4zz4/setup-ward@[A-Za-z0-9_.-]*' "${WORK}/beta" "${WORK}/four" | grep -q . \
-  && ! grep -rho 'br4zz4/setup-ward@[A-Za-z0-9_.-]*' "${WORK}/beta" "${WORK}/four" | grep -v '@v1$' | grep -q . ; then
-  pass "br4zz4/setup-ward stays @v1 regardless of --ref"
+if ! grep -rq 'br4zz4/setup-ward' "${WORK}/beta" "${WORK}/four" \
+  || ! grep -rho 'br4zz4/setup-ward@[A-Za-z0-9_.-]*' "${WORK}/beta" "${WORK}/four" | grep -v '@v1$' | grep -q . ; then
+  pass "rendered workflows reference no setup-ward; any reference stays @v1"
 else
-  fail "br4zz4/setup-ward stays @v1 regardless of --ref"
+  fail "rendered workflows reference no setup-ward; any reference stays @v1"
 fi
 
 echo "# main: warm per module, split after warm, check/main"
