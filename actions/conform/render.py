@@ -356,34 +356,17 @@ def checkout(extra=None):
     return lines
 
 
-def conform_job(project, mode, ref):
+def conform_job(project, ref):
     ns = project["ns"]
     lines = ["  conform:", "    name: conform", f"    runs-on: {project['runners']['small']}", "    timeout-minutes: 5", "    steps:"]
-    if mode == "fix":
-        lines += checkout(
-            [
-                "ref: ${{ github.head_ref }}",
-                "repository: ${{ github.event.pull_request.head.repo.full_name }}",
-                "persist-credentials: false",
-            ]
-        )
-        lines += [
-            "      - name: conform",
-            f"        uses: {PIPELINES}/actions/conform@{ref}",
-            "        with:",
-            "          mode: fix",
-            f"          vault: {ns}",
-            f"          key: ${{{{ github.event.pull_request.head.repo.full_name == github.repository && secrets.{key_name(ns)} || '' }}}}",
-        ]
-    else:
-        lines += checkout(["persist-credentials: false"])
-        lines += [
-            "      - name: conform",
-            f"        uses: {PIPELINES}/actions/conform@{ref}",
-            "        with:",
-            "          mode: check",
-            f"          vault: {ns}",
-        ]
+    lines += checkout(["persist-credentials: false"])
+    lines += [
+        "      - name: conform",
+        f"        uses: {PIPELINES}/actions/conform@{ref}",
+        "        with:",
+        "          mode: check",
+        f"          vault: {ns}",
+    ]
     return lines
 
 
@@ -487,7 +470,7 @@ def gate_job(project, ref):
 def render_pr(project, ref):
     lines = [HEADER, "name: pr", "on:", "  pull_request:", "permissions:", "  contents: read", "  id-token: write"]
     lines += ["concurrency:", "  group: pr-${{ github.ref }}", "  cancel-in-progress: true", "jobs:"]
-    lines += conform_job(project, "fix", ref) + detect_job(project, ref)
+    lines += conform_job(project, ref) + detect_job(project, ref)
     for module in project["modules"]:
         lines += changes_job(project, module, ref)
         lines += lane_job(project, module, "code", ref)
@@ -581,7 +564,7 @@ def render_main(project, ref):
     lines += ["      base:", "        type: string", "        default: ''"]
     lines += ["permissions:"]
     lines += ["  contents: read", "  id-token: write", "jobs:"]
-    lines += conform_job(project, "check", ref) + detect_job(project, ref, with_cache=True)
+    lines += conform_job(project, ref) + detect_job(project, ref, with_cache=True)
     lines += warm_jobs(project, ref) + split_job(project, ref) + check_main_job(project, ref)
     return lines
 
@@ -646,7 +629,7 @@ def build_job(project, ref):
 def render_build(project, ref):
     lines = [HEADER, "name: build", "run-name: ${{ github.ref_name }}", "on:", "  push:", "    tags: [ 'build/**' ]", "  workflow_dispatch:"]
     lines += ["permissions:", "  contents: read", "  id-token: write", "  checks: read", "  pull-requests: read", "jobs:"]
-    lines += conform_job(project, "check", ref) + target_job(project, ref) + build_job(project, ref)
+    lines += conform_job(project, ref) + target_job(project, ref) + build_job(project, ref)
     return lines
 
 
@@ -748,7 +731,7 @@ def render_deploy(project, ref):
             "        type: boolean",
         ]
     lines += ["permissions:", "  contents: read", "  id-token: write", "  deployments: write", "  actions: write", "jobs:"]
-    lines += conform_job(project, "check", ref) + releases_job(project, ref)
+    lines += conform_job(project, ref) + releases_job(project, ref)
     lines += deploy_job(project, ref)
     return lines
 
@@ -831,7 +814,7 @@ def render_promote(project, ref):
         "  pull-requests: read",
         "jobs:",
     ]
-    lines += conform_job(project, "check", ref)
+    lines += conform_job(project, ref)
     lines += promote_target_job(project, ref) + promote_job(project, ref)
     return lines
 

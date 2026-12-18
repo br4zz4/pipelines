@@ -17,15 +17,12 @@ jobs:
       - name: checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.head_ref }}
-          repository: ${{ github.event.pull_request.head.repo.full_name }}
           persist-credentials: false
       - name: conform
         uses: br4zz4/pipelines/actions/conform@v3
         with:
-          mode: fix
+          mode: check
           vault: has_warranty
-          key: ${{ github.event.pull_request.head.repo.full_name == github.repository && secrets.WARD_KEY_HAS_WARRANTY || '' }}
   detect:
     name: detect
     runs-on: ubuntu-24.04
