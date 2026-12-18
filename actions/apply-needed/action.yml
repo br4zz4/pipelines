@@ -26,7 +26,7 @@ runs:
     - name: previous release
       id: previous
       continue-on-error: true
-      uses: br4zz4/pipelines/actions/resolve@v4
+      uses: br4zz4/pipelines/actions/resolve@v4-beta
       with:
         environment: ${{ inputs.environment }}
         module: ${{ inputs.module }}
