@@ -69,7 +69,7 @@ jobs:
         with:
           submodules: recursive
       - name: validate
-        uses: br4zz4/pipelines/actions/step@v3
+        uses: br4zz4/pipelines/actions/step@v4
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -89,7 +89,7 @@ jobs:
         with:
           submodules: recursive
       - name: plan
-        uses: br4zz4/pipelines/actions/step@v3
+        uses: br4zz4/pipelines/actions/step@v4
         with:
           module: ${{ inputs.module }}
           side: infra
