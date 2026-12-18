@@ -118,7 +118,7 @@ jobs:
     steps:
       - name: reuse
         id: reuse
-        uses: br4zz4/pipelines/actions/reuse@v3
+        uses: br4zz4/pipelines/actions/reuse@v4
         with:
           module: ${{ inputs.module }}
           steps: lint,audit,test
@@ -140,7 +140,7 @@ jobs:
     steps:
       - name: reuse
         id: reuse
-        uses: br4zz4/pipelines/actions/reuse@v3
+        uses: br4zz4/pipelines/actions/reuse@v4
         with:
           module: ${{ inputs.module }}
           steps: validate,plan
@@ -155,7 +155,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v3
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v4
     with:
       module: ${{ inputs.module }}
       vault: ${{ inputs.vault }}
@@ -178,7 +178,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v3
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v4
     with:
       module: ${{ inputs.module }}
       vault: ${{ inputs.vault }}
@@ -206,7 +206,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: image
-        uses: br4zz4/pipelines/actions/step@v3
+        uses: br4zz4/pipelines/actions/step@v4
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -243,7 +243,7 @@ jobs:
           scopes: ${{ inputs.vault }}:secrets.ci.common
       - name: stamp
         id: stamp
-        uses: br4zz4/pipelines/actions/stamp@v3
+        uses: br4zz4/pipelines/actions/stamp@v4
         with:
           tag: ${{ inputs.tag }}
           build_tag: build/${{ inputs.tag }}
@@ -251,7 +251,7 @@ jobs:
           base: ${{ inputs.base }}
       - name: sentry-release
         if: inputs.sentry_org != '' && steps.stamp.outputs.released == 'true'
-        uses: br4zz4/pipelines/actions/sentry-release@v3
+        uses: br4zz4/pipelines/actions/sentry-release@v4
         with:
           command: release
           org: ${{ inputs.sentry_org }}

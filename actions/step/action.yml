@@ -97,7 +97,7 @@ runs:
         restore-keys: ${{ inputs.module }}-${{ inputs.side }}-
 
     - name: packages
-      uses: br4zz4/pipelines/actions/packages@v3
+      uses: br4zz4/pipelines/actions/packages@v4
       with:
         module: ${{ inputs.module }}
         hooks: ${{ inputs.step }}
@@ -125,7 +125,7 @@ runs:
 
     - name: hook
       id: hook
-      uses: br4zz4/pipelines/actions/hook@v3
+      uses: br4zz4/pipelines/actions/hook@v4
       env:
         TEST_WORKERS: ${{ steps.workers.outputs.value }}
         MODULE: ${{ inputs.module }}
