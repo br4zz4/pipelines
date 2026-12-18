@@ -4,6 +4,7 @@
 Event change set
   push               EVENT_BEFORE..HEAD; a missing before or HEAD^ means everything
   pull_request       merge-base(EVENT_BASE or origin/<base>)..HEAD
+  workflow_dispatch  EVENT_INPUT_BASE..HEAD when the base input is a commit; otherwise everything
   any other event    everything
 
 A pull request from a branch `agent/*` (a Fix run) that changes `.ward/` fails the run.
@@ -86,6 +87,7 @@ def dirs(name, spec):
 
 def diff_paths():
     event = os.environ.get("GITHUB_EVENT_NAME", "")
+    _input_base = os.environ.get("EVENT_INPUT_BASE", "")
     if event == "pull_request":
         base = os.environ.get("EVENT_BASE") or f"origin/{os.environ.get('GITHUB_BASE_REF') or 'main'}"
         merge_base = sh("git", "merge-base", "HEAD", base)

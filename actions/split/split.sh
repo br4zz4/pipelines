@@ -8,6 +8,10 @@
 set -eu
 
 CHANGES="${CHANGES:?CHANGES is not set}"
+BUILD_WORKFLOW="${BUILD_WORKFLOW:-build.yml}"
+HEAL_WORKFLOW="${HEAL_WORKFLOW:-main.yml}"
+HEAL_BASE="${HEAL_BASE:-}"
+DEFAULT_BRANCH="${DEFAULT_BRANCH:-main}"
 OUT="${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
 ATTEMPTS=5
 HERE="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
