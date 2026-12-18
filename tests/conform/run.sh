@@ -540,23 +540,55 @@ else
   fail "divergence writes the expected diff to GITHUB_STEP_SUMMARY: status=${STATUS}"
 fi
 
-echo "# fix without token"
+echo "# fix mode was removed in v4"
 new_case fx1
 printf '# drift\n' >> "${CASE}/.github/workflows/pr.yml"
 before="$(cksum < "${CASE}/.github/workflows/pr.yml")"
 STATUS=0
-env -u GH_PIPELINES_TOKEN python3 "${CONFORM}" --root "${CASE}" --mode fix >"${OUT}" 2>&1 || STATUS=$?
+GH_PIPELINES_TOKEN=token python3 "${CONFORM}" --root "${CASE}" --mode fix >"${OUT}" 2>&1 || STATUS=$?
 after="$(cksum < "${CASE}/.github/workflows/pr.yml")"
-if [ "${STATUS}" -eq 1 ] && [ "${before}" = "${after}" ] && grep -q '^::error::' "${OUT}"; then
-  pass "fix without token behaves as check and writes nothing"
+if [ "${STATUS}" -eq 2 ] && grep -qxF '::error::the fix mode was removed in v4' "${OUT}" && [ "${before}" = "${after}" ]; then
+  pass "fix mode exits 2 with the removal message and writes nothing"
 else
-  fail "fix without token behaves as check and writes nothing: status=${STATUS}"
+  fail "fix mode exits 2 with the removal message and writes nothing: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
 fi
 
-echo "# fix with token pushes a commit"
+new_case fx2
+rm -rf "${CASE}/.git"
+STATUS=0
+env -u GH_PIPELINES_TOKEN python3 "${CONFORM}" --root "${CASE}" --mode fix >"${OUT}" 2>&1 || STATUS=$?
+if [ "${STATUS}" -eq 2 ] && grep -qxF '::error::the fix mode was removed in v4' "${OUT}"; then
+  pass "fix mode without token and without git exits 2 with the removal message"
+else
+  fail "fix mode without token and without git exits 2 with the removal message: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+
+echo "# write regenerates the workflows in the working tree"
+new_case wr1
+printf '# drift\n' >> "${CASE}/.github/workflows/pr.yml"
+printf '# drift\n' >> "${CASE}/.github/workflows/deploy.yml"
+STATUS=0
+env -u GH_PIPELINES_TOKEN python3 "${CONFORM}" --root "${CASE}" --mode write >"${OUT}" 2>"${WORK}/err" || STATUS=$?
+if [ "${STATUS}" -eq 0 ] \
+  && cmp -s "${CASE}/.github/workflows/pr.yml" "${WORK}/good/.github/workflows/pr.yml" \
+  && cmp -s "${CASE}/.github/workflows/deploy.yml" "${WORK}/good/.github/workflows/deploy.yml" \
+  && grep -q 'pr.yml' "${OUT}" && grep -q 'deploy.yml' "${OUT}" \
+  && ! grep -q 'main.yml' "${OUT}"; then
+  pass "write regenerates the drifted workflows, lists them and exits 0 outside git and without token"
+else
+  fail "write regenerates the drifted workflows, lists them and exits 0 outside git and without token: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ]; then
+  pass "check passes after write"
+else
+  fail "check passes after write: status=${STATUS}"
+fi
+
+echo "# write does not commit nor push"
 BARE="${WORK}/origin.git"
 git init -q --bare "${BARE}"
-new_case fx2
+new_case wr2
 printf '# drift\n' >> "${CASE}/.github/workflows/pr.yml"
 (
   cd "${CASE}"
@@ -570,37 +602,57 @@ printf '# drift\n' >> "${CASE}/.github/workflows/pr.yml"
 base_head="$(git -C "${CASE}" rev-parse HEAD)"
 STATUS=0
 env -u GITHUB_HEAD_REF GH_PIPELINES_TOKEN=token CONFORM_PUSH_URL="${BARE}" \
-  python3 "${CONFORM}" --root "${CASE}" --mode fix >"${OUT}" 2>"${WORK}/err" || STATUS=$?
-subject="$(git -C "${BARE}" log -1 --format=%s main 2>/dev/null || true)"
-if [ "${STATUS}" -eq 1 ] \
-  && grep -qx '::error::workflows re-rendered; a new run was triggered' "${OUT}" \
-  && [ "${subject}" = "ci: render workflows" ] \
-  && [ "$(git -C "${BARE}" rev-parse main)" != "${base_head}" ] \
-  && cmp -s "${CASE}/.github/workflows/pr.yml" "${WORK}/good/.github/workflows/pr.yml"; then
-  pass "fix with token commits, pushes and fails with the re-render message"
+  python3 "${CONFORM}" --root "${CASE}" --mode write >"${OUT}" 2>"${WORK}/err" || STATUS=$?
+if [ "${STATUS}" -eq 0 ] \
+  && [ "$(git -C "${CASE}" rev-parse HEAD)" = "${base_head}" ] \
+  && [ "$(git -C "${BARE}" rev-parse main)" = "${base_head}" ] \
+  && [ "$(git -C "${CASE}" rev-list --count HEAD)" = "1" ] \
+  && cmp -s "${CASE}/.github/workflows/pr.yml" "${WORK}/good/.github/workflows/pr.yml" \
+  && [ -n "$(git -C "${CASE}" status --porcelain)" ]; then
+  pass "write leaves the change uncommitted and pushes nothing"
 else
-  fail "fix with token commits, pushes and fails with the re-render message: status=${STATUS} subject=${subject} out=$(tr '\n' ' ' < "${OUT}")"
+  fail "write leaves the change uncommitted and pushes nothing: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
 fi
 
-echo "# fix when already conformant"
-new_case fx3
-(
-  cd "${CASE}"
-  git init -q
-  git checkout -q -b main
-  git add -A
-  git commit -qm base
-  git remote add origin "${BARE}"
-)
-count_before="$(git -C "${CASE}" rev-list --count HEAD)"
+echo "# write when already conformant"
+new_case wr3
+before="$(cd "${CASE}/.github/workflows" && cksum *.yml)"
 STATUS=0
-env -u GITHUB_HEAD_REF GH_PIPELINES_TOKEN=token CONFORM_PUSH_URL="${BARE}" \
-  python3 "${CONFORM}" --root "${CASE}" --mode fix >"${OUT}" 2>&1 || STATUS=$?
-count_after="$(git -C "${CASE}" rev-list --count HEAD)"
-if [ "${STATUS}" -eq 0 ] && [ "${count_before}" = "${count_after}" ]; then
-  pass "fix on conformant project exits 0 without commit"
+python3 "${CONFORM}" --root "${CASE}" --mode write >"${OUT}" 2>&1 || STATUS=$?
+after="$(cd "${CASE}/.github/workflows" && cksum *.yml)"
+if [ "${STATUS}" -eq 0 ] && [ "${before}" = "${after}" ]; then
+  pass "write on a conformant project exits 0 and changes no byte"
 else
-  fail "fix on conformant project exits 0 without commit: status=${STATUS}"
+  fail "write on a conformant project exits 0 and changes no byte: status=${STATUS}"
+fi
+
+echo "# check prints the local regeneration command"
+new_case ck1
+printf '# drift\n' >> "${CASE}/.github/workflows/pr.yml"
+before="$(cksum < "${CASE}/.github/workflows/pr.yml")"
+conform check "${CASE}"
+after="$(cksum < "${CASE}/.github/workflows/pr.yml")"
+if [ "${STATUS}" -eq 1 ] && grep '^::error::' "${OUT}" | grep -q -- '--mode write' && [ "${before}" = "${after}" ]; then
+  pass "check with drift exits 1 and prints the --mode write command on stdout"
+else
+  fail "check with drift exits 1 and prints the --mode write command on stdout: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+
+echo "# GH_PIPELINES_TOKEN changes nothing in check"
+STATUS=0
+GH_PIPELINES_TOKEN=token python3 "${CONFORM}" --root "${CASE}" --mode check >"${WORK}/out-token" 2>&1 || STATUS=$?
+after_token="$(cksum < "${CASE}/.github/workflows/pr.yml")"
+if [ "${STATUS}" -eq 1 ] && [ "${before}" = "${after_token}" ] && cmp -s "${OUT}" "${WORK}/out-token"; then
+  pass "check output and exit code ignore GH_PIPELINES_TOKEN"
+else
+  fail "check output and exit code ignore GH_PIPELINES_TOKEN: status=${STATUS}"
+fi
+STATUS=0
+GH_PIPELINES_TOKEN=token python3 "${CONFORM}" --root "${WORK}/good" --mode check >"${OUT}" 2>&1 || STATUS=$?
+if [ "${STATUS}" -eq 0 ]; then
+  pass "conformant check with GH_PIPELINES_TOKEN exits 0"
+else
+  fail "conformant check with GH_PIPELINES_TOKEN exits 0: status=${STATUS}"
 fi
 
 echo "# agent: the key is ignored and agent-image.yml is not part of the standard"

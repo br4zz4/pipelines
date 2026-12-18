@@ -284,6 +284,22 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
     if "GH_PIPELINES_TOKEN" in texts["main.yml"] or "setup-ward" in texts["main.yml"]:
         fail("main.yml: still mentions GH_PIPELINES_TOKEN or setup-ward")
 
+    pr_conform = job_map("pr.yml")["conform"]
+    pr_steps = pr_conform.get("steps", [])
+    pr_checkout = next((s for s in pr_steps if str(s.get("uses", "")).startswith("actions/checkout")), {})
+    pr_conform_step = next((s for s in pr_steps if "/actions/conform@" in str(s.get("uses", ""))), {})
+    if (pr_checkout.get("with") or {}) != {"persist-credentials": False}:
+        fail(f"pr.yml: conform checkout with {pr_checkout.get('with')!r} != only persist-credentials false")
+    conform_with = pr_conform_step.get("with") or {}
+    if conform_with.get("mode") != "check":
+        fail(f"pr.yml: conform mode {conform_with.get('mode')!r} != 'check'")
+    if "key" in conform_with:
+        fail("pr.yml: conform passes key")
+    if not conform_with.get("vault"):
+        fail("pr.yml: conform without vault")
+    if "head_ref" in texts["pr.yml"]:
+        fail("pr.yml: still references github.head_ref")
+
     if "warm" in main_jobs:
         fail("main.yml: still has the single warm job")
     detect = main_jobs["detect"]
