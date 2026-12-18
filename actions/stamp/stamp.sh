@@ -4,6 +4,10 @@
 set -eu
 
 TAG="${TAG_INPUT:?TAG_INPUT is not set}"
+DEPLOY_WORKFLOW="${DEPLOY_WORKFLOW:-deploy.yml}"
+HEAL_WORKFLOW="${HEAL_WORKFLOW:-main.yml}"
+HEAL_BASE="${HEAL_BASE:-}"
+DEFAULT_BRANCH="${DEFAULT_BRANCH:-main}"
 SHA="$(git rev-parse HEAD)"
 
 if [ -z "${GH_PIPELINES_TOKEN:-}" ]; then
