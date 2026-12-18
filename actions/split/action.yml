@@ -5,8 +5,20 @@ inputs:
     description: 'The detect output, {"<module>": {"any": bool, ...}}'
     required: true
   token:
-    description: PAT with the `workflow` scope; a tag pushed with GITHUB_TOKEN does not start workflows
+    description: "The run's `GITHUB_TOKEN`; the job needs `contents: write` (push the tag) and `actions: write` (dispatch the workflows)"
     required: true
+  base:
+    description: The `before` of the push; the recovery run of `main.yml` compares from it
+    required: false
+    default: ''
+  build_workflow:
+    description: Workflow dispatched on each build tag
+    required: false
+    default: build.yml
+  heal_workflow:
+    description: Workflow dispatched on the default branch when GitHub refuses a tag for a workflow change
+    required: false
+    default: main.yml
 outputs:
   builds:
     description: Comma-separated release names whose build tag was pushed
@@ -19,6 +31,10 @@ runs:
       shell: bash
       env:
         CHANGES: ${{ inputs.changes }}
-        GH_PIPELINES_TOKEN: ${{ inputs.token }}
+        GH_TOKEN: ${{ inputs.token }}
         GITHUB_REPOSITORY: ${{ github.repository }}
+        HEAL_BASE: ${{ inputs.base }}
+        BUILD_WORKFLOW: ${{ inputs.build_workflow }}
+        HEAL_WORKFLOW: ${{ inputs.heal_workflow }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: sh "${{ github.action_path }}/split.sh"

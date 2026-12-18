@@ -18,4 +18,5 @@ runs:
         INPUT_REGISTRY: ${{ inputs.registry }}
         EVENT_BEFORE: ${{ github.event.before }}
         EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        EVENT_INPUT_BASE: ${{ github.event.inputs.base }}
       run: python3 "${{ github.action_path }}/detect.py"

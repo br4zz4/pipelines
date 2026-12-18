@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import sys
@@ -253,22 +254,35 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
     if split.get("name") != "build / split":
         fail(f"main.yml: split name {split.get('name')!r}")
     split_steps = split.get("steps", [])
-    if step_names(split) != ["checkout", "secrets", "split"]:
+    if step_names(split) != ["checkout", "split"]:
         fail(f"main.yml: split steps {step_names(split)}")
     else:
         checkout_with = split_steps[0].get("with") or {}
         if checkout_with.get("fetch-depth") != 0 or checkout_with.get("fetch-tags") is not True:
             fail(f"main.yml: split checkout {checkout_with!r}")
-        secrets_with = split_steps[1].get("with") or {}
-        if secrets_with.get("scopes") != f"{ns}:secrets.ci.common":
-            fail(f"main.yml: split secrets scopes {secrets_with.get('scopes')!r}")
-        if split_steps[2].get("uses") != "br4zz4/pipelines/actions/split@v3":
-            fail(f"main.yml: split uses {split_steps[2].get('uses')!r}")
-        split_with = split_steps[2].get("with") or {}
+        if split_steps[1].get("uses") != "br4zz4/pipelines/actions/split@v3":
+            fail(f"main.yml: split uses {split_steps[1].get('uses')!r}")
+        split_with = split_steps[1].get("with") or {}
         if split_with.get("changes") != "${{ needs.detect.outputs.changes }}":
             fail(f"main.yml: split changes {split_with.get('changes')!r}")
-        if split_with.get("token") != "${{ env.GH_PIPELINES_TOKEN }}":
+        if split_with.get("token") != "${{ github.token }}":
             fail(f"main.yml: split token {split_with.get('token')!r}")
+        if split_with.get("base") != "${{ github.event.before || inputs.base }}":
+            fail(f"main.yml: split base {split_with.get('base')!r}")
+    if split.get("permissions") != {"contents": "write", "actions": "write"}:
+        fail(f"main.yml: split permissions {split.get('permissions')!r}")
+    for job_id, job in main_jobs.items():
+        if job_id != "split" and "write" in json.dumps(job.get("permissions") or {}):
+            fail(f"main.yml: job {job_id} has write permissions")
+    main_doc = docs["main.yml"]
+    main_on = main_doc.get("on") if "on" in main_doc else main_doc.get(True)
+    base_input = ((main_on.get("workflow_dispatch") or {}).get("inputs") or {}).get("base") or {}
+    if base_input.get("type") != "string" or base_input.get("default") != "":
+        fail(f"main.yml: workflow_dispatch base input {base_input!r}")
+    if main_doc.get("permissions") != {"contents": "read", "id-token": "write"}:
+        fail(f"main.yml: workflow permissions {main_doc.get('permissions')!r}")
+    if "GH_PIPELINES_TOKEN" in texts["main.yml"] or "setup-ward" in texts["main.yml"]:
+        fail("main.yml: still mentions GH_PIPELINES_TOKEN or setup-ward")
 
     if "warm" in main_jobs:
         fail("main.yml: still has the single warm job")
@@ -393,6 +407,18 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
     if target_outputs.get("base") != "${{ steps.target.outputs.base }}":
         fail(f"build.yml: target base output {target_outputs.get('base')!r}")
     build_job = build_jobs["build"]
+    build_on = triggers
+    if "workflow_dispatch" not in build_on:
+        fail("build.yml: missing workflow_dispatch")
+    if (build_on.get("push") or {}).get("tags") != ["build/**"]:
+        fail(f"build.yml: push tags {(build_on.get('push') or {}).get('tags')!r}")
+    if build_doc.get("permissions") != {"contents": "read", "id-token": "write", "checks": "read", "pull-requests": "read"}:
+        fail(f"build.yml: workflow permissions {build_doc.get('permissions')!r}")
+    want_build_permissions = {"contents": "write", "actions": "write", "id-token": "write", "checks": "read", "pull-requests": "read"}
+    if build_job.get("permissions") != want_build_permissions:
+        fail(f"build.yml: build job permissions {build_job.get('permissions')!r}")
+    if "GH_PIPELINES_TOKEN" in texts["build.yml"]:
+        fail("build.yml: mentions GH_PIPELINES_TOKEN")
     if build_job.get("needs") != ["conform", "target"]:
         fail(f"build.yml: build needs {build_job.get('needs')!r}")
     concurrency = build_job.get("concurrency") or {}
