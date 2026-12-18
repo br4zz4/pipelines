@@ -264,6 +264,8 @@ def standard_problems(path):
     except yaml.YAMLError as error:
         return [f"{origin}: invalid YAML ({str(error).splitlines()[0]})"]
     problems = node20_problems(origin, text)
+    if "GH_PIPELINES_TOKEN" in text:
+        problems.append(f"{origin}: GH_PIPELINES_TOKEN was removed in v4")
     jobs = node.get("jobs") or {}
     problems += contents_write_problems(origin, jobs)
     if origin != "deploy.yml" and "_RESTRICTED" in text:
@@ -386,6 +388,13 @@ def check_obsolete_tokens():
                     fail(os.path.relpath(path, ROOT), f"retired name still referenced: {token}")
 
 
+def check_removed_token():
+    for path in WORKFLOWS + ACTIONS:
+        with open(path, encoding="utf-8") as handle:
+            if "GH_PIPELINES_TOKEN" in handle.read():
+                fail(os.path.relpath(path, ROOT), "GH_PIPELINES_TOKEN was removed in v4")
+
+
 def check_scripts():
     for path in sorted(glob.glob(f"{ROOT}/actions/*/*.sh")):
         result = subprocess.run(["sh", "-n", path], capture_output=True, text=True)
@@ -454,6 +463,7 @@ def main():
         check_workflow(path)
     check_platforms()
     check_obsolete_tokens()
+    check_removed_token()
     check_scripts()
     for directory in consumers:
         check_consumers(directory)
