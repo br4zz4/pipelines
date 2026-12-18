@@ -4,6 +4,7 @@ run-name: ${{ github.ref_name }}
 on:
   push:
     tags: [ 'build/**' ]
+  workflow_dispatch:
 permissions:
   contents: read
   id-token: write
@@ -51,6 +52,12 @@ jobs:
   build:
     name: build
     needs: [ conform, target ]
+    permissions:
+      contents: write
+      actions: write
+      id-token: write
+      checks: read
+      pull-requests: read
     concurrency:
       group: build-${{ needs.target.outputs.module }}
       cancel-in-progress: false

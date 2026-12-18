@@ -99,6 +99,30 @@ else
   fail "two runs produce identical bytes"
 fi
 
+echo "# v4: no PAT, dispatch triggers and write permissions only where needed"
+if ! grep -q 'GH_PIPELINES_TOKEN' "${WORK}/four/main.yml" "${WORK}/four/build.yml" \
+  && ! grep -q 'setup-ward' "${WORK}/four/main.yml" \
+  && grep -qF 'token: ${{ github.token }}' "${WORK}/four/main.yml" \
+  && grep -qF 'base: ${{ github.event.before || inputs.base }}' "${WORK}/four/main.yml"; then
+  pass "main.yml split uses github.token and the dispatch base, with no PAT or ward step"
+else
+  fail "main.yml split uses github.token and the dispatch base, with no PAT or ward step"
+fi
+if [ "$(grep -c 'contents: write' "${WORK}/four/main.yml")" -eq 1 ] \
+  && awk '/^  split:$/{s=1} s&&/contents: write/{found=1} END{exit !found}' "${WORK}/four/main.yml" \
+  && ! grep -q 'contents: write' "${WORK}/four/pr.yml" "${WORK}/four/deploy.yml"; then
+  pass "contents: write appears only in the split job"
+else
+  fail "contents: write appears only in the split job"
+fi
+if grep -q '^  workflow_dispatch:$' "${WORK}/four/build.yml" \
+  && [ "$(grep -c 'contents: write' "${WORK}/four/build.yml")" -eq 1 ] \
+  && awk '/^  build:$/{s=1} s&&/contents: write/{found=1} END{exit !found}' "${WORK}/four/build.yml"; then
+  pass "build.yml is dispatchable and only the build job writes contents"
+else
+  fail "build.yml is dispatchable and only the build job writes contents"
+fi
+
 echo "# restricted key is passed only by the deploy caller"
 if grep -qF 'WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_HAS_WARRANTY_RESTRICTED }}' "${WORK}/four/deploy.yml" 2>/dev/null; then
   pass "deploy.yml passes WARD_KEY_RESTRICTED with a restricted vault"
@@ -167,11 +191,11 @@ if [ -s "${WORK}/v3-refs" ] && ! grep -v '@v3$' "${WORK}/v3-refs" | grep -q . ; 
 else
   fail "default ref is v3"
 fi
-if grep -rho 'br4zz4/setup-ward@[A-Za-z0-9_.-]*' "${WORK}/beta" "${WORK}/four" | grep -q . \
-  && ! grep -rho 'br4zz4/setup-ward@[A-Za-z0-9_.-]*' "${WORK}/beta" "${WORK}/four" | grep -v '@v1$' | grep -q . ; then
-  pass "br4zz4/setup-ward stays @v1 regardless of --ref"
+if ! grep -rq 'br4zz4/setup-ward' "${WORK}/beta" "${WORK}/four" \
+  || ! grep -rho 'br4zz4/setup-ward@[A-Za-z0-9_.-]*' "${WORK}/beta" "${WORK}/four" | grep -v '@v1$' | grep -q . ; then
+  pass "rendered workflows reference no setup-ward; any reference stays @v1"
 else
-  fail "br4zz4/setup-ward stays @v1 regardless of --ref"
+  fail "rendered workflows reference no setup-ward; any reference stays @v1"
 fi
 
 echo "# main: warm per module, split after warm, check/main"
