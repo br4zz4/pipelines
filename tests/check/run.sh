@@ -110,7 +110,6 @@ expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/setup-node@v4
 expect_violation bad-contents-write-outside-release build.yml 'build.yml#image'
 expect_violation bad-contents-write-main-detect main.yml 'main.yml#detect'
 expect_violation bad-token-reference build.yml 'build.yml.*GH_PIPELINES_TOKEN'
-expect_violation bad-internal-ref-v3 deploy.yml 'deploy.yml.*internal .uses: br4zz4/pipelines/.github/workflows/deploy.yml@v3. must reference @v4'
 
 run_consumer() {
   name="${1}"
@@ -183,6 +182,34 @@ if "${PY}" "${HERE}/runner_table.py" "${ROOT}/.github/workflows" >"${WORK}/table
 else
   fail "runner inputs and runs-on match the size table"
   cat "${WORK}/table"
+fi
+
+echo "# internal references must be @v4 when check.py scans this repository"
+REPO="${WORK}/repo"
+rm -rf "${REPO}"
+mkdir -p "${REPO}"
+cp -R "${ROOT}/tasks" "${ROOT}/.github" "${ROOT}/actions" "${REPO}/"
+status=0
+"${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
+if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
+  pass "intact copy of the repository passes check.py"
+else
+  fail "intact copy of the repository passes check.py, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+"${PY}" -I -c 'import re, sys
+p = sys.argv[1]
+t = open(p).read()
+t, n = re.subn(r"(br4zz4/pipelines/[A-Za-z0-9_./-]*)@v4", r"\1@v3", t, count=1)
+assert n == 1
+open(p, "w").write(t)' "${REPO}/.github/workflows/code.yml"
+status=0
+"${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*must reference @v4' "${WORK}/out"; then
+  pass "a @v3 internal reference fails check.py with must reference @v4"
+else
+  fail "a @v3 internal reference fails check.py with must reference @v4, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
 fi
 
 echo "${PASSED} passed, ${FAILED} failed"
