@@ -4,7 +4,7 @@
 Modes:
   check  report violations; exit 1 when there is any (default).
   write  write the rendered workflows to .github/workflows in the working
-         tree and print one `wrote <path>` line per file; no git, no token.
+         tree and print one `wrote <path>` line per file whose bytes changed; no git, no token.
   fix    removed in v4; exits 2. Use write.
 
 Usage: conform.py --root <project> --mode check|write
@@ -157,7 +157,8 @@ def main(argv=None):
     parser.add_argument("--ref", default=render.DEFAULT_REF, help="ref of br4zz4/pipelines the workflows call")
     args = parser.parse_args(argv)
     if args.mode == "fix":
-        print("::error::the fix mode was removed in v4; use --mode write")
+        print("::error::the fix mode was removed in v4")
+        print("regenerate locally with: python3 conform.py --root . --mode write")
         return 2
     root = os.path.abspath(args.root)
 
@@ -171,7 +172,12 @@ def main(argv=None):
     if args.mode == "write":
         os.makedirs(workflow_dir(root), exist_ok=True)
         for name, text in expected.items():
-            with open(os.path.join(workflow_dir(root), name), "w", encoding="utf-8", newline="\n") as handle:
+            path = os.path.join(workflow_dir(root), name)
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8", newline="") as handle:
+                    if handle.read() == text:
+                        continue
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(text)
             print(f"wrote .github/workflows/{name}")
         return 0
