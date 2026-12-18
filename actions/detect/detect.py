@@ -87,7 +87,6 @@ def dirs(name, spec):
 
 def diff_paths():
     event = os.environ.get("GITHUB_EVENT_NAME", "")
-    _input_base = os.environ.get("EVENT_INPUT_BASE", "")
     if event == "pull_request":
         base = os.environ.get("EVENT_BASE") or f"origin/{os.environ.get('GITHUB_BASE_REF') or 'main'}"
         merge_base = sh("git", "merge-base", "HEAD", base)
@@ -98,6 +97,11 @@ def diff_paths():
             return sh("git", "diff", "--name-only", before, "HEAD").splitlines()
         if ok("git", "rev-parse", "--verify", "HEAD^"):
             return sh("git", "diff", "--name-only", "HEAD^", "HEAD").splitlines()
+        return None
+    if event == "workflow_dispatch":
+        base = os.environ.get("EVENT_INPUT_BASE", "")
+        if base and ok("git", "cat-file", "-e", f"{base}^{{commit}}"):
+            return sh("git", "diff", "--name-only", base, "HEAD").splitlines()
         return None
     return None
 
