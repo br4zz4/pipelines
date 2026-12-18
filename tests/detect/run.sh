@@ -149,6 +149,30 @@ DOCS="$(git rev-parse HEAD)"
 detect push "${MIX}"
 expect "push touches only docs" "core=000|gateway=000" "${SUMMARY}"
 
+echo "# d2: workflow_dispatch with the base input"
+detect_dispatch() {
+  base="${1}"
+  OUT="${WORK}/output"
+  : > "${OUT}"
+  GITHUB_OUTPUT="${OUT}" \
+  GITHUB_EVENT_NAME=workflow_dispatch \
+  GITHUB_BASE_REF=main \
+  EVENT_BEFORE="" \
+  EVENT_INPUT_BASE="${base}" \
+  INPUT_REGISTRY="${REGISTRY:-.github/modules.json}" \
+  python3 "${DETECT}"
+}
+detect_dispatch "${GW}"
+expect "dispatch with a valid base diffs base..HEAD" "core=101|gateway=110" "${SUMMARY}"
+detect_dispatch "${MIX}"
+expect "dispatch with a base whose diff is only docs touches nothing" "core=000|gateway=000" "${SUMMARY}"
+detect_dispatch ""
+expect "dispatch with an empty base touches every module" "core=111|gateway=111" "${SUMMARY}"
+detect_dispatch "0123456789abcdef0123456789abcdef01234567"
+expect "dispatch with an unknown commit touches every module" "core=111|gateway=111" "${SUMMARY}"
+detect_dispatch "not-a-commit"
+expect "dispatch with a base that is not a commit touches every module" "core=111|gateway=111" "${SUMMARY}"
+
 echo "# e: push touching a shared path"
 printf 'shared\n' > .github/shared.txt
 git add -A

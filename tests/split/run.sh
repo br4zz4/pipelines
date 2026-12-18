@@ -4,14 +4,44 @@
 # Usage: sh tests/split/run.sh
 #
 # Runs the script in a throwaway clone whose origin and push URL are a local
-# bare repository (no network) and asserts the build tags pushed, the `builds`
-# output, the summary and the failure modes. Exits 1 when any assertion fails.
+# bare repository (no network) and a fake `gh` on PATH that records its
+# arguments, and asserts the build tags pushed, the workflow dispatches, the
+# `builds` output, the summary and the failure modes. Exits 1 when any
+# assertion fails.
 set -eu
 
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
 SCRIPT="${ROOT}/actions/split/split.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
+
+mkdir -p "${WORK}/bin"
+cat > "${WORK}/bin/gh" <<'GH'
+#!/bin/sh
+printf '%s\n' "$*" >> "${GH_CALLS}"
+case "${1:-} ${2:-}" in
+  "workflow run")
+    all="$*"
+    ref=""
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = "--ref" ]; then ref="$2"; fi
+      shift
+    done
+    if [ -n "${GH_REMOTE:-}" ] && [ -n "${ref}" ]; then
+      if git --git-dir="${GH_REMOTE}" rev-parse -q --verify "refs/tags/${ref}" >/dev/null 2>&1; then
+        echo "${ref} tag-on-remote" >> "${GH_CALLS}.order"
+      else
+        echo "${ref} tag-missing" >> "${GH_CALLS}.order"
+      fi
+    fi
+    if [ -n "${GH_FAIL_ON:-}" ]; then
+      case "${all}" in *"${GH_FAIL_ON}"*) echo "gh: dispatch failed" >&2; exit 1 ;; esac
+    fi
+    ;;
+esac
+exit 0
+GH
+chmod +x "${WORK}/bin/gh"
 
 ZONE="America/Sao_Paulo"
 DAY="$(TZ="${ZONE}" date +%Y-%m-%d)"
@@ -64,11 +94,15 @@ run_split() {
   changes="${1}"
   : > "${CASE}/gh"
   : > "${CASE}/summary"
+  : > "${CASE}/ghcalls"
+  : > "${CASE}/ghcalls.order"
   STATUS=0
   (
     cd "${CASE}/work"
-    env CHANGES="${changes}" GH_PIPELINES_TOKEN="${TOKEN-token}" \
-      REMOTE_URL="${CASE}/origin.git" ZONE="${ZONE}" \
+    env CHANGES="${changes}" GH_TOKEN="${TOKEN-token}" ${LEGACY:+GH_PIPELINES_TOKEN=${LEGACY}} \
+      PATH="${WORK}/bin:${PATH}" GH_CALLS="${CASE}/ghcalls" GH_REMOTE="${CASE}/origin.git" \
+      ${FAIL_ON:+GH_FAIL_ON=${FAIL_ON}} ${HEAL:+HEAL_BASE=${HEAL}} \
+      REMOTE_URL="${CASE}/origin.git" ZONE="${ZONE}" GITHUB_REPOSITORY="owner/repo" \
       GITHUB_OUTPUT="${CASE}/gh" GITHUB_STEP_SUMMARY="${CASE}/summary" \
       sh "${SCRIPT}"
   ) > "${CASE}/log" 2>&1 || STATUS=$?
@@ -121,6 +155,63 @@ expect_log_line() {
   fi
 }
 
+expect_gh_calls() {
+  got="$(tr '\n' '|' < "${CASE}/ghcalls" | sed 's/|$//')"
+  if [ "${got}" = "${2}" ]; then
+    pass "${1}"
+  else
+    fail "${1}: expected gh calls '${2}', got '${got}'"
+  fi
+}
+
+expect_dispatch_after_push() {
+  if [ -s "${CASE}/ghcalls.order" ] && ! grep -q 'tag-missing' "${CASE}/ghcalls.order"; then
+    pass "${1}"
+  else
+    fail "${1}: $(cat "${CASE}/ghcalls.order")"
+  fi
+}
+
+expect_summary() {
+  if grep -qF -- "${2}" "${CASE}/summary"; then
+    pass "${1}"
+  else
+    fail "${1}: '${2}' not in summary: $(cat "${CASE}/summary")"
+  fi
+}
+
+setup_workflow_race() {
+  setup "${1}"
+  (
+    cd "${CASE}/work"
+    mkdir -p .github/workflows
+    printf 'name: a\n' > .github/workflows/a.yml
+    git add -A
+    git commit -q -m workflows
+    git push -q origin HEAD:refs/heads/main
+    printf 'name: a2\n' > .github/workflows/a.yml
+    git commit -q -am "workflow change on main"
+    git push -q origin HEAD:refs/heads/main
+    git reset -q --hard HEAD^
+  )
+  cat > "${CASE}/origin.git/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+while read old new ref; do
+  case "${ref}" in
+    refs/tags/*)
+      want="$(git rev-parse "refs/heads/main:.github/workflows")"
+      got="$(git rev-parse "${new}:.github/workflows" 2>/dev/null || true)"
+      if [ "${want}" != "${got}" ]; then
+        echo "refusing to allow a GitHub App to create or update workflow \`.github/workflows/a.yml\` without \`workflows\` permission" >&2
+        exit 1
+      fi ;;
+  esac
+done
+exit 0
+HOOK
+  chmod +x "${CASE}/origin.git/hooks/pre-receive"
+}
+
 expect_output() {
   got="$(output_value "${2}")"
   if [ "${got}" = "${3}" ]; then
@@ -140,6 +231,8 @@ run_split "${CORE_GATEWAY}"
 expect_success "two modules exit 0"
 expect_tags "two modules push build tags" "build/core.${DAY}.001 build/gateway.${DAY}.001"
 expect_output "two modules builds output" builds "core.${DAY}.001,gateway.${DAY}.001"
+expect_gh_calls "two modules dispatch build.yml once per tag" "workflow run build.yml --ref build/core.${DAY}.001|workflow run build.yml --ref build/gateway.${DAY}.001"
+expect_dispatch_after_push "two modules dispatch only after the tag is on the remote"
 core_line="$(grep -nF "core.${DAY}.001" "${CASE}/log" | head -n 1 | cut -d: -f1 || true)"
 gateway_line="$(grep -nF "gateway.${DAY}.001" "${CASE}/log" | head -n 1 | cut -d: -f1 || true)"
 if [ -n "${core_line}" ] && [ -n "${gateway_line}" ] && [ "${core_line}" -lt "${gateway_line}" ]; then
@@ -160,6 +253,7 @@ setup nothing
 run_split "${NONE}"
 expect_success "nothing to build exit 0"
 expect_tags "nothing to build pushes nothing" ""
+expect_gh_calls "nothing to build dispatches nothing" ""
 expect_log "nothing to build message" "nothing to build"
 if grep -qF "nothing to build" "${CASE}/summary"; then pass "nothing to build summary"; else fail "nothing to build summary: $(cat "${CASE}/summary")"; fi
 
@@ -171,6 +265,7 @@ run_split "${ONLY_CORE}"
 expect_success "reserved build tag exit 0"
 expect_tags "reserved build tag pushes .002" "build/core.${DAY}.001 build/core.${DAY}.002"
 expect_output "reserved build tag builds output" builds "core.${DAY}.002"
+expect_gh_calls "reserved build tag dispatches the .002 tag only" "workflow run build.yml --ref build/core.${DAY}.002"
 after="$(git -C "${CASE}/origin.git" rev-parse "build/core.${DAY}.001")"
 if [ "${before}" = "${after}" ]; then pass "existing build tag is not overwritten"; else fail "existing build tag is not overwritten: ${before} -> ${after}"; fi
 
@@ -181,6 +276,7 @@ run_split "${ONLY_CORE}"
 expect_success "release tag exit 0"
 expect_tags "release tag pushes .002" "build/core.${DAY}.002"
 expect_output "release tag builds output" builds "core.${DAY}.002"
+expect_gh_calls "release tag dispatches the .002 tag only" "workflow run build.yml --ref build/core.${DAY}.002"
 
 echo "# e: rejected push fails the module, other modules still go"
 setup rejected
@@ -199,6 +295,7 @@ expect_failure "rejected core exits non-zero"
 expect_tags "rejected core still pushes gateway" "build/gateway.${DAY}.001"
 expect_log_line "rejected core error cites core" "::error::" "core"
 expect_output "rejected core builds output lists only gateway" builds "gateway.${DAY}.001"
+expect_gh_calls "rejected core dispatches only gateway and never heals" "workflow run build.yml --ref build/gateway.${DAY}.001"
 if grep -F "::error::" "${CASE}/log" | grep -qF "gateway"; then
   fail "rejected core error does not cite gateway: $(cat "${CASE}/log")"
 else
@@ -220,8 +317,17 @@ setup no-token
 TOKEN="" run_split "${ONLY_CORE}"
 unset TOKEN
 expect_failure "missing token exits non-zero"
-expect_log "missing token message" "missing token"
+expect_log "missing token message" "::error::missing token: GH_TOKEN is not set"
 expect_tags "missing token pushes nothing" ""
+expect_gh_calls "missing token dispatches nothing" ""
+
+echo "# g2: the legacy PAT variable is not a token"
+setup legacy-token
+TOKEN="" LEGACY="pat" run_split "${ONLY_CORE}"
+unset TOKEN LEGACY
+expect_failure "GH_PIPELINES_TOKEN alone exits non-zero"
+expect_log "GH_PIPELINES_TOKEN alone reports GH_TOKEN" "::error::missing token: GH_TOKEN is not set"
+expect_tags "GH_PIPELINES_TOKEN alone pushes nothing" ""
 
 echo "# h: a lost race is retried and names are read from REMOTE_URL, not origin"
 setup race
@@ -251,6 +357,7 @@ expect_success "lost race exit 0"
 got_tags="$(git -C "${CASE}/origin.git" tag -l | sort | tr '\n' ' ' | sed 's/ $//')"
 if [ "${got_tags}" = "build/core.${DAY}.001 build/core.${DAY}.002" ]; then pass "lost race pushes .002 after .001 was taken"; else fail "lost race pushes .002 after .001 was taken: '${got_tags}'"; fi
 expect_output "lost race builds output" builds "core.${DAY}.002"
+expect_gh_calls "lost race dispatches only the accepted tag" "workflow run build.yml --ref build/core.${DAY}.002"
 expect_log "lost race reports the rejected attempt" "was not accepted"
 if [ -z "$(git -C "${CASE}/elsewhere.git" tag -l)" ]; then pass "origin remote is untouched"; else fail "origin remote is untouched"; fi
 if [ "$(git -C "${CASE}/work" tag -l)" = "build/core.${DAY}.002" ]; then pass "rejected local tag is removed"; else fail "rejected local tag is removed: $(git -C "${CASE}/work" tag -l)"; fi
@@ -262,12 +369,57 @@ run_split "${CORE_GATEWAY}"
 expect_failure "uncreatable tag exits non-zero"
 expect_tags "uncreatable gateway tag still pushes core" "build/core.${DAY}.001"
 expect_output "uncreatable gateway tag builds output lists only core" builds "core.${DAY}.001"
+expect_gh_calls "uncreatable gateway tag dispatches only core" "workflow run build.yml --ref build/core.${DAY}.001"
 expect_log_line "uncreatable gateway tag error cites gateway" "::error::" "gateway"
 expect_log "uncreatable gateway tag is reported" "could not create build/gateway.${DAY}.001"
 if grep -F "::error::" "${CASE}/log" | grep -qF "core"; then
   fail "uncreatable gateway tag error does not cite core: $(cat "${CASE}/log")"
 else
   pass "uncreatable gateway tag error does not cite core"
+fi
+
+echo "# j: a workflow change on main refuses the tag and heals once"
+HEAL_SHA="1111111111111111111111111111111111111111"
+setup_workflow_race workflow-race
+HEAL="${HEAL_SHA}" run_split "${CORE_GATEWAY}"
+unset HEAL
+expect_success "workflow refusal exits 0"
+expect_tags "workflow refusal creates no build tag" ""
+expect_gh_calls "workflow refusal dispatches main.yml once with the base" "workflow run main.yml --ref main -f base=${HEAL_SHA}"
+expect_summary "workflow refusal is reported as superseded" "superseded"
+expect_log "workflow refusal names the superseded module" "superseded"
+got_builds="$(output_value builds)"
+case "${got_builds}" in
+  *core*|*gateway*) fail "workflow refusal builds output lists no module: '${got_builds}'" ;;
+  *) pass "workflow refusal builds output lists no module" ;;
+esac
+if [ -z "$(git -C "${CASE}/work" tag -l)" ]; then pass "workflow refusal leaves no local tag"; else fail "workflow refusal leaves no local tag: $(git -C "${CASE}/work" tag -l)"; fi
+
+echo "# k: heal without a base omits the input"
+setup_workflow_race workflow-race-no-base
+run_split "${ONLY_CORE}"
+expect_success "workflow refusal without base exits 0"
+expect_gh_calls "workflow refusal without base dispatches main.yml with no -f base" "workflow run main.yml --ref main"
+expect_tags "workflow refusal without base creates no build tag" ""
+
+echo "# l: the workflow refusal is not retried"
+setup_workflow_race workflow-race-once
+HEAL="${HEAL_SHA}" run_split "${ONLY_CORE}"
+unset HEAL
+if [ "$(grep -c 'main.yml' "${CASE}/ghcalls")" -eq 1 ]; then pass "heal is dispatched exactly once"; else fail "heal is dispatched exactly once: $(cat "${CASE}/ghcalls")"; fi
+if [ "$(grep -c 'workflow run build.yml' "${CASE}/ghcalls")" -eq 0 ]; then pass "no build is dispatched on a workflow refusal"; else fail "no build is dispatched on a workflow refusal: $(cat "${CASE}/ghcalls")"; fi
+
+echo "# m: a failed build dispatch fails the module"
+setup dispatch-fails
+FAIL_ON="build/core" run_split "${CORE_GATEWAY}"
+unset FAIL_ON
+expect_failure "failed dispatch exits non-zero"
+expect_log "failed dispatch is reported" "::error::could not start build.yml for build/core.${DAY}.001"
+expect_gh_calls "failed dispatch does not stop the other module" "workflow run build.yml --ref build/core.${DAY}.001|workflow run build.yml --ref build/gateway.${DAY}.001"
+if grep -F "::error::" "${CASE}/log" | grep -qF "gateway"; then
+  fail "failed dispatch error does not cite gateway: $(cat "${CASE}/log")"
+else
+  pass "failed dispatch error does not cite gateway"
 fi
 
 echo
