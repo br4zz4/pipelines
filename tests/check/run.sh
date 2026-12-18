@@ -109,6 +109,7 @@ expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/download-arti
 expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/setup-node@v4 targets Node 20; use actions/setup-node@v6$'
 expect_violation bad-contents-write-outside-release build.yml 'build.yml#image'
 expect_violation bad-contents-write-main-detect main.yml 'main.yml#detect'
+expect_violation bad-token-reference build.yml 'build.yml.*GH_PIPELINES_TOKEN'
 
 run_consumer() {
   name="${1}"
