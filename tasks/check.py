@@ -147,10 +147,24 @@ def check_uses(origin, uses, with_keys, secret_keys=None):
         check_action(origin, uses, with_keys)
 
 
+WRITE_ALLOWED = {("main.yml", "split"), ("build.yml", "build"), ("build.yml", "release")}
+
+
+def contents_write_problems(origin, jobs):
+    found = []
+    for job_id, job in jobs.items():
+        permissions = job.get("permissions")
+        if isinstance(permissions, dict) and permissions.get("contents") == "write" and (origin, job_id) not in WRITE_ALLOWED:
+            found.append(f"{origin}#{job_id}: contents: write is only allowed in the split, build and release jobs")
+    return found
+
+
 def check_workflow(path):
     origin = os.path.relpath(path, ROOT)
     node = load(path)
     jobs = node.get("jobs") or {}
+    if os.path.basename(path).removesuffix(".yml") not in STANDARD_NAMES:
+        problems.extend(contents_write_problems(os.path.basename(path), jobs))
     job_keys = {job_id: set((job.get("outputs") or {}).keys()) for job_id, job in jobs.items()}
     for job_id, job in jobs.items():
         where = f"{origin}#{job_id}"
@@ -251,6 +265,7 @@ def standard_problems(path):
         return [f"{origin}: invalid YAML ({str(error).splitlines()[0]})"]
     problems = node20_problems(origin, text)
     jobs = node.get("jobs") or {}
+    problems += contents_write_problems(origin, jobs)
     if origin != "deploy.yml" and "_RESTRICTED" in text:
         problems.append(f"{origin}: a restricted ward key is mentioned outside deploy.yml")
     for job_id, job in jobs.items():
