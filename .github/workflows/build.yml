@@ -101,15 +101,16 @@ on:
 
 permissions:
   contents: read
-  id-token: write
-  checks: read
-  pull-requests: read
 
 jobs:
   reuse-code:
     name: reuse / code
     runs-on: ${{ inputs.runner_small }}
     timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     outputs:
       lint: ${{ steps.reuse.outputs.lint }}
       audit: ${{ steps.reuse.outputs.audit }}
@@ -129,6 +130,10 @@ jobs:
     name: reuse / infra
     runs-on: ${{ inputs.runner_small }}
     timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     outputs:
       validate: ${{ steps.reuse.outputs.validate }}
       plan: ${{ steps.reuse.outputs.plan }}
@@ -147,6 +152,9 @@ jobs:
     name: code
     needs: reuse-code
     if: ${{ inputs.code == 'true' }}
+    permissions:
+      contents: read
+      id-token: write
     uses: br4zz4/pipelines/.github/workflows/code.yml@v3
     with:
       module: ${{ inputs.module }}
@@ -167,6 +175,9 @@ jobs:
     name: infra
     needs: reuse-infra
     if: ${{ inputs.infra == 'true' }}
+    permissions:
+      contents: read
+      id-token: write
     uses: br4zz4/pipelines/.github/workflows/infra.yml@v3
     with:
       module: ${{ inputs.module }}
@@ -185,6 +196,9 @@ jobs:
     if: ${{ !failure() && !cancelled() && needs.reuse-code.result == 'success' && needs.reuse-infra.result == 'success' }}
     runs-on: ${{ inputs.runner_large }}
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -210,6 +224,9 @@ jobs:
     if: ${{ !failure() && !cancelled() && needs.image.result == 'success' }}
     runs-on: ${{ inputs.runner_small }}
     timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -218,19 +235,22 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: secrets
+        if: inputs.sentry_org != ''
         uses: br4zz4/setup-ward@v1
         with:
           vault: ${{ inputs.vault }}
           key: ${{ secrets.WARD_KEY }}
           scopes: ${{ inputs.vault }}:secrets.ci.common
       - name: stamp
+        id: stamp
         uses: br4zz4/pipelines/actions/stamp@v3
         with:
           tag: ${{ inputs.tag }}
           build_tag: build/${{ inputs.tag }}
-          token: ${{ env.GH_PIPELINES_TOKEN }}
+          token: ${{ github.token }}
+          base: ${{ inputs.base }}
       - name: sentry-release
-        if: inputs.sentry_org != ''
+        if: inputs.sentry_org != '' && steps.stamp.outputs.released == 'true'
         uses: br4zz4/pipelines/actions/sentry-release@v3
         with:
           command: release
