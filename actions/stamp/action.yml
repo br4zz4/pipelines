@@ -1,5 +1,5 @@
 name: stamp
-description: Create and push the annotated release tag, then delete the build tag that asked for it.
+description: Create and push the annotated release tag with the run token, start the deploy on it, then delete the build tag that asked for it.
 inputs:
   tag:
     description: Release tag, `<module>.YYYY-MM-DD.NNN`
@@ -9,15 +9,36 @@ inputs:
     required: false
     default: ''
   token:
-    description: PAT with the `workflow` scope (a GITHUB_TOKEN push does not trigger workflows)
+    description: 'The `GITHUB_TOKEN` of the run (`github.token`); the job needs `contents: write` and `actions: write`'
     required: true
+  base:
+    description: Commit the recovery run of `main.yml` compares from when GitHub refuses the release tag for a workflow change
+    required: false
+    default: ''
+  deploy_workflow:
+    description: Workflow dispatched on the release tag
+    required: false
+    default: deploy.yml
+  heal_workflow:
+    description: Workflow dispatched on the default branch when GitHub refuses the tag for a workflow change
+    required: false
+    default: main.yml
+outputs:
+  released:
+    description: '`true` when the release tag was published, `false` when the run was superseded by a recovery run'
+    value: ${{ steps.stamp.outputs.released }}
 runs:
   using: composite
   steps:
     - name: stamp
+      id: stamp
       shell: bash
       env:
         TAG_INPUT: ${{ inputs.tag }}
         BUILD_TAG: ${{ inputs.build_tag }}
-        GH_PIPELINES_TOKEN: ${{ inputs.token }}
+        GH_TOKEN: ${{ inputs.token }}
+        HEAL_BASE: ${{ inputs.base }}
+        DEPLOY_WORKFLOW: ${{ inputs.deploy_workflow }}
+        HEAL_WORKFLOW: ${{ inputs.heal_workflow }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: sh "${{ github.action_path }}/stamp.sh"
