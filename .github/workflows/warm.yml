@@ -38,11 +38,6 @@ on:
         required: false
         type: string
         default: ''
-      runner_production:
-        description: Runner label of the production deploy jobs
-        required: false
-        type: string
-        default: blacksmith-2vcpu-ubuntu-2404
     secrets:
       WARD_KEY:
         required: false

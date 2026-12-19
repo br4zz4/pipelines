@@ -97,11 +97,6 @@ on:
         required: false
         type: string
         default: ''
-      runner_production:
-        description: Runner label of the production deploy jobs; never a self-hosted runner
-        required: false
-        type: string
-        default: blacksmith-2vcpu-ubuntu-2404
       timeout_verify:
         description: Minutes the verify job may run before it is cancelled
         required: false
@@ -127,7 +122,7 @@ jobs:
   preflight:
     name: preflight
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
+    runs-on: ${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.runner_small }}
     timeout-minutes: ${{ inputs.timeout_steps }}
     permissions:
       contents: read
@@ -184,7 +179,7 @@ jobs:
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: preflight
     if: ${{ needs.preflight.outputs.apply == 'true' && inputs.rollback_of == '' }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
+    runs-on: ${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.runner_small }}
     timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
@@ -213,7 +208,7 @@ jobs:
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: [ preflight, apply ]
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
+    runs-on: ${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.runner_small }}
     timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
@@ -239,7 +234,7 @@ jobs:
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: [ preflight, apply ]
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
+    runs-on: ${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.runner_small }}
     timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
@@ -265,7 +260,7 @@ jobs:
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: [ preflight, apply, deployment, migrate ]
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
+    runs-on: ${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.runner_small }}
     timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
@@ -291,7 +286,7 @@ jobs:
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: [ preflight, apply, deployment, migrate, rollout ]
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
+    runs-on: ${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.runner_small }}
     timeout-minutes: ${{ inputs.timeout_verify }}
     outputs:
       url: ${{ steps.verify.outputs.url }}
@@ -327,7 +322,7 @@ jobs:
     name: record
     needs: [ preflight, apply, deployment, migrate, rollout, verify ]
     if: ${{ always() && needs.deployment.result != 'skipped' }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
+    runs-on: ${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.runner_small }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -400,7 +395,7 @@ jobs:
     name: notify
     needs: [ preflight, apply, deployment, migrate, rollout, verify, record ]
     if: ${{ always() }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'blacksmith-2vcpu-ubuntu-2404') || inputs.runner_small }}
+    runs-on: ${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.runner_small }}
     timeout-minutes: 5
     steps:
       - name: checkout

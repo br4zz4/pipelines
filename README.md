@@ -109,7 +109,7 @@ never reaches code of `v4`.
 
 ## Runners
 
-A project chooses where its jobs run with `runners` in `.github/modules.json` (`small`, `large`, `production`, and optionally `mid`; see `docs/contract.md`). The pipeline fixes the size of each job, the project maps sizes to runner labels, and a production Deploy always uses the `production` label. With `mid` declared, `test`, `regression` and `e2e` run on it while `image` stays on `large`; without it everything heavy runs on `large`. Without `runners`, `small` and `large` are GitHub-hosted `ubuntu-24.04` (free for public repositories) and `production` stays on Blacksmith. To fall back from self-hosted runners, declare `blacksmith-*` labels and render again.
+A project chooses where its jobs run with `runners` in `.github/modules.json` (`small`, `large`, and optionally `mid`; see `docs/contract.md`). The pipeline fixes the size of each job, the project maps sizes to runner labels, and a production Deploy always runs on the GitHub-hosted `ubuntu-24.04` (fixed; `runners.production` is accepted and ignored) while a staging Deploy uses `small`. With `mid` declared, `test`, `regression` and `e2e` run on it while `image` stays on `large`; without it everything heavy runs on `large`. Without `runners`, `small` and `large` are GitHub-hosted `ubuntu-24.04` (free for public repositories). To fall back from self-hosted runners, declare `blacksmith-*` labels and render again.
 
 To fall back automatically when a self-hosted scale set is full, declare `runners.fallback` for `mid` and/or `large`:
 
