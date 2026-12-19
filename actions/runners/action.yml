@@ -37,6 +37,7 @@ runs:
         app-id: ${{ env.RUNNERS_APP_ID }}
         private-key: ${{ env.RUNNERS_APP_PRIVATE_KEY }}
         owner: ${{ github.repository_owner }}
+        permission-organization-self-hosted-runners: read
 
     - name: runners
       id: runners

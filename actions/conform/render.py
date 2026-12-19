@@ -180,7 +180,7 @@ def runners_config(registry):
     if "runners" not in registry:
         return dict(DEFAULT_RUNNERS), False
     config = registry["runners"]
-    allowed = ", ".join(tuple(DEFAULT_RUNNERS) + OPTIONAL_RUNNERS)
+    allowed = ", ".join(tuple(DEFAULT_RUNNERS) + OPTIONAL_RUNNERS + ("fallback",))
     if not isinstance(config, dict):
         raise RenderError(f"runners: must be an object (keys: {allowed})")
     for key, value in config.items():
