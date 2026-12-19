@@ -203,7 +203,8 @@ PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'st
 
 
 RUNNER_EXPRESSION = re.compile(r"^\$\{\{(.*)\}\}$", re.DOTALL)
-RUNNER_INPUTS = {"runner_small", "runner_mid", "runner_large", "runner_production", "environment"}
+PRODUCTION_RUNNER = "${{inputs.environment=='production'&&'ubuntu-24.04'||inputs.runner_small}}"
+RUNNER_INPUTS = {"runner_small", "runner_mid", "runner_large", "environment"}
 EXPRESSION_INPUT = re.compile(r"inputs\.([A-Za-z0-9_]+)")
 EXPRESSION_REST = re.compile(r"inputs\.[A-Za-z0-9_]+|'[a-z0-9-]*'|==|!=|&&|\|\||[()]|\s")
 
@@ -212,14 +213,14 @@ def allowed_runner(value, declared, production=False):
     value = str(value)
     if value.startswith(("blacksmith-", "ubuntu-")) or value in declared:
         return True
+    if re.sub(r"\s+", "", value) == PRODUCTION_RUNNER:
+        return production
     expression = RUNNER_EXPRESSION.match(value.strip())
     if not expression:
         return False
     body = expression.group(1)
     names = set(EXPRESSION_INPUT.findall(body))
-    if "runner_production" in names and not production:
-        return False
-    if not names & {"runner_small", "runner_large", "runner_production"}:
+    if not names & {"runner_small", "runner_mid", "runner_large"}:
         return False
     return names <= RUNNER_INPUTS and EXPRESSION_REST.sub("", body) == ""
 
@@ -241,7 +242,7 @@ def declared_runners(directory):
     runners = registry.get("runners")
     if not isinstance(runners, dict):
         return set()
-    return {value for key, value in runners.items() if key != "production" and isinstance(value, str)}
+    return {value for key, value in runners.items() if key not in ("production", "fallback") and isinstance(value, str)}
 
 
 def node20_problems(origin, text):
