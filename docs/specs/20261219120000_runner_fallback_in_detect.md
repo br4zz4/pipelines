@@ -86,14 +86,14 @@ actions/conform/render.py
 
 # definition of done
 
-- [ ] Todo cenário de "acceptance criteria" foi validado (automatizado ou verificado com comando exato)
-- [ ] Testes automáticos passando — `test.diff` e lint locais verdes e CI do PR verde
-- [ ] Toda task do "how" executada
-- [ ] Documentação atualizada (`docs/contract.md`, `README.md`)
-- [ ] Staging: `staging: none`, passo pulado e reportado
-- [ ] Banner `FINISHED` e linha de status 🟢 como última saída
-- [ ] Sem fallback: golden checksums e fixtures `expected` inalterados
-- [ ] Testado no `ocapitaliso/ya-site` (render com `--ref` da branch, run no GitHub)
+- [x] Todo cenário de "acceptance criteria" foi validado (automatizado ou verificado com comando exato)
+- [x] Testes automáticos passando — `test.diff` e lint locais verdes e CI do PR verde
+- [x] Toda task do "how" executada
+- [x] Documentação atualizada (`docs/contract.md`, `README.md`)
+- [x] Staging: `staging: none`, passo pulado e reportado
+- [x] Banner `FINISHED` e linha de status 🟢 como última saída
+- [x] Sem fallback: golden checksums e fixtures `expected` inalterados
+- [ ] Testado no `ocapitaliso/ya-site` (render com `--ref` da branch, run no GitHub): feito até o caminho sem App (ya-site#49: detect verde, `core / code / test` com label `ocapitaliso-large`); falta o caminho com o App `runners-read` real (escolha pelo count)
 
 ## documentation
 
