@@ -155,6 +155,14 @@ else
   cat "${WORK}/out" "${WORK}/err"
 fi
 
+run_consumer bad-runner-production-input-deploy
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml#deploy' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+  pass "bad-runner-production-input-deploy"
+else
+  fail "bad-runner-production-input-deploy: inputs.runner_production must be rejected even in deploy, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
 for bad in bad-runner-production-outside-deploy bad-runner-environment-alone bad-runner-production-label; do
   run_consumer "${bad}"
   if [ "${status}" -eq 1 ] && grep -q '^::error::.*ci.yml#core' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
