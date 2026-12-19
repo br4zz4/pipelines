@@ -218,7 +218,7 @@ else
   fail "cache-local main.yml matches the expected bytes"
   diff "${CACHE_LOCAL}/expected/main.yml" "${WORK}/cache-local/main.yml" 2>&1 | head -10 || true
 fi
-if [ -f "${WORK}/cache-local/main.yml" ] && ! grep -q 'docs' "${WORK}/cache-local/main.yml"; then
+if [ -f "${WORK}/cache-local/main.yml" ] && ! grep -v 'paths-ignore' "${WORK}/cache-local/main.yml" | grep -q 'docs'; then
   pass "a module with cache local has no cache step, warm job or needs entry"
 else
   fail "a module with cache local has no cache step, warm job or needs entry"

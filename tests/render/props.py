@@ -241,6 +241,8 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
 
     if not re.search(r"branches:\s*\[\s*main\s*\]", texts["main.yml"]):
         fail("main.yml: push branches [ main ] missing")
+    if not re.search(r"paths-ignore:\s*\[\s*'docs/\*\*'\s*\]", texts["main.yml"]):
+        fail("main.yml: push paths-ignore docs/** missing")
     if "concurrency" in texts["main.yml"]:
         fail("main.yml: has concurrency")
     main_jobs = job_map("main.yml")

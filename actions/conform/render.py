@@ -628,7 +628,7 @@ def check_main_job(project, ref):
 
 
 def render_main(project, ref):
-    lines = [HEADER, "name: main", "on:", "  push:", "    branches: [ main ]", "  workflow_dispatch:", "    inputs:"]
+    lines = [HEADER, "name: main", "on:", "  push:", "    branches: [ main ]", "    paths-ignore: [ 'docs/**' ]", "  workflow_dispatch:", "    inputs:"]
     lines += ["      base:", "        type: string", "        default: ''"]
     lines += ["permissions:"]
     lines += ["  contents: read", "  id-token: write", "jobs:"]

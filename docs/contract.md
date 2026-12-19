@@ -175,6 +175,8 @@ run's `GITHUB_TOKEN`, never forced, and starts the build with `gh workflow run b
 with `GITHUB_TOKEN` does not start workflows, a `workflow_dispatch` does. A rejected push takes the next number, up to 5 tries. A module that fails does
 not stop the others; the job fails at the end naming it. No changed module is `nothing to build`.
 
+`main.yml` ignores pushes that only touch `docs/**` (`paths-ignore`), so specs and notes do not start the pipeline.
+
 `main.yml` also accepts `workflow_dispatch` with an optional `base` input: `detect` then compares `base..HEAD` (a missing or
 unknown `base` means every module changed). That is the **recovery run**: GitHub refuses a tag whose commit differs from the
 default branch tip in `.github/workflows` unless the pusher has the `workflows` permission, which `GITHUB_TOKEN` cannot have. When
