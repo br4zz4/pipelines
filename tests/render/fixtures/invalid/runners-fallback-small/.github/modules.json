@@ -1,0 +1,1 @@
+{"modules": {"core": {}}, "runners": {"small": "brazza-1vcpu", "large": "brazza-4vcpu", "fallback": {"small": {"runner": "ubuntu-24.04", "max": 2}}}}
