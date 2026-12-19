@@ -40,6 +40,10 @@ _Avoid_: runner tier, machine type, vcpu label
 The runner label every job of a production Deploy uses, set apart from the sizes so production credentials never reach a self-hosted runner; it defaults to a hosted runner.
 _Avoid_: deploy runner, secure runner
 
+**Fallback runner**:
+The hosted runner label a `mid` or `large` size takes for a whole run when, at the start of that run, its self-hosted label already holds as many registered runners as the project declared it can have; the choice is made once per run and never moves a job that is already queued.
+_Avoid_: overflow runner, backup runner, burst runner
+
 ### Workflows
 
 **Check**:
