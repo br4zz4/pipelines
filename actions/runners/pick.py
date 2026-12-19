@@ -68,6 +68,8 @@ def write(path, text):
 
 
 def reason(error):
+    if getattr(error, "code", None):
+        return f"HTTP {error.code}"
     text = str(getattr(error, "reason", None) or error)
     return " ".join(text.split())[:80] or type(error).__name__
 
