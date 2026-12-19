@@ -67,6 +67,5 @@ jobs:
       max_per_day: 0
       runner_small: brazza-1vcpu
       runner_large: brazza-4vcpu
-      runner_production: blacksmith-2vcpu-ubuntu-2404
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}

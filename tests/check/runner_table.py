@@ -3,10 +3,10 @@ import sys
 
 import yaml
 
-INPUTS = ("runner_small", "runner_large", "runner_mid", "runner_production")
-INFRA_INPUTS = ("runner_small", "runner_large", "runner_production")
+INPUTS = ("runner_small", "runner_large", "runner_mid")
+INFRA_INPUTS = ("runner_small", "runner_large")
 MID_EXPRESSION = "${{inputs.runner_mid||inputs.runner_large}}"
-DEPLOY_EXPRESSION = "${{inputs.environment=='production'&&(inputs.runner_production||'blacksmith-2vcpu-ubuntu-2404')||inputs.runner_small}}"
+DEPLOY_EXPRESSION = "${{inputs.environment=='production'&&'ubuntu-24.04'||inputs.runner_small}}"
 TABLE = {
     "code": {"lint": "small", "audit": "small", "test": "mid"},
     "infra": {"validate": "small", "plan": "small"},
@@ -43,6 +43,8 @@ def check(directory):
                 continue
             if spec.get("type") != "string" or spec.get("required"):
                 problems.append(f"{name}.yml: input {key} must be an optional string")
+        if "runner_production" in declared:
+            problems.append(f"{name}.yml: input runner_production must not be declared")
         jobs = document["jobs"]
         if name == "deploy":
             for job_id in DEPLOY_JOBS:

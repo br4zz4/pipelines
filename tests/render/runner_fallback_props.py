@@ -11,7 +11,7 @@ DYNAMIC = {
 }
 SOURCE = {"pr.yml": "detect", "main.yml": "detect", "build.yml": "target", "promote.yml": "target"}
 WITH_JOB = ("pr.yml", "main.yml", "build.yml", "promote.yml")
-STATIC = {"runner_small": "brazza-1vcpu", "runner_production": "blacksmith-2vcpu-ubuntu-2404"}
+STATIC = {"runner_small": "brazza-1vcpu"}
 STATIC_SIZES = {"runner_mid": "brazza-2vcpu", "runner_large": "brazza-4vcpu"}
 PICK = {
     "mid": "mid brazza-2vcpu blacksmith-2vcpu-ubuntu-2404 6",

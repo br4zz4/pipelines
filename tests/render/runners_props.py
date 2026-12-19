@@ -5,7 +5,7 @@ import sys
 import yaml
 
 CALLERS = ("pr.yml", "main.yml", "build.yml", "deploy.yml", "promote.yml")
-RUNNER_INPUTS = ["runner_small", "runner_large", "runner_production"]
+RUNNER_INPUTS = ["runner_small", "runner_large"]
 
 
 def load(directory, name):
@@ -28,8 +28,8 @@ def runs_on(directory, expected):
     return 0
 
 
-def with_inputs(directory, small, large, production):
-    expected = [small, large, production]
+def with_inputs(directory, small, large):
+    expected = [small, large]
     calls = 0
     for name in CALLERS:
         text = open(os.path.join(directory, name), encoding="utf-8").read()
@@ -39,8 +39,8 @@ def with_inputs(directory, small, large, production):
                 continue
             calls += 1
             keys = list((job.get("with") or {}).keys())
-            if keys[-3:] != RUNNER_INPUTS:
-                print(f"{name}#{job_id}: with keys end in {keys[-3:]}, expected {RUNNER_INPUTS}")
+            if keys[-2:] != RUNNER_INPUTS:
+                print(f"{name}#{job_id}: with keys end in {keys[-2:]}, expected {RUNNER_INPUTS}")
                 return 1
             values = [str(job["with"][key]) for key in RUNNER_INPUTS]
             if values != expected:
@@ -64,7 +64,7 @@ def main():
     if command == "runs-on":
         return runs_on(sys.argv[2], sys.argv[3])
     if command == "with":
-        return with_inputs(*sys.argv[2:6])
+        return with_inputs(*sys.argv[2:5])
     return 2
 
 

@@ -809,10 +809,10 @@ cp -R "${FIXTURES}/promote/.ward" "${WORK}/hosted-call/.ward"
 printf '{"modules": {"core": {}}, "promote": {"max_per_day": 3}, "runners": {}}\n' > "${WORK}/hosted-call/.github/modules.json"
 "${PY}" "${RENDER}" --root "${WORK}/hosted-call" --out "${WORK}/hosted-call-out" >/dev/null 2>&1 || true
 if [ -f "${WORK}/hosted-call-out/pr.yml" ] \
-  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/hosted-call-out" ubuntu-24.04 ubuntu-24.04 blacksmith-2vcpu-ubuntu-2404; then
-  pass "empty runners passes ubuntu-24.04 small and large, blacksmith production"
+  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/hosted-call-out" ubuntu-24.04 ubuntu-24.04; then
+  pass "empty runners passes ubuntu-24.04 small and large"
 else
-  fail "empty runners passes ubuntu-24.04 small and large, blacksmith production"
+  fail "empty runners passes ubuntu-24.04 small and large"
 fi
 
 echo "# runners: declared small and large"
@@ -835,15 +835,15 @@ if ! grep -rq 'runs-on: blacksmith' "${WORK}/runners"; then
 else
   fail "no generated job keeps a blacksmith runs-on"
 fi
-if "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners" brazza-2gb brazza-6gb blacksmith-2vcpu-ubuntu-2404; then
-  pass "every reusable call ends its with: in runner_small, runner_large, runner_production (production defaults)"
+if "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners" brazza-2gb brazza-6gb; then
+  pass "every reusable call ends its with: in runner_small, runner_large"
 else
-  fail "every reusable call ends its with: in runner_small, runner_large, runner_production (production defaults)"
-  "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners" brazza-2gb brazza-6gb blacksmith-2vcpu-ubuntu-2404 || true
+  fail "every reusable call ends its with: in runner_small, runner_large"
+  "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners" brazza-2gb brazza-6gb || true
 fi
 if grep -q '^      runner_small: brazza-2gb$' "${WORK}/runners/build.yml" \
   && grep -q '^      runner_large: brazza-6gb$' "${WORK}/runners/build.yml" \
-  && grep -q '^      runner_production: blacksmith-2vcpu-ubuntu-2404$' "${WORK}/runners/deploy.yml"; then
+  && ! grep -rq 'runner_production' "${WORK}/runners"; then
   pass "runner inputs are written as plain scalars"
 else
   fail "runner inputs are written as plain scalars"
@@ -855,14 +855,15 @@ else
   fail "runners render is deterministic"
 fi
 
-echo "# runners: production declared"
+echo "# runners: production is accepted and ignored"
 "${PY}" "${RENDER}" --root "${FIXTURES}/runners-explicit" --out "${WORK}/runners-explicit" >/dev/null 2>&1 || true
 if [ -f "${WORK}/runners-explicit/pr.yml" ] \
   && "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/runners-explicit" brazza-2gb \
-  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners-explicit" brazza-2gb brazza-6gb blacksmith-4vcpu-ubuntu-2404; then
-  pass "declared production reaches runner_production"
+  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners-explicit" brazza-2gb brazza-6gb \
+  && ! grep -rq "runner_production\|blacksmith-4vcpu" "${WORK}/runners-explicit"; then
+  pass "declared production is ignored and never reaches the calls"
 else
-  fail "declared production reaches runner_production"
+  fail "declared production is ignored and never reaches the calls"
 fi
 
 echo "# runners: only small declared fills the defaults"
@@ -871,10 +872,10 @@ cp -R "${RUNNERS}/.ward" "${WORK}/runners-small/.ward"
 printf '{"modules": {"core": {}}, "promote": {"max_per_day": 3}, "runners": {"small": "brazza-2gb"}}\n' > "${WORK}/runners-small/.github/modules.json"
 "${PY}" "${RENDER}" --root "${WORK}/runners-small" --out "${WORK}/runners-small-out" >/dev/null 2>&1 || true
 if [ -f "${WORK}/runners-small-out/pr.yml" ] \
-  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners-small-out" brazza-2gb ubuntu-24.04 blacksmith-2vcpu-ubuntu-2404; then
-  pass "missing large and production fall back to the defaults"
+  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners-small-out" brazza-2gb ubuntu-24.04; then
+  pass "missing large falls back to the default"
 else
-  fail "missing large and production fall back to the defaults"
+  fail "missing large falls back to the default"
 fi
 
 echo "# runners: --ref does not touch runners"
@@ -888,7 +889,7 @@ else
 fi
 
 echo "# invalid runners config"
-for case in runners-unknown-key runners-empty-value runners-non-string runners-not-object runners-bad-chars runners-production-selfhosted; do
+for case in runners-unknown-key runners-empty-value runners-non-string runners-not-object runners-bad-chars; do
   status=0
   "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
     >/dev/null 2>"${WORK}/err-${case}" || status=$?
@@ -898,16 +899,18 @@ for case in runners-unknown-key runners-empty-value runners-non-string runners-n
     fail "invalid ${case} exits 2 with 'render: runners:' (status=${status}: $(head -n 1 "${WORK}/err-${case}"))"
   fi
 done
-if grep -q 'small' "${WORK}/err-runners-unknown-key" && grep -q 'large' "${WORK}/err-runners-unknown-key" && grep -q 'production' "${WORK}/err-runners-unknown-key"; then
+if grep -q 'small' "${WORK}/err-runners-unknown-key" && grep -q 'large' "${WORK}/err-runners-unknown-key" && grep -q 'mid' "${WORK}/err-runners-unknown-key" && ! grep -q 'production' "${WORK}/err-runners-unknown-key"; then
   pass "unknown runners key names the accepted keys"
 else
   fail "unknown runners key names the accepted keys"
 fi
 
-if grep -qi 'production' "${WORK}/err-runners-production-selfhosted" && grep -qi 'hosted' "${WORK}/err-runners-production-selfhosted"; then
-  pass "self-hosted production runner error names production and hosted"
+status=0
+"${PY}" "${RENDER}" --root "${FIXTURES}/runners-production-selfhosted" --out "${WORK}/prod-selfhosted" >/dev/null 2>"${WORK}/err-prod-selfhosted" || status=$?
+if [ "${status}" -eq 0 ] && [ -f "${WORK}/prod-selfhosted/pr.yml" ] && ! grep -rq 'runner_production\|brazza-2gb' "${WORK}/prod-selfhosted" && [ ! -s "${WORK}/err-prod-selfhosted" ]; then
+  pass "self-hosted runners.production renders with exit 0 and is ignored"
 else
-  fail "self-hosted production runner error names production and hosted"
+  fail "self-hosted runners.production renders with exit 0 and is ignored (status=${status})"
 fi
 
 echo "# agent: the key is accepted and ignored"
@@ -967,8 +970,8 @@ check "runner-mid render is deterministic" sh -c '[ -f "$1/pr.yml" ] && diff -r 
 check "without mid no workflow mentions runner_mid" sh -c '[ -f "$1/pr.yml" ] && ! grep -rq runner_mid "$1"' sh "${WORK}/nomid"
 check "without mid the render is byte for byte the expected one" \
   sh -c '[ -f "$1/pr.yml" ] && for f in pr.yml main.yml build.yml deploy.yml promote.yml; do cmp -s "$1/$f" "$2/expected/$f" || exit 1; done' sh "${WORK}/nomid" "${NOMID}"
-check "without mid the calls still end in runner_small, runner_large, runner_production" \
-  "${PY}" "${HERE}/runners_props.py" with "${WORK}/nomid" brazza-1vcpu brazza-4vcpu blacksmith-2vcpu-ubuntu-2404
+check "without mid the calls still end in runner_small, runner_large" \
+  "${PY}" "${HERE}/runners_props.py" with "${WORK}/nomid" brazza-1vcpu brazza-4vcpu
 
 mkdir -p "${WORK}/mid-only/.github"
 cp -R "${MID}/.ward" "${WORK}/mid-only/.ward"
@@ -980,23 +983,23 @@ mkdir -p "${WORK}/mid-self/.github"
 cp -R "${MID}/.ward" "${WORK}/mid-self/.ward"
 printf '{"modules": {"core": {}}, "runners": {"mid": "brazza-2vcpu", "production": "ubuntu-24.04"}}\n' > "${WORK}/mid-self/.github/modules.json"
 "${PY}" "${RENDER}" --root "${WORK}/mid-self" --out "${WORK}/mid-self-out" >/dev/null 2>&1 || true
-check "self-hosted mid is allowed next to a hosted production" \
-  sh -c '[ -f "$1/deploy.yml" ] && grep -q "^      runner_production: ubuntu-24.04$" "$1/deploy.yml" && grep -q "^      runner_mid: brazza-2vcpu$" "$1/deploy.yml"' sh "${WORK}/mid-self-out"
+check "self-hosted mid is allowed next to an ignored production" \
+  sh -c '[ -f "$1/deploy.yml" ] && ! grep -q "runner_production" "$1/deploy.yml" && grep -q "^      runner_mid: brazza-2vcpu$" "$1/deploy.yml"' sh "${WORK}/mid-self-out"
 
 mkdir -p "${WORK}/mid-prod/.github"
 cp -R "${MID}/.ward" "${WORK}/mid-prod/.ward"
 printf '{"modules": {"core": {}}, "runners": {"mid": "brazza-2vcpu", "production": "brazza-2vcpu"}}\n' > "${WORK}/mid-prod/.github/modules.json"
 status=0
 "${PY}" "${RENDER}" --root "${WORK}/mid-prod" --out "${WORK}/mid-prod-out" >/dev/null 2>"${WORK}/err-mid-prod" || status=$?
-check "mid never makes a self-hosted production runner valid" \
-  sh -c '[ "$1" -eq 2 ] && grep -qi hosted "$2"' sh "${status}" "${WORK}/err-mid-prod"
+check "mid next to a self-hosted production still renders and ignores production" \
+  sh -c '[ "$1" -eq 0 ] && [ -f "$3/deploy.yml" ] && ! grep -q "runner_production" "$3/deploy.yml" && grep -q "^      runner_mid: brazza-2vcpu$" "$3/deploy.yml"' sh "${status}" "${WORK}/err-mid-prod" "${WORK}/mid-prod-out"
 
 status=0
 "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-mid-bad-chars" --out "${WORK}/inv-mid" >/dev/null 2>"${WORK}/err-mid-bad" || status=$?
 check "invalid mid label exits 2 with 'render: runners:' and mentions mid" \
   sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners:" && head -n 1 "$2" | grep -q mid && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-mid-bad" "${WORK}/inv-mid"
-check "unknown runners key lists small, large, production, mid" \
-  sh -c 'grep -q "small, large, production, mid" "$1"' sh "${WORK}/err-runners-unknown-key"
+check "unknown runners key lists small, large, mid, fallback" \
+  sh -c 'grep -q "small, large, mid, fallback" "$1"' sh "${WORK}/err-runners-unknown-key"
 
 echo "# runners: the reusable workflows take runner_mid"
 for wf in code build promote; do
@@ -1018,7 +1021,7 @@ fb_status=0
 "${PY}" "${RENDER}" --root "${FB}" --out "${WORK}/fb" >/dev/null 2>"${WORK}/err-fb" || fb_status=$?
 check "runner-fallback fixture renders the five workflows with exit 0" \
   sh -c '[ "$1" -eq 0 ] && [ "$(ls "$2" | tr "\n" " ")" = "build.yml deploy.yml main.yml pr.yml promote.yml " ]' sh "${fb_status}" "${WORK}/fb"
-check "detect and target carry the runners step and outputs, dynamic calls read needs.detect|target, static small, production and infra, no runners job and gates do not wait" \
+check "detect and target carry the runners step and outputs, dynamic calls read needs.detect|target, static small and infra, no runners job and gates do not wait" \
   fb_props both "${WORK}/fb" has_warranty "${FB_KEY}"
 check "deploy.yml has no runners job and no needs.runners" \
   sh -c '[ -f "$1/deploy.yml" ] && ! grep -q "needs.runners" "$1/deploy.yml" && ! grep -q "^  runners:" "$1/deploy.yml"' sh "${WORK}/fb"
