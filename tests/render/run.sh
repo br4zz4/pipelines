@@ -899,7 +899,7 @@ for case in runners-unknown-key runners-empty-value runners-non-string runners-n
     fail "invalid ${case} exits 2 with 'render: runners:' (status=${status}: $(head -n 1 "${WORK}/err-${case}"))"
   fi
 done
-if grep -q 'small' "${WORK}/err-runners-unknown-key" && grep -q 'large' "${WORK}/err-runners-unknown-key" && grep -q 'production' "${WORK}/err-runners-unknown-key"; then
+if grep -q 'small' "${WORK}/err-runners-unknown-key" && grep -q 'large' "${WORK}/err-runners-unknown-key" && grep -q 'mid' "${WORK}/err-runners-unknown-key" && ! grep -q 'production' "${WORK}/err-runners-unknown-key"; then
   pass "unknown runners key names the accepted keys"
 else
   fail "unknown runners key names the accepted keys"
@@ -998,8 +998,8 @@ status=0
 "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-mid-bad-chars" --out "${WORK}/inv-mid" >/dev/null 2>"${WORK}/err-mid-bad" || status=$?
 check "invalid mid label exits 2 with 'render: runners:' and mentions mid" \
   sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners:" && head -n 1 "$2" | grep -q mid && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-mid-bad" "${WORK}/inv-mid"
-check "unknown runners key lists small, large, production, mid" \
-  sh -c 'grep -q "small, large, production, mid" "$1"' sh "${WORK}/err-runners-unknown-key"
+check "unknown runners key lists small, large, mid, fallback" \
+  sh -c 'grep -q "small, large, mid, fallback" "$1"' sh "${WORK}/err-runners-unknown-key"
 
 echo "# runners: the reusable workflows take runner_mid"
 for wf in code build promote; do
