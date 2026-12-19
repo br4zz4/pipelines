@@ -184,6 +184,8 @@ def runners_config(registry):
     if not isinstance(config, dict):
         raise RenderError(f"runners: must be an object (keys: {allowed})")
     for key, value in config.items():
+        if key == "fallback":
+            continue
         if key not in DEFAULT_RUNNERS and key not in OPTIONAL_RUNNERS:
             raise RenderError(f"runners: unknown key '{key}' (allowed: {allowed})")
         if not isinstance(value, str) or not RUNNER_LABEL.match(value):
@@ -191,7 +193,7 @@ def runners_config(registry):
     production = config.get("production")
     if production is not None and not production.startswith(HOSTED_PREFIXES):
         raise RenderError("runners: production must be a hosted runner (blacksmith-* or ubuntu-*), never a self-hosted label")
-    return {**DEFAULT_RUNNERS, **config}, True
+    return {**DEFAULT_RUNNERS, **{k: v for k, v in config.items() if k != "fallback"}}, True
 
 
 def environments_config(registry):
