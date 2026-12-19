@@ -111,6 +111,17 @@ never reaches code of `v4`.
 
 A project chooses where its jobs run with `runners` in `.github/modules.json` (`small`, `large`, `production`, and optionally `mid`; see `docs/contract.md`). The pipeline fixes the size of each job, the project maps sizes to runner labels, and a production Deploy always uses the `production` label. With `mid` declared, `test`, `regression` and `e2e` run on it while `image` stays on `large`; without it everything heavy runs on `large`. Without `runners`, `small` and `large` are GitHub-hosted `ubuntu-24.04` (free for public repositories) and `production` stays on Blacksmith. To fall back from self-hosted runners, declare `blacksmith-*` labels and render again.
 
+To fall back automatically when a self-hosted scale set is full, declare `runners.fallback` for `mid` and/or `large`:
+
+```json
+"runners": {
+  "large": "brazza-large",
+  "fallback": { "large": { "runner": "blacksmith-4vcpu-ubuntu-2404", "max": 3 } }
+}
+```
+
+The generated `pr`, `main`, `build` and `promote` workflows get a `runners` job that counts, once per run, the runners of the org carrying the `large` label; at `max` or more the run uses the fallback runner, otherwise the self-hosted one. Cold starts and a pool shared with other sizes are not seen. It needs the GitHub App `runners-read` (org permission *Self-hosted runners: read*, installed in the org) with `RUNNERS_APP_ID` and `RUNNERS_APP_PRIVATE_KEY` in the ward scope `<vault>:secrets.ci.runners`; if the API fails the run keeps the self-hosted labels and warns.
+
 ## Tool caches
 
 Every check hook (`lint`, `audit`, `test`, `build`, `regression`, `e2e`, `validate`, `plan`) starts with the standard cache
