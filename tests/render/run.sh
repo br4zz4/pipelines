@@ -299,16 +299,22 @@ else
   fail "--ref v1-beta rewrites every reference in promote.yml"
 fi
 if [ -f "${WORK}/promote/promote.yml" ] \
-  && grep -q 'group: promote-${{ needs.target.outputs.module }}' "${WORK}/promote/promote.yml" \
-  && grep -q 'cancel-in-progress: true' "${WORK}/promote/promote.yml" \
+  && grep -q 'group: promote-${{ needs.target.outputs.module }}-${{ needs.target.outputs.tag }}' "${WORK}/promote/promote.yml" \
+  && grep -q 'cancel-in-progress: false' "${WORK}/promote/promote.yml" \
   && grep -q '^  workflow_dispatch:$' "${WORK}/promote/promote.yml" \
   && grep -q '^run-name: promote · ${{ inputs.tag }}$' "${WORK}/promote/promote.yml" \
   && grep -q '^          tag: ${{ inputs.tag }}$' "${WORK}/promote/promote.yml" \
   && ! grep -q 'workflow_run' "${WORK}/promote/promote.yml" \
   && ! grep -q '^    if:' "${WORK}/promote/promote.yml"; then
-  pass "promote.yml is dispatch-only and keeps the per-module concurrency"
+  pass "promote.yml is dispatch-only and keeps the per-release concurrency"
 else
-  fail "promote.yml is dispatch-only and keeps the per-module concurrency"
+  fail "promote.yml is dispatch-only and keeps the per-release concurrency"
+fi
+if awk '/^  promote:$/{b=1} b&&/group:/{print; exit}' "${WORK}/promote/promote.yml" | grep -q 'needs.target.outputs.tag' \
+  && awk '/^  promote:$/{b=1} b&&/cancel-in-progress:/{print $2; exit}' "${WORK}/promote/promote.yml" | grep -qx false; then
+  pass "promote.yml promote job groups by module and tag without cancelling"
+else
+  fail "promote.yml promote job groups by module and tag without cancelling"
 fi
 if grep -q 'require_promoted: ${{ !inputs.force }}' "${WORK}/promote/deploy.yml" \
   && grep -q 'promote_enabled: true' "${WORK}/promote/deploy.yml" \

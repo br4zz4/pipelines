@@ -281,7 +281,7 @@ workflow_dispatch(tag) ─► target ─► promote.yml: regression ∥ e2e ─�
   `promote.yml` has no `workflow_run` trigger: `workflow_dispatch` is the only way in.
 - `target` reads the `tag` input, checks its shape and module, and takes the
   `release_url` from the green staging record; without one it fails with `verify wrote no release_url for <tag>`.
-- `regression` and `e2e` run in parallel; the concurrency group `promote-<module>` cancels a run in progress.
+- `regression` and `e2e` run in parallel. The concurrency group is `promote-<module>-<tag>` with `cancel-in-progress: false`: a promote never cancels another, each release runs in its own group, and the `superseded` check below discards the older one when a newer release is already green in staging.
 - `promote` runs only when both passed, and the first match wins: `superseded` (the newest green release in staging is
   not this tag, or production already runs a newer one, compared as date then integer `NNN`), `capped` (`max_per_day`
   releases promoted in the last 24 hours) or `promoted`: it records a `promoted` deployment (payload `{module, tag}`)
