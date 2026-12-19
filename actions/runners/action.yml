@@ -1,0 +1,47 @@
+name: runners
+description: Picks, once per run, the runner label of each size that has a fallback; the self-hosted one while the org has room, the hosted fallback when its scale set is full.
+inputs:
+  vault:
+    description: Ward namespace of the project
+    required: true
+  key:
+    description: Key of the default vault; empty skips the token and keeps the self-hosted labels
+    default: ''
+  pick:
+    description: 'One line per size, `<size> <self-hosted label> <fallback label> <max>`'
+    required: true
+outputs:
+  mid:
+    description: Runner label chosen for the mid size; empty when mid has no fallback
+    value: ${{ steps.runners.outputs.mid }}
+  large:
+    description: Runner label chosen for the large size; empty when large has no fallback
+    value: ${{ steps.runners.outputs.large }}
+runs:
+  using: composite
+  steps:
+    - name: secrets
+      if: inputs.key != ''
+      uses: br4zz4/setup-ward@v1
+      with:
+        vault: ${{ inputs.vault }}
+        key: ${{ inputs.key }}
+        export-key: 'false'
+        scopes: ${{ inputs.vault }}:secrets.ci.runners
+
+    - name: token
+      id: token
+      if: inputs.key != ''
+      uses: actions/create-github-app-token@v2
+      with:
+        app-id: ${{ env.RUNNERS_APP_ID }}
+        private-key: ${{ env.RUNNERS_APP_PRIVATE_KEY }}
+        owner: ${{ github.repository_owner }}
+
+    - name: runners
+      id: runners
+      shell: bash
+      env:
+        PICK: ${{ inputs.pick }}
+        GH_TOKEN: ${{ steps.token.outputs.token }}
+      run: python3 "${{ github.action_path }}/pick.py"
