@@ -5,7 +5,7 @@ inputs:
     description: Ward namespace of the project
     required: true
   key:
-    description: Key of the default vault; empty skips the token and keeps the self-hosted labels
+    description: Key of the default vault; empty, or a vault without the runners app, skips the token and keeps the self-hosted labels
     default: ''
   pick:
     description: 'One line per size, `<size> <self-hosted label> <fallback label> <max>`'
@@ -31,7 +31,7 @@ runs:
 
     - name: token
       id: token
-      if: inputs.key != ''
+      if: inputs.key != '' && env.RUNNERS_APP_ID != ''
       uses: actions/create-github-app-token@v2
       with:
         app-id: ${{ env.RUNNERS_APP_ID }}
