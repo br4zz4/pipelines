@@ -9,6 +9,7 @@ DYNAMIC = {
     "build.yml": "build.yml",
     "promote.yml": "promote.yml",
 }
+SOURCE = {"pr.yml": "detect", "main.yml": "detect", "build.yml": "target", "promote.yml": "target"}
 WITH_JOB = ("pr.yml", "main.yml", "build.yml", "promote.yml")
 STATIC = {"runner_small": "brazza-1vcpu", "runner_production": "blacksmith-2vcpu-ubuntu-2404"}
 STATIC_SIZES = {"runner_mid": "brazza-2vcpu", "runner_large": "brazza-4vcpu"}
@@ -40,27 +41,27 @@ def called(job):
     return job["uses"].split("/.github/workflows/")[1].split("@")[0]
 
 
-def runners_job_problems(name, spec, sizes, vault, key):
-    job = (spec.get("jobs") or {}).get("runners")
+def step_problems(name, spec, source, sizes, vault, key):
+    job = (spec.get("jobs") or {}).get(source)
     if job is None:
-        return [f"{name}: job runners missing"]
+        return [f"{name}: job {source} missing"]
     out = []
-    if job.get("name") != "runners":
-        out.append(f"{name}: runners name {job.get('name')!r}")
-    if job.get("runs-on") != "ubuntu-24.04":
-        out.append(f"{name}: runners runs-on {job.get('runs-on')!r}")
-    if job.get("timeout-minutes") != 5:
-        out.append(f"{name}: runners timeout-minutes {job.get('timeout-minutes')!r}")
-    expected_outputs = {size: "${{ steps.runners.outputs.%s }}" % size for size in sizes}
-    if job.get("outputs") != expected_outputs:
-        out.append(f"{name}: runners outputs {job.get('outputs')!r}")
-    steps = job.get("steps") or []
+    if job.get("runs-on") != "brazza-1vcpu":
+        out.append(f"{name}: {source} runs-on {job.get('runs-on')!r}")
+    outputs = job.get("outputs") or {}
+    for size in ("mid", "large"):
+        expected = "${{ steps.runners.outputs.%s }}" % size
+        if size in sizes and outputs.get(size) != expected:
+            out.append(f"{name}: {source} output {size} {outputs.get(size)!r}")
+        if size not in sizes and size in outputs:
+            out.append(f"{name}: {source} output {size} must be absent")
+    steps = [step for step in (job.get("steps") or []) if step.get("id") == "runners"]
     if len(steps) != 1:
-        out.append(f"{name}: runners has {len(steps)} steps")
+        out.append(f"{name}: {source} has {len(steps)} runners steps")
         return out
     step = steps[0]
-    if step.get("id") != "runners" or step.get("uses") != "br4zz4/pipelines/actions/runners@v4":
-        out.append(f"{name}: runners step {step.get('id')!r} {step.get('uses')!r}")
+    if step.get("name") != "runners" or step.get("uses") != "br4zz4/pipelines/actions/runners@v4":
+        out.append(f"{name}: runners step {step.get('name')!r} {step.get('uses')!r}")
     with_ = step.get("with") or {}
     if with_.get("vault") != vault:
         out.append(f"{name}: vault {with_.get('vault')!r}")
@@ -75,8 +76,16 @@ def runners_job_problems(name, spec, sizes, vault, key):
 def check(directory, sizes, vault, key):
     problems = []
     for name in WITH_JOB:
-        spec = load(directory, name)
-        problems += runners_job_problems(name, spec, sizes, vault, key)
+        path = os.path.join(directory, name)
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        spec = yaml.safe_load(text)
+        source = SOURCE[name]
+        if "runners" in (spec.get("jobs") or {}):
+            problems.append(f"{name}: job runners must not exist")
+        if "needs.runners" in text:
+            problems.append(f"{name}: needs.runners must not appear")
+        problems += step_problems(name, spec, source, sizes, vault, key)
         wanted = DYNAMIC[name]
         seen = 0
         for job_id, job in calls(spec).items():
@@ -84,17 +93,19 @@ def check(directory, sizes, vault, key):
             for field, value in STATIC.items():
                 if with_.get(field) != value:
                     problems.append(f"{name}#{job_id}: {field} {with_.get(field)!r}")
+            if "runners" in needs_of(job):
+                problems.append(f"{name}#{job_id}: runners in needs")
             dynamic = called(job) == wanted
             if dynamic:
                 seen += 1
-                if "runners" not in needs_of(job):
-                    problems.append(f"{name}#{job_id}: runners missing from needs")
+                if source not in needs_of(job):
+                    problems.append(f"{name}#{job_id}: {source} missing from needs")
             for size in ("mid", "large"):
                 field = f"runner_{size}"
                 if field not in with_:
                     continue
                 if dynamic and size in sizes:
-                    expected = "${{ needs.runners.outputs.%s }}" % size
+                    expected = "${{ needs.%s.outputs.%s }}" % (source, size)
                 else:
                     expected = STATIC_SIZES[field]
                 if with_[field] != expected:
@@ -102,20 +113,17 @@ def check(directory, sizes, vault, key):
         if seen == 0:
             problems.append(f"{name}: no call to {wanted}")
     pr = load(directory, "pr.yml")
-    if "runners" not in needs_of(pr["jobs"]["gate"]):
-        problems.append("pr.yml: gate without runners in needs")
-    for job_id, job in calls(pr).items():
-        if called(job) == "infra.yml" and "runners" in needs_of(job):
-            problems.append(f"pr.yml#{job_id}: infra call must not wait for runners")
+    if "runners" in needs_of(pr["jobs"]["gate"]):
+        problems.append("pr.yml: gate must not wait for runners")
     main = load(directory, "main.yml")
     check_main = [job for job in main["jobs"].values() if job.get("name") == "check/main"]
-    if len(check_main) != 1 or "runners" not in needs_of(check_main[0]):
-        problems.append("main.yml: check-main without runners in needs")
+    if len(check_main) != 1 or "runners" in needs_of(check_main[0]):
+        problems.append("main.yml: check-main must not wait for runners")
     deploy_path = os.path.join(directory, "deploy.yml")
     with open(deploy_path, encoding="utf-8") as handle:
         text = handle.read()
     deploy = yaml.safe_load(text)
-    if "runners" in (deploy.get("jobs") or {}) or "needs.runners" in text:
+    if "runners" in (deploy.get("jobs") or {}) or "needs.runners" in text or "actions/runners" in text:
         problems.append("deploy.yml: must not carry the runners job")
     for line in problems:
         print(line)
