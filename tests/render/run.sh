@@ -1018,26 +1018,28 @@ fb_status=0
 "${PY}" "${RENDER}" --root "${FB}" --out "${WORK}/fb" >/dev/null 2>"${WORK}/err-fb" || fb_status=$?
 check "runner-fallback fixture renders the five workflows with exit 0" \
   sh -c '[ "$1" -eq 0 ] && [ "$(ls "$2" | tr "\n" " ")" = "build.yml deploy.yml main.yml pr.yml promote.yml " ]' sh "${fb_status}" "${WORK}/fb"
-check "pr, main, build and promote carry the runners job, dynamic mid and large calls, static small, production and infra, and gates wait for runners" \
+check "detect and target carry the runners step and outputs, dynamic calls read needs.detect|target, static small, production and infra, no runners job and gates do not wait" \
   fb_props both "${WORK}/fb" has_warranty "${FB_KEY}"
 check "deploy.yml has no runners job and no needs.runners" \
   sh -c '[ -f "$1/deploy.yml" ] && ! grep -q "needs.runners" "$1/deploy.yml" && ! grep -q "^  runners:" "$1/deploy.yml"' sh "${WORK}/fb"
+check "no workflow has a runners job or mentions needs.runners" \
+  sh -c '[ -f "$1/pr.yml" ] && ! grep -q "^  runners:" "$1"/*.yml && ! grep -q "needs.runners" "$1"/*.yml' sh "${WORK}/fb"
 check "infra calls keep the static runner_large: brazza-4vcpu" \
-  sh -c '[ -f "$1/pr.yml" ] && grep -q "^      runner_large: \${{ needs.runners.outputs.large }}$" "$1/pr.yml" && grep -q "^      runner_large: brazza-4vcpu$" "$1/pr.yml"' sh "${WORK}/fb"
+  sh -c '[ -f "$1/pr.yml" ] && grep -q "^      runner_large: \${{ needs.detect.outputs.large }}$" "$1/pr.yml" && grep -q "^      runner_large: brazza-4vcpu$" "$1/pr.yml"' sh "${WORK}/fb"
 "${PY}" "${RENDER}" --root "${FB}" --out "${WORK}/fb2" >/dev/null 2>&1 || true
 check "runner-fallback render is deterministic" \
-  sh -c '[ -f "$1/pr.yml" ] && grep -q "^  runners:" "$1/pr.yml" && diff -r "$1" "$2" >/dev/null' sh "${WORK}/fb" "${WORK}/fb2"
+  sh -c '[ -f "$1/pr.yml" ] && grep -q "^      - name: runners$" "$1/pr.yml" && diff -r "$1" "$2" >/dev/null' sh "${WORK}/fb" "${WORK}/fb2"
 "${PY}" "${RENDER}" --root "${FB}" --out "${WORK}/fb-beta" --ref v1-beta >/dev/null 2>&1 || true
-check "--ref v1-beta keeps the runners job, needs and outputs" \
-  sh -c '[ -f "$1/pr.yml" ] && grep -q "workflows/code.yml@v1-beta" "$1/pr.yml" && grep -q "needs.runners.outputs.large" "$1/pr.yml" && grep -q "^  runners:" "$1/build.yml" && grep -q "needs.runners.outputs.mid" "$1/promote.yml"' sh "${WORK}/fb-beta"
+check "--ref v1-beta keeps the runners step, needs and outputs" \
+  sh -c '[ -f "$1/pr.yml" ] && grep -q "workflows/code.yml@v1-beta" "$1/pr.yml" && grep -q "needs.detect.outputs.large" "$1/pr.yml" && grep -q "actions/runners@v1-beta" "$1/build.yml" && grep -q "needs.target.outputs.mid" "$1/promote.yml"' sh "${WORK}/fb-beta"
 check "check.py --standard approves the runner-fallback workflows" \
-  sh -c 'grep -q "^  runners:" "$3/pr.yml" && "$1" "$2/tasks/check.py" --standard "$3" >/dev/null' sh "${PY}" "${ROOT}" "${WORK}/fb"
+  sh -c 'grep -q "actions/runners@" "$3/pr.yml" && "$1" "$2/tasks/check.py" --standard "$3" >/dev/null' sh "${PY}" "${ROOT}" "${WORK}/fb"
 
 mkdir -p "${WORK}/fb-large/.github"
 cp -R "${FB}/.ward" "${WORK}/fb-large/.ward"
 printf '{"modules": {"core": {}}, "promote": {}, "runners": {"small": "brazza-1vcpu", "mid": "brazza-2vcpu", "large": "brazza-4vcpu", "fallback": {"large": {"runner": "blacksmith-4vcpu-ubuntu-2404", "max": 3}}}}\n' > "${WORK}/fb-large/.github/modules.json"
 "${PY}" "${RENDER}" --root "${WORK}/fb-large" --out "${WORK}/fb-large-out" >/dev/null 2>&1 || true
-check "fallback only for large keeps mid static and the runners job with a single large output and pick line" \
+check "fallback only for large keeps mid static and the runners step with a single large output and pick line" \
   fb_props large "${WORK}/fb-large-out" has_warranty "${FB_KEY}"
 
 for case in small production undeclared selfhosted no-max bad-max unknown-key; do

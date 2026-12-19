@@ -252,25 +252,26 @@ def environments_config(registry):
     return list(config)
 
 
-def runner_inputs(project, dynamic=False):
+def runner_inputs(project, source=None):
     if not project["runners_declared"]:
         return []
     sizes = [size for size in (*DEFAULT_RUNNERS, *OPTIONAL_RUNNERS) if size in project["runners"]]
-    fallback = project["fallback"] if dynamic else {}
+    fallback = project["fallback"] if source else {}
     return [
-        f"      runner_{size}: " + (f"${{{{ needs.runners.outputs.{size} }}}}" if size in fallback else project["runners"][size])
+        f"      runner_{size}: " + (f"${{{{ needs.{source}.outputs.{size} }}}}" if size in fallback else project["runners"][size])
         for size in sizes
     ]
 
 
-def runners_job(project, ref):
+def runners_outputs(project):
+    return [f"      {size}: ${{{{ steps.runners.outputs.{size} }}}}" for size in project["fallback"]]
+
+
+def runners_step(project, ref):
     if not project["fallback"]:
         return []
     ns = project["ns"]
-    lines = ["  runners:", "    name: runners", "    runs-on: ubuntu-24.04", "    timeout-minutes: 5", "    outputs:"]
-    lines += [f"      {size}: ${{{{ steps.runners.outputs.{size} }}}}" for size in project["fallback"]]
-    lines += [
-        "    steps:",
+    lines = [
         "      - name: runners",
         "        id: runners",
         f"        uses: {PIPELINES}/actions/runners@{ref}",
@@ -282,10 +283,6 @@ def runners_job(project, ref):
     for size, entry in project["fallback"].items():
         lines.append(f"            {size} {project['runners'][size]} {entry['runner']} {entry['max']}")
     return lines
-
-
-def with_runners(project, needs):
-    return needs + ["runners"] if project["fallback"] else needs
 
 
 def sentry_inputs(project):
@@ -451,6 +448,7 @@ def detect_job(project, ref, with_cache=False):
         "    outputs:",
         "      changes: ${{ steps.detect.outputs.changes }}",
     ]
+    lines += runners_outputs(project)
     for module in warmed:
         name = module["name"]
         lines.append(
@@ -459,6 +457,7 @@ def detect_job(project, ref, with_cache=False):
     lines.append("    steps:")
     lines += checkout(["fetch-depth: 0", "fetch-tags: true", "persist-credentials: false"])
     lines += ["      - name: detect", "        id: detect", f"        uses: {PIPELINES}/actions/detect@{ref}"]
+    lines += runners_step(project, ref)
     for module in warmed:
         lines += cache_lookup_steps(module, project, ref)
     return lines
@@ -476,7 +475,7 @@ def lane_job(project, module, side, ref):
     ns, name = project["ns"], module["name"]
     needs = f"{name}-changes" if side == "code" else f"[ {name}-changes, detect ]"
     if side == "code" and project["fallback"]:
-        needs = f"[ {name}-changes, runners ]"
+        needs = f"[ {name}-changes, detect ]"
     lines = [
         f"  {name}-{side}:",
         f"    name: {name} / {side}",
@@ -492,7 +491,7 @@ def lane_job(project, module, side, ref):
         lines.append(f"      services: {services_value(module)}")
         if module["timeout_minutes"] != DEFAULT_TIMEOUT_MINUTES:
             lines.append(f"      timeout_minutes: {module['timeout_minutes']}")
-    lines += runner_inputs(project, dynamic=side == "code")
+    lines += runner_inputs(project, source="detect" if side == "code" else None)
     lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}"]
     return lines
 
@@ -518,7 +517,7 @@ def changes_job(project, module, ref):
 
 
 def gate_job(project, ref):
-    needs = with_runners(project, ["conform", "detect"])
+    needs = ["conform", "detect"]
     for module in project["modules"]:
         needs += [f"{module['name']}-changes", f"{module['name']}-code", f"{module['name']}-infra"]
     return [
@@ -539,7 +538,7 @@ def gate_job(project, ref):
 def render_pr(project, ref):
     lines = [HEADER, "name: pr", "on:", "  pull_request:", "permissions:", "  contents: read", "  id-token: write"]
     lines += ["concurrency:", "  group: pr-${{ github.ref }}", "  cancel-in-progress: true", "jobs:"]
-    lines += conform_job(project, ref) + runners_job(project, ref) + detect_job(project, ref)
+    lines += conform_job(project, ref) + detect_job(project, ref)
     for module in project["modules"]:
         lines += changes_job(project, module, ref)
         lines += lane_job(project, module, "code", ref)
@@ -596,7 +595,7 @@ def warm_jobs(project, ref):
         lines += [
             f"  warm-{name}:",
             f"    name: warm / {name}",
-            f"    needs: [ {', '.join(with_runners(project, ['conform', 'detect']))} ]",
+            f"    needs: [ {', '.join(['conform', 'detect'])} ]",
             f"    if: ${{{{ needs.detect.outputs.warm_{name} == 'true' }}}}",
             f"    uses: {PIPELINES}/.github/workflows/warm.yml@{ref}",
             "    with:",
@@ -606,13 +605,13 @@ def warm_jobs(project, ref):
         ]
         if module["timeout_minutes"] != DEFAULT_TIMEOUT_MINUTES:
             lines.append(f"      timeout_minutes: {module['timeout_minutes']}")
-        lines += runner_inputs(project, dynamic=True)
+        lines += runner_inputs(project, source="detect")
         lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}"]
     return lines
 
 
 def check_main_job(project, ref):
-    needs = with_runners(project, ["conform", "detect"]) + [f"warm-{m['name']}" for m in warmed_modules(project)] + ["split"]
+    needs = ["conform", "detect"] + [f"warm-{m['name']}" for m in warmed_modules(project)] + ["split"]
     return [
         "  check-main:",
         "    name: check/main",
@@ -633,7 +632,7 @@ def render_main(project, ref):
     lines += ["      base:", "        type: string", "        default: ''"]
     lines += ["permissions:"]
     lines += ["  contents: read", "  id-token: write", "jobs:"]
-    lines += conform_job(project, ref) + runners_job(project, ref) + detect_job(project, ref, with_cache=True)
+    lines += conform_job(project, ref) + detect_job(project, ref, with_cache=True)
     lines += warm_jobs(project, ref) + split_job(project, ref) + check_main_job(project, ref)
     return lines
 
@@ -647,9 +646,11 @@ def target_job(project, ref):
         "    outputs:",
     ]
     lines += [f"      {key}: ${{{{ steps.target.outputs.{key} }}}}" for key in ("module", "tag", "code_dir", "infra_dir", "services", "code", "infra", "reuse", "base")]
+    lines += runners_outputs(project)
     lines += ["    steps:"]
     lines += checkout(["fetch-depth: 0", "fetch-tags: true", "persist-credentials: false"])
     lines += ["      - name: target", "        id: target", f"        uses: {PIPELINES}/actions/target@{ref}"]
+    lines += runners_step(project, ref)
     return lines
 
 
@@ -659,7 +660,7 @@ def build_job(project, ref):
     lines = [
         "  build:",
         "    name: build",
-        f"    needs: [ {', '.join(with_runners(project, ['conform', 'target']))} ]",
+        f"    needs: [ {', '.join(['conform', 'target'])} ]",
         "    permissions:",
         "      contents: write",
         "      actions: write",
@@ -687,7 +688,7 @@ def build_job(project, ref):
         table = json.dumps(timeouts, sort_keys=True, separators=(",", ":"))
         lines.append(f"      timeout_minutes: ${{{{ fromJSON('{table}')[{t}.module] || {DEFAULT_TIMEOUT_MINUTES} }}}}")
     lines += sentry_inputs(project)
-    lines += runner_inputs(project, dynamic=True)
+    lines += runner_inputs(project, source="target")
     lines += [
         "    secrets:",
         f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}",
@@ -698,7 +699,7 @@ def build_job(project, ref):
 def render_build(project, ref):
     lines = [HEADER, "name: build", "run-name: ${{ github.ref_name }}", "on:", "  push:", "    tags: [ 'build/**' ]", "  workflow_dispatch:"]
     lines += ["permissions:", "  contents: read", "  id-token: write", "  checks: read", "  pull-requests: read", "jobs:"]
-    lines += conform_job(project, ref) + runners_job(project, ref) + target_job(project, ref) + build_job(project, ref)
+    lines += conform_job(project, ref) + target_job(project, ref) + build_job(project, ref)
     return lines
 
 
@@ -811,7 +812,7 @@ def modules_json(project):
 
 
 def promote_target_job(project, ref):
-    return [
+    lines = [
         "  target:",
         "    name: target",
         "    needs: conform",
@@ -823,6 +824,7 @@ def promote_target_job(project, ref):
         "      code_dir: ${{ steps.target.outputs.code_dir }}",
         "      services: ${{ steps.target.outputs.services }}",
         "      release_url: ${{ steps.target.outputs.release_url }}",
+        *runners_outputs(project),
         "    steps:",
         "      - name: target",
         "        id: target",
@@ -835,6 +837,7 @@ def promote_target_job(project, ref):
         *promote_route_inputs(project, "          ", ("from",)),
         "          token: ${{ github.token }}",
     ]
+    return lines + runners_step(project, ref)
 
 
 def promote_job(project, ref):
@@ -842,7 +845,7 @@ def promote_job(project, ref):
     return [
         "  promote:",
         "    name: promote",
-        f"    needs: {'[ target, runners ]' if project['fallback'] else 'target'}",
+        "    needs: target",
         "    concurrency:",
         "      group: promote-${{ needs.target.outputs.module }}-${{ needs.target.outputs.tag }}",
         "      cancel-in-progress: false",
@@ -857,7 +860,7 @@ def promote_job(project, ref):
         f"      max_per_day: {project['promote']['max_per_day']}",
         *(["      production: manual"] if project["promote"]["production"] == "manual" else []),
         *promote_route_inputs(project, "      "),
-        *runner_inputs(project, dynamic=True),
+        *runner_inputs(project, source="target"),
         "    secrets:",
         f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}",
     ]
@@ -883,7 +886,7 @@ def render_promote(project, ref):
         "  pull-requests: read",
         "jobs:",
     ]
-    lines += conform_job(project, ref) + runners_job(project, ref)
+    lines += conform_job(project, ref)
     lines += promote_target_job(project, ref) + promote_job(project, ref)
     return lines
 
