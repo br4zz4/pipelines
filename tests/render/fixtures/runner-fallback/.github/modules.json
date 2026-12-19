@@ -1,0 +1,1 @@
+{"modules": {"core": {}, "gateway": {}}, "promote": {}, "runners": {"small": "brazza-1vcpu", "mid": "brazza-2vcpu", "large": "brazza-4vcpu", "fallback": {"mid": {"runner": "blacksmith-2vcpu-ubuntu-2404", "max": 6}, "large": {"runner": "blacksmith-4vcpu-ubuntu-2404", "max": 3}}}}
