@@ -15,7 +15,7 @@ permissions:
 jobs:
   conform:
     name: conform
-    runs-on: brazza-1vcpu
+    runs-on: brazza-nano
     timeout-minutes: 5
     steps:
       - name: checkout
@@ -29,7 +29,7 @@ jobs:
           vault: has_warranty
   detect:
     name: detect
-    runs-on: brazza-1vcpu
+    runs-on: brazza-nano
     timeout-minutes: 5
     outputs:
       changes: ${{ steps.detect.outputs.changes }}
@@ -103,7 +103,7 @@ jobs:
     name: build / split
     needs: [ conform, detect, warm-core, warm-gateway ]
     if: ${{ !cancelled() && needs.conform.result == 'success' && needs.detect.result == 'success' }}
-    runs-on: brazza-1vcpu
+    runs-on: brazza-nano
     timeout-minutes: 10
     permissions:
       contents: write
@@ -125,7 +125,7 @@ jobs:
     name: check/main
     if: ${{ !cancelled() }}
     needs: [ conform, detect, warm-core, warm-gateway, split ]
-    runs-on: brazza-1vcpu
+    runs-on: brazza-nano
     timeout-minutes: 5
     steps:
       - name: gate

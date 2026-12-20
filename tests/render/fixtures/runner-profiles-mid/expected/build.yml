@@ -13,7 +13,7 @@ permissions:
 jobs:
   conform:
     name: conform
-    runs-on: brazza-1vcpu
+    runs-on: brazza-nano
     timeout-minutes: 5
     steps:
       - name: checkout
@@ -27,7 +27,7 @@ jobs:
           vault: has_warranty
   target:
     name: target
-    runs-on: brazza-1vcpu
+    runs-on: brazza-nano
     timeout-minutes: 5
     outputs:
       module: ${{ steps.target.outputs.module }}

@@ -1076,6 +1076,13 @@ job_block() {
   ' "${1}"
 }
 
+deploy_profile_input() {
+  case "${1}" in
+    apply|deployment|migrate|verify) echo runner_deploy ;;
+    *) echo runner_nano ;;
+  esac
+}
+
 deploy_lean_job() {
   job="${1}"
   # arrange
@@ -1084,7 +1091,7 @@ deploy_lean_job() {
   # assert
   if [ -s "${block}" ]; then ok "deploy.yml declares ${job}"; else ko "deploy.yml declares ${job}"; fi
   check_lacks "deploy ${job} has no services" "${block}" "services:"
-  check_has "deploy ${job} runs on ubuntu-24.04 in production and runner_small otherwise" "${block}" "runs-on: \${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.runner_small }}"
+  check_has "deploy ${job} runs on ubuntu-24.04 in production and its profile then runner_small otherwise" "${block}" "runs-on: \${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.$(deploy_profile_input "${job}") || inputs.runner_small }}"
   check_lacks "deploy ${job} does not run on 4 vCPU" "${block}" "blacksmith-4vcpu-ubuntu-2404"
   check_lacks "deploy ${job} never reads runner_production" "${block}" "runner_production"
 }
@@ -1317,7 +1324,7 @@ deploy_optional_job() {
   if [ -s "${block}" ]; then ok "deploy.yml declares ${job}"; else ko "deploy.yml declares ${job}"; fi
   check_has "deploy ${job} name" "${block}" "name: ${job}"
   check_has "deploy ${job} environment" "${block}" "environment: \${{ inputs.environment == 'production' && 'production' || 'staging' }}"
-  check_has "deploy ${job} runs on ubuntu-24.04 in production and runner_small otherwise" "${block}" "runs-on: \${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.runner_small }}"
+  check_has "deploy ${job} runs on ubuntu-24.04 in production and its profile then runner_small otherwise" "${block}" "runs-on: \${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.$(deploy_profile_input "${job}") || inputs.runner_small }}"
   check_has "deploy ${job} checks out submodules" "${block}" "submodules: recursive"
   check_has "deploy ${job} checks out the tag" "${block}" "ref: \${{ inputs.tag }}"
   check_has "deploy ${job} uses the step action" "${block}" "uses: br4zz4/pipelines/actions/step@v4"
@@ -3221,7 +3228,7 @@ print("".join(d["jobs"]["e2e"]["runs-on"].split()))'
   # act
   got="$(yaml_eval "${expr}" "${PROMOTE_WORKFLOW}")"
   # assert
-  if [ "${got}" = "\${{inputs.runner_mid||inputs.runner_large}}" ]; then ok "promote e2e runs on runner_mid falling back to runner_large"; else ko "promote e2e runs on runner_mid falling back to runner_large: got '${got}'"; fi
+  if [ "${got}" = "\${{inputs.runner_browser||inputs.runner_mid||inputs.runner_large}}" ]; then ok "promote e2e runs on the browser profile, then runner_mid, runner_large"; else ko "promote e2e runs on the browser profile, then runner_mid, runner_large: got '${got}'"; fi
 }
 
 promote_workflow_from_to() {

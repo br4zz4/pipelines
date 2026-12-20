@@ -5,15 +5,31 @@ import yaml
 
 INPUTS = ("runner_small", "runner_large", "runner_mid")
 INFRA_INPUTS = ("runner_small", "runner_large")
-MID_EXPRESSION = "${{inputs.runner_mid||inputs.runner_large}}"
-DEPLOY_EXPRESSION = "${{inputs.environment=='production'&&'ubuntu-24.04'||inputs.runner_small}}"
+NANO = "inputs.runner_nano||inputs.runner_small"
+DEPLOY = "inputs.runner_deploy||inputs.runner_small"
+RUBY = "inputs.runner_ruby||inputs.runner_small"
+BROWSER = "inputs.runner_browser||inputs.runner_mid||inputs.runner_large"
+PRODUCTION = "inputs.environment=='production'&&'ubuntu-24.04'||"
 TABLE = {
-    "code": {"lint": "small", "audit": "small", "test": "mid"},
-    "infra": {"validate": "small", "plan": "small"},
-    "build": {"reuse-code": "small", "reuse-infra": "small", "image": "large", "release": "small"},
-    "promote": {"regression": "mid", "e2e": "mid", "promote": "small", "notify": "small"},
+    "code": {
+        "lint": RUBY,
+        "audit": RUBY,
+        "test": "(inputs.services!=''&&(inputs.runner_ruby_test||inputs.runner_mid||inputs.runner_large))||inputs.runner_ruby||inputs.runner_mid||inputs.runner_large",
+    },
+    "infra": {"validate": DEPLOY, "plan": DEPLOY},
+    "build": {"reuse-code": NANO, "reuse-infra": NANO, "image": "inputs.runner_build||inputs.runner_large", "release": NANO},
+    "promote": {"regression": BROWSER, "e2e": BROWSER, "promote": NANO, "notify": NANO},
 }
-DEPLOY_JOBS = ("preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify")
+DEPLOY_JOBS = {
+    "preflight": NANO,
+    "apply": DEPLOY,
+    "deployment": DEPLOY,
+    "migrate": DEPLOY,
+    "rollout": NANO,
+    "verify": DEPLOY,
+    "record": NANO,
+    "notify": NANO,
+}
 FORWARDED = {"build": {"code": INPUTS, "infra": INFRA_INPUTS}}
 
 
@@ -47,14 +63,13 @@ def check(directory):
             problems.append(f"{name}.yml: input runner_production must not be declared")
         jobs = document["jobs"]
         if name == "deploy":
-            for job_id in DEPLOY_JOBS:
-                if squash(jobs[job_id].get("runs-on")) != DEPLOY_EXPRESSION:
-                    problems.append(f"deploy.yml#{job_id}: runs-on {jobs[job_id].get('runs-on')!r} is not the production/small expression")
+            for job_id, tail in DEPLOY_JOBS.items():
+                if squash(jobs[job_id].get("runs-on")) != "${{" + PRODUCTION + tail + "}}":
+                    problems.append(f"deploy.yml#{job_id}: runs-on {jobs[job_id].get('runs-on')!r} is not the production-guarded expression")
             continue
-        for job_id, size in TABLE[name].items():
-            expected = MID_EXPRESSION if size == "mid" else "${{inputs.runner_%s}}" % size
-            if squash(jobs[job_id].get("runs-on")) != expected:
-                problems.append(f"{name}.yml#{job_id}: runs-on {jobs[job_id].get('runs-on')!r} is not the {size} expression")
+        for job_id, expression in TABLE[name].items():
+            if squash(jobs[job_id].get("runs-on")) != "${{" + expression + "}}":
+                problems.append(f"{name}.yml#{job_id}: runs-on {jobs[job_id].get('runs-on')!r} is not {expression}")
         for job_id, keys in FORWARDED.get(name, {}).items():
             passed = jobs[job_id].get("with") or {}
             for key in keys:

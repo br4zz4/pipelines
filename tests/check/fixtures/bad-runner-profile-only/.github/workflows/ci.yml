@@ -1,0 +1,17 @@
+name: ci
+on:
+  workflow_call:
+    inputs:
+      runner_small:
+        type: string
+        required: false
+      runner_nano:
+        type: string
+        required: false
+jobs:
+  core:
+    name: core
+    runs-on: ${{ inputs.runner_nano }}
+    steps:
+      - name: Run
+        run: make core

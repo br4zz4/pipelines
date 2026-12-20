@@ -189,6 +189,22 @@ else
   cat "${WORK}/out" "${WORK}/err"
 fi
 
+run_consumer bad-runner-profile-only
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*ci.yml#core' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+  pass "bad-runner-profile-only"
+else
+  fail "bad-runner-profile-only: a runs-on with only a profile input must be rejected, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
+run_consumer bad-consumer-deploy-profile-no-guard
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml#deploy' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+  pass "bad-consumer-deploy-profile-no-guard"
+else
+  fail "bad-consumer-deploy-profile-no-guard: a consumer deploy.yml profile expression without the production term must be rejected, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
 run_consumer green-runner-declared
 rm -f "${WORK}/project/.github/modules.json"
 status=0
@@ -206,6 +222,22 @@ if "${PY}" "${HERE}/runner_table.py" "${ROOT}/.github/workflows" >"${WORK}/table
 else
   fail "runner inputs and runs-on match the size table"
   cat "${WORK}/table"
+fi
+
+echo "# runner profiles: runs-on of the reusable workflows"
+for mode in table equivalence production profile-wins partial; do
+  if "${PY}" "${HERE}/runner_profiles_table.py" "${mode}" "${ROOT}/.github/workflows" >"${WORK}/profiles-${mode}" 2>&1; then
+    pass "runner profiles ${mode}"
+  else
+    fail "runner profiles ${mode}"
+    cat "${WORK}/profiles-${mode}"
+  fi
+done
+if "${PY}" "${HERE}/allowed_runner_props.py" >"${WORK}/allowed" 2>&1; then
+  pass "check.py allowed_runner accepts the profile expressions and rejects unknown profiles"
+else
+  fail "check.py allowed_runner accepts the profile expressions and rejects unknown profiles"
+  cat "${WORK}/allowed"
 fi
 
 echo "# internal references must be @v4 when check.py scans this repository"

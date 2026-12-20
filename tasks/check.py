@@ -203,28 +203,57 @@ PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'st
 
 
 RUNNER_EXPRESSION = re.compile(r"^\$\{\{(.*)\}\}$", re.DOTALL)
-PRODUCTION_RUNNER = "${{inputs.environment=='production'&&'ubuntu-24.04'||inputs.runner_small}}"
+PRODUCTION_TERM = "inputs.environment=='production'&&'ubuntu-24.04'||"
 RUNNER_SIZE_INPUTS = {"runner_small", "runner_mid", "runner_large"}
 RUNNER_PROFILE_INPUTS = {"runner_nano", "runner_ruby", "runner_ruby_test", "runner_build", "runner_deploy", "runner_browser"}
-RUNNER_INPUTS = RUNNER_SIZE_INPUTS | RUNNER_PROFILE_INPUTS | {"environment"}
+RUNNER_LABEL_INPUTS = RUNNER_SIZE_INPUTS | RUNNER_PROFILE_INPUTS
+RUNNER_INPUTS = RUNNER_LABEL_INPUTS | {"environment", "services"}
 EXPRESSION_INPUT = re.compile(r"inputs\.([A-Za-z0-9_]+)")
 EXPRESSION_REST = re.compile(r"inputs\.[A-Za-z0-9_]+|'[a-z0-9-]*'|==|!=|&&|\|\||[()]|\s")
+
+
+RUNNER_SIZE_TERM = re.compile(r"^inputs\.runner_(small|mid|large)$")
+
+
+def top_level_terms(body):
+    terms, depth, start, index = [], 0, 0, 0
+    while index < len(body):
+        if body[index] == "(":
+            depth += 1
+        elif body[index] == ")":
+            depth -= 1
+            if depth < 0:
+                return None
+        elif depth == 0 and body.startswith("||", index):
+            terms.append(body[start:index])
+            start = index + 2
+            index += 2
+            continue
+        index += 1
+    return terms + [body[start:]] if depth == 0 else None
+
+
+def runner_choice(body, inputs=RUNNER_INPUTS):
+    names = set(EXPRESSION_INPUT.findall(body))
+    if not names <= inputs or EXPRESSION_REST.sub("", body) != "":
+        return False
+    terms = top_level_terms(body)
+    return bool(terms) and RUNNER_SIZE_TERM.match(terms[-1]) is not None
 
 
 def allowed_runner(value, declared, production=False):
     value = str(value)
     if value.startswith(("blacksmith-", "ubuntu-")) or value in declared:
         return True
-    if re.sub(r"\s+", "", value) == PRODUCTION_RUNNER:
-        return production
     expression = RUNNER_EXPRESSION.match(value.strip())
     if not expression:
         return False
-    body = expression.group(1)
-    names = set(EXPRESSION_INPUT.findall(body))
-    if not names & (RUNNER_SIZE_INPUTS | RUNNER_PROFILE_INPUTS):
+    body = re.sub(r"\s+", "", expression.group(1))
+    if body.startswith(PRODUCTION_TERM):
+        return production and runner_choice(body[len(PRODUCTION_TERM):], RUNNER_INPUTS - {"environment"})
+    if production:
         return False
-    return names <= RUNNER_INPUTS and EXPRESSION_REST.sub("", body) == ""
+    return runner_choice(body)
 
 
 def runner_problem(where, runner, declared, production=False):
