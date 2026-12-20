@@ -1,0 +1,65 @@
+name: deploy
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      runner_small:
+        type: string
+        required: false
+      runner_nano:
+        type: string
+        required: false
+      runner_ruby:
+        type: string
+        required: false
+      runner_ruby_test:
+        type: string
+        required: false
+      runner_build:
+        type: string
+        required: false
+      runner_deploy:
+        type: string
+        required: false
+      runner_browser:
+        type: string
+        required: false
+jobs:
+  nano:
+    name: nano
+    runs-on: ${{ inputs.runner_nano || inputs.runner_small }}
+    steps:
+      - name: Run
+        run: make nano
+  ruby:
+    name: ruby
+    runs-on: ${{ inputs.runner_ruby || inputs.runner_small }}
+    steps:
+      - name: Run
+        run: make ruby
+  ruby-test:
+    name: ruby-test
+    runs-on: ${{ inputs.runner_ruby_test || inputs.runner_small }}
+    steps:
+      - name: Run
+        run: make ruby-test
+  build:
+    name: build
+    runs-on: ${{ inputs.runner_build || inputs.runner_small }}
+    steps:
+      - name: Run
+        run: make build
+  deploy:
+    name: deploy
+    runs-on: ${{ inputs.runner_deploy || inputs.runner_small }}
+    steps:
+      - name: Run
+        run: make deploy
+  browser:
+    name: browser
+    runs-on: ${{ inputs.runner_browser || inputs.runner_small }}
+    steps:
+      - name: Run
+        run: make browser
