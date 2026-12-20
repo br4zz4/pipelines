@@ -75,7 +75,7 @@ on:
         type: string
         default: ''
       runner_ruby_test:
-        description: Runner label of test; empty keeps the size runner
+        description: Deprecated and ignored; test uses large with services, otherwise mid, then large
         required: false
         type: string
         default: ''
@@ -146,7 +146,7 @@ jobs:
   test:
     name: test
     if: ${{ inputs.skip_test != 'true' }}
-    runs-on: ${{ inputs.runner_ruby_test || inputs.runner_mid || inputs.runner_large }}
+    runs-on: ${{ (inputs.services != '' && inputs.runner_large) || inputs.runner_mid || inputs.runner_large }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     services:
       postgres:

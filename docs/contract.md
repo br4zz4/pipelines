@@ -147,7 +147,7 @@ Docker-in-Docker only exists on runners of size `large`; `nano`, `small` and `mi
 |---|---|---|
 | `nano` | `conform`, `detect`, `changes`, `check/*`, `release/start`, `release` (build), `split`, `target`, `reuse`, `notify`, `record`, `preflight`, `rollout` | `small` |
 | `ruby` | `lint`, `audit`, `warm / deps` | `small` (`large` for `warm`) |
-| `ruby_test` | `test` (with or without `services`; it never falls to `ruby`, which is sized for lint and audit; chain `ruby_test`, `mid`, `large`) | `mid`, then `large` |
+| `ruby_test` | deprecated and ignored: `test` runs on `large` when the module declares `services` (the only runner with Docker), otherwise on `mid`, then `large` | `mid`, then `large` |
 | `build` | `image` | `large` |
 | `deploy` | `deployment`, `migrate`, `apply`, `verify`, infra `validate` and `plan` (staging only) | `small` |
 | `browser` | `regression`, `e2e` | `mid`, then `large` |
