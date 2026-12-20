@@ -111,7 +111,7 @@ permissions:
 jobs:
   regression:
     name: regression
-    runs-on: ${{ inputs.runner_mid || inputs.runner_large }}
+    runs-on: ${{ inputs.runner_browser || inputs.runner_mid || inputs.runner_large }}
     timeout-minutes: 60
     services:
       postgres:
@@ -155,7 +155,7 @@ jobs:
           if-no-files-found: ignore
   e2e:
     name: e2e
-    runs-on: ${{ inputs.runner_mid || inputs.runner_large }}
+    runs-on: ${{ inputs.runner_browser || inputs.runner_mid || inputs.runner_large }}
     timeout-minutes: 30
     steps:
       - name: checkout
@@ -190,7 +190,7 @@ jobs:
     name: promote
     needs: [ regression, e2e ]
     if: ${{ needs.regression.result == 'success' && needs.e2e.result == 'success' }}
-    runs-on: ${{ inputs.runner_small }}
+    runs-on: ${{ inputs.runner_nano || inputs.runner_small }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -215,7 +215,7 @@ jobs:
     name: notify
     needs: [ regression, e2e, promote ]
     if: ${{ always() }}
-    runs-on: ${{ inputs.runner_small }}
+    runs-on: ${{ inputs.runner_nano || inputs.runner_small }}
     timeout-minutes: 5
     steps:
       - name: checkout

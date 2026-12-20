@@ -249,6 +249,10 @@ def environments_config(registry):
     return list(config)
 
 
+def glue_runner(project):
+    return project["runners"].get("nano", project["runners"]["small"])
+
+
 def runner_inputs(project, source=None):
     if not project["runners_declared"]:
         return []
@@ -420,7 +424,7 @@ def checkout(extra=None):
 
 def conform_job(project, ref):
     ns = project["ns"]
-    lines = ["  conform:", "    name: conform", f"    runs-on: {project['runners']['small']}", "    timeout-minutes: 5", "    steps:"]
+    lines = ["  conform:", "    name: conform", f"    runs-on: {glue_runner(project)}", "    timeout-minutes: 5", "    steps:"]
     lines += checkout(["persist-credentials: false"])
     lines += [
         "      - name: conform",
@@ -441,7 +445,7 @@ def detect_job(project, ref, with_cache=False):
     lines = [
         "  detect:",
         "    name: detect",
-        f"    runs-on: {project['runners']['small']}",
+        f"    runs-on: {glue_runner(project)}",
         "    timeout-minutes: 5",
         "    outputs:",
         "      changes: ${{ steps.detect.outputs.changes }}",
@@ -501,7 +505,7 @@ def changes_job(project, module, ref):
         f"    name: {name} / changes",
         "    needs: [ conform, detect ]",
         f"    if: ${{{{ {changes(name, 'any')} }}}}",
-        f"    runs-on: {project['runners']['small']}",
+        f"    runs-on: {glue_runner(project)}",
         "    timeout-minutes: 5",
         "    outputs:",
         f"      code: ${{{{ {changes(name, 'code')} }}}}",
@@ -523,7 +527,7 @@ def gate_job(project, ref):
         "    name: check/pr",
         "    if: ${{ !cancelled() }}",
         f"    needs: [ {', '.join(needs)} ]",
-        f"    runs-on: {project['runners']['small']}",
+        f"    runs-on: {glue_runner(project)}",
         "    timeout-minutes: 5",
         "    steps:",
         "      - name: gate",
@@ -552,7 +556,7 @@ def split_job(project, ref):
         "    name: build / split",
         f"    needs: [ {', '.join(needs)} ]",
         "    if: ${{ !cancelled() && needs.conform.result == 'success' && needs.detect.result == 'success' }}",
-        f"    runs-on: {project['runners']['small']}",
+        f"    runs-on: {glue_runner(project)}",
         "    timeout-minutes: 10",
         "    permissions:",
         "      contents: write",
@@ -615,7 +619,7 @@ def check_main_job(project, ref):
         "    name: check/main",
         "    if: ${{ !cancelled() }}",
         f"    needs: [ {', '.join(needs)} ]",
-        f"    runs-on: {project['runners']['small']}",
+        f"    runs-on: {glue_runner(project)}",
         "    timeout-minutes: 5",
         "    steps:",
         "      - name: gate",
@@ -639,7 +643,7 @@ def target_job(project, ref):
     lines = [
         "  target:",
         "    name: target",
-        f"    runs-on: {project['runners']['small']}",
+        f"    runs-on: {glue_runner(project)}",
         "    timeout-minutes: 5",
         "    outputs:",
     ]
@@ -705,7 +709,7 @@ def releases_job(project, ref):
     lines = [
         "  release-start:",
         "    name: release / start",
-        f"    runs-on: {project['runners']['small']}",
+        f"    runs-on: {glue_runner(project)}",
         "    timeout-minutes: 5",
         "    outputs:",
         "      releases: ${{ steps.releases.outputs.releases }}",
@@ -814,7 +818,7 @@ def promote_target_job(project, ref):
         "  target:",
         "    name: target",
         "    needs: conform",
-        f"    runs-on: {project['runners']['small']}",
+        f"    runs-on: {glue_runner(project)}",
         "    timeout-minutes: 5",
         "    outputs:",
         "      module: ${{ steps.target.outputs.module }}",

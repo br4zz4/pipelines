@@ -130,7 +130,7 @@ permissions:
 jobs:
   reuse-code:
     name: reuse / code
-    runs-on: ${{ inputs.runner_small }}
+    runs-on: ${{ inputs.runner_nano || inputs.runner_small }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -153,7 +153,7 @@ jobs:
           token: ${{ github.token }}
   reuse-infra:
     name: reuse / infra
-    runs-on: ${{ inputs.runner_small }}
+    runs-on: ${{ inputs.runner_nano || inputs.runner_small }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -229,7 +229,7 @@ jobs:
     name: image
     needs: [ reuse-code, reuse-infra, code, infra ]
     if: ${{ !failure() && !cancelled() && needs.reuse-code.result == 'success' && needs.reuse-infra.result == 'success' }}
-    runs-on: ${{ inputs.runner_large }}
+    runs-on: ${{ inputs.runner_build || inputs.runner_large }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -257,7 +257,7 @@ jobs:
     name: release
     needs: image
     if: ${{ !failure() && !cancelled() && needs.image.result == 'success' }}
-    runs-on: ${{ inputs.runner_small }}
+    runs-on: ${{ inputs.runner_nano || inputs.runner_small }}
     timeout-minutes: 5
     permissions:
       contents: write
