@@ -155,11 +155,37 @@ else
   cat "${WORK}/out" "${WORK}/err"
 fi
 
-run_consumer bad-runner-production-input-deploy
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml#deploy' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
-  pass "bad-runner-production-input-deploy"
+run_consumer green-runner-production-input-deploy
+if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
+  pass "green-runner-production-input-deploy"
 else
-  fail "bad-runner-production-input-deploy: inputs.runner_production must be rejected even in deploy, got ${status}"
+  fail "green-runner-production-input-deploy: the hosted production term with inputs.runner_production must be accepted in deploy.yml, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
+run_consumer bad-runner-production-old-form
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml#deploy' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+  pass "bad-runner-production-old-form"
+else
+  fail "bad-runner-production-old-form: the production term without inputs.runner_production must be rejected, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
+run_consumer green-consumer-production-hosted
+if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
+  pass "green-consumer-production-hosted"
+else
+  fail "green-consumer-production-hosted: a consumer passing a hosted runner_production must be accepted, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
+run_consumer bad-consumer-production-selfhosted
+if [ "${status}" -eq 1 ] \
+  && grep -q '^::error::.*deploy.yml#deploy.*runner_production.*hosted' "${WORK}/out" \
+  && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+  pass "bad-consumer-production-selfhosted"
+else
+  fail "bad-consumer-production-selfhosted: a self-hosted runner_production must be rejected as not hosted, got ${status}"
   cat "${WORK}/out" "${WORK}/err"
 fi
 

@@ -5,7 +5,7 @@ import sys
 
 import yaml
 
-PROD = "inputs.environment=='production'&&'ubuntu-24.04'||"
+PROD = "inputs.environment=='production'&&(inputs.runner_production||'ubuntu-24.04')||"
 NANO = "inputs.runner_nano||inputs.runner_small"
 DEPLOY = "inputs.runner_deploy||inputs.runner_small"
 RUBY = "inputs.runner_ruby||inputs.runner_small"
@@ -194,7 +194,17 @@ def production(directory):
         for profile in PROFILE_INPUTS:
             env = {"environment": "production", "runner_small": "S", "runner_mid": "M", "runner_large": "L", profile: "brazza-x", "services": "postgres"}
             if evaluate(expression, env) != "ubuntu-24.04":
-                problems.append(f"deploy.yml#{job_id}: production with {profile} set resolves to {evaluate(expression, env)!r}")
+                problems.append(f"deploy.yml#{job_id}: production with {profile} set and an empty runner_production resolves to {evaluate(expression, env)!r}")
+            env["runner_production"] = "blacksmith-2vcpu-ubuntu-2404"
+            if evaluate(expression, env) != "blacksmith-2vcpu-ubuntu-2404":
+                problems.append(f"deploy.yml#{job_id}: production with {profile} and runner_production set resolves to {evaluate(expression, env)!r}")
+        for environment in ("staging", ""):
+            env = {"environment": environment, "runner_production": "blacksmith-2vcpu-ubuntu-2404", "runner_small": "S", "services": ""}
+            if evaluate(expression, env) == "blacksmith-2vcpu-ubuntu-2404":
+                problems.append(f"deploy.yml#{job_id}: environment {environment!r} must not use runner_production")
+        env = {"environment": "production", "runner_small": "S", "runner_production": ""}
+        if evaluate(expression, env) != "ubuntu-24.04":
+            problems.append(f"deploy.yml#{job_id}: production with an empty runner_production resolves to {evaluate(expression, env)!r}, expected 'ubuntu-24.04'")
     return problems
 
 

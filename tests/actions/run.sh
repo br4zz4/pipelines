@@ -1068,6 +1068,18 @@ notify_webhook_failure() {
 
 DEPLOY_WORKFLOW="${ROOT}/.github/workflows/deploy.yml"
 
+deploy_runner_production_input() {
+  # arrange
+  block="${WORK}/deploy-runner-production-input"
+  awk '/^      runner_production:$/ { found = 1 } found { print } found && /default:/ { exit }' "${DEPLOY_WORKFLOW}" > "${block}"
+  # assert
+  check_has "deploy.yml declares the runner_production input" "${block}" "runner_production:"
+  check_has "deploy.yml runner_production is an optional string" "${block}" "type: string"
+  check_has "deploy.yml runner_production is not required" "${block}" "required: false"
+  check_has "deploy.yml runner_production defaults to ubuntu-24.04" "${block}" "default: 'ubuntu-24.04'"
+}
+deploy_runner_production_input
+
 job_block() {
   awk -v job="${2}" '
     /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { current = $1; sub(/:$/, "", current) }
@@ -1091,9 +1103,8 @@ deploy_lean_job() {
   # assert
   if [ -s "${block}" ]; then ok "deploy.yml declares ${job}"; else ko "deploy.yml declares ${job}"; fi
   check_lacks "deploy ${job} has no services" "${block}" "services:"
-  check_has "deploy ${job} runs on ubuntu-24.04 in production and its profile then runner_small otherwise" "${block}" "runs-on: \${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.$(deploy_profile_input "${job}") || inputs.runner_small }}"
+  check_has "deploy ${job} runs on runner_production (default ubuntu-24.04) in production and its profile then runner_small otherwise" "${block}" "runs-on: \${{ inputs.environment == 'production' && (inputs.runner_production || 'ubuntu-24.04') || inputs.$(deploy_profile_input "${job}") || inputs.runner_small }}"
   check_lacks "deploy ${job} does not run on 4 vCPU" "${block}" "blacksmith-4vcpu-ubuntu-2404"
-  check_lacks "deploy ${job} never reads runner_production" "${block}" "runner_production"
 }
 
 deploy_services_input_only() {
@@ -1324,7 +1335,7 @@ deploy_optional_job() {
   if [ -s "${block}" ]; then ok "deploy.yml declares ${job}"; else ko "deploy.yml declares ${job}"; fi
   check_has "deploy ${job} name" "${block}" "name: ${job}"
   check_has "deploy ${job} environment" "${block}" "environment: \${{ inputs.environment == 'production' && 'production' || 'staging' }}"
-  check_has "deploy ${job} runs on ubuntu-24.04 in production and its profile then runner_small otherwise" "${block}" "runs-on: \${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.$(deploy_profile_input "${job}") || inputs.runner_small }}"
+  check_has "deploy ${job} runs on runner_production (default ubuntu-24.04) in production and its profile then runner_small otherwise" "${block}" "runs-on: \${{ inputs.environment == 'production' && (inputs.runner_production || 'ubuntu-24.04') || inputs.$(deploy_profile_input "${job}") || inputs.runner_small }}"
   check_has "deploy ${job} checks out submodules" "${block}" "submodules: recursive"
   check_has "deploy ${job} checks out the tag" "${block}" "ref: \${{ inputs.tag }}"
   check_has "deploy ${job} uses the step action" "${block}" "uses: br4zz4/pipelines/actions/step@v4"

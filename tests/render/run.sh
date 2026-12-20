@@ -855,15 +855,15 @@ else
   fail "runners render is deterministic"
 fi
 
-echo "# runners: production is accepted and ignored"
+echo "# runners: production reaches only the deploy call"
 "${PY}" "${RENDER}" --root "${FIXTURES}/runners-explicit" --out "${WORK}/runners-explicit" >/dev/null 2>&1 || true
 if [ -f "${WORK}/runners-explicit/pr.yml" ] \
   && "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/runners-explicit" brazza-2gb \
-  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners-explicit" brazza-2gb brazza-6gb \
-  && ! grep -rq "runner_production\|blacksmith-4vcpu" "${WORK}/runners-explicit"; then
-  pass "declared production is ignored and never reaches the calls"
+  && "${PY}" "${HERE}/runner_production_props.py" tail "${WORK}/runners-explicit" runner_small=brazza-2gb runner_large=brazza-6gb runner_production=blacksmith-4vcpu-ubuntu-2404 \
+  && [ "$(grep -rc 'runner_production' "${WORK}/runners-explicit" | awk -F: '{s+=$2} END{print s}')" -eq 1 ]; then
+  pass "declared production reaches only the deploy.yml call"
 else
-  fail "declared production is ignored and never reaches the calls"
+  fail "declared production reaches only the deploy.yml call"
 fi
 
 echo "# runners: only small declared fills the defaults"
@@ -907,10 +907,10 @@ fi
 
 status=0
 "${PY}" "${RENDER}" --root "${FIXTURES}/runners-production-selfhosted" --out "${WORK}/prod-selfhosted" >/dev/null 2>"${WORK}/err-prod-selfhosted" || status=$?
-if [ "${status}" -eq 0 ] && [ -f "${WORK}/prod-selfhosted/pr.yml" ] && ! grep -rq 'runner_production\|brazza-2gb' "${WORK}/prod-selfhosted" && [ ! -s "${WORK}/err-prod-selfhosted" ]; then
-  pass "self-hosted runners.production renders with exit 0 and is ignored"
+if [ "${status}" -eq 2 ] && [ "$(head -n 1 "${WORK}/err-prod-selfhosted")" = "render: runners: production must be a hosted runner (blacksmith-* or ubuntu-*)" ] && [ ! -e "${WORK}/prod-selfhosted/pr.yml" ]; then
+  pass "self-hosted runners.production exits 2 with the hosted runner message and writes nothing"
 else
-  fail "self-hosted runners.production renders with exit 0 and is ignored (status=${status})"
+  fail "self-hosted runners.production exits 2 with the hosted runner message and writes nothing (status=${status}: $(head -n 1 "${WORK}/err-prod-selfhosted"))"
 fi
 
 echo "# agent: the key is accepted and ignored"
@@ -983,16 +983,16 @@ mkdir -p "${WORK}/mid-self/.github"
 cp -R "${MID}/.ward" "${WORK}/mid-self/.ward"
 printf '{"modules": {"core": {}}, "runners": {"mid": "brazza-2vcpu", "production": "ubuntu-24.04"}}\n' > "${WORK}/mid-self/.github/modules.json"
 "${PY}" "${RENDER}" --root "${WORK}/mid-self" --out "${WORK}/mid-self-out" >/dev/null 2>&1 || true
-check "self-hosted mid is allowed next to an ignored production" \
-  sh -c '[ -f "$1/deploy.yml" ] && ! grep -q "runner_production" "$1/deploy.yml" && grep -q "^      runner_mid: brazza-2vcpu$" "$1/deploy.yml"' sh "${WORK}/mid-self-out"
+check "mid next to a hosted production reaches runner_mid and runner_production in deploy.yml" \
+  sh -c '[ -f "$1/deploy.yml" ] && grep -q "^      runner_mid: brazza-2vcpu$" "$1/deploy.yml" && grep -q "^      runner_production: ubuntu-24.04$" "$1/deploy.yml"' sh "${WORK}/mid-self-out"
 
 mkdir -p "${WORK}/mid-prod/.github"
 cp -R "${MID}/.ward" "${WORK}/mid-prod/.ward"
 printf '{"modules": {"core": {}}, "runners": {"mid": "brazza-2vcpu", "production": "brazza-2vcpu"}}\n' > "${WORK}/mid-prod/.github/modules.json"
 status=0
 "${PY}" "${RENDER}" --root "${WORK}/mid-prod" --out "${WORK}/mid-prod-out" >/dev/null 2>"${WORK}/err-mid-prod" || status=$?
-check "mid next to a self-hosted production still renders and ignores production" \
-  sh -c '[ "$1" -eq 0 ] && [ -f "$3/deploy.yml" ] && ! grep -q "runner_production" "$3/deploy.yml" && grep -q "^      runner_mid: brazza-2vcpu$" "$3/deploy.yml"' sh "${status}" "${WORK}/err-mid-prod" "${WORK}/mid-prod-out"
+check "mid next to a self-hosted production exits 2 with the hosted runner message" \
+  sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: production must be a hosted runner (blacksmith-* or ubuntu-*)" ] && [ ! -e "$3/deploy.yml" ]' sh "${status}" "${WORK}/err-mid-prod" "${WORK}/mid-prod-out"
 
 status=0
 "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-mid-bad-chars" --out "${WORK}/inv-mid" >/dev/null 2>"${WORK}/err-mid-bad" || status=$?
@@ -1303,6 +1303,72 @@ for wf in code build promote warm infra deploy; do
   check "${wf}.yml declares the six profile inputs as optional strings defaulting to ''" \
     profiles_props declared "${ROOT}" "${wf}.yml"
 done
+
+echo "# runners: production is a hosted label for the deploy call"
+PRODUCTION_FX="${FIXTURES}/runner-production"
+production_props() {
+  "${PY}" "${HERE}/runner_production_props.py" "$@"
+}
+production_status=0
+"${PY}" "${RENDER}" --root "${PRODUCTION_FX}" --out "${WORK}/production" >/dev/null 2>"${WORK}/err-production" || production_status=$?
+check "runner-production fixture renders with exit 0" test "${production_status}" -eq 0
+check "runner-production renders the expected workflows byte for byte" render_expected "${PRODUCTION_FX}" "${WORK}/production"
+check "the only deploy.yml call ends its with: in small, large, production" \
+  production_props tail "${WORK}/production" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_production=blacksmith-2vcpu-ubuntu-2404
+check "runner_production appears in exactly one line of the render" \
+  sh -c '[ "$(grep -rc "runner_production" "$1" | awk -F: "{s+=\$2} END{print s}")" -eq 1 ]' sh "${WORK}/production"
+check "no reusable other than deploy receives runner_production" \
+  sh -c '! grep -q "runner_production" "$1/pr.yml" "$1/main.yml" "$1/build.yml" "$1/promote.yml"' sh "${WORK}/production"
+check "production keeps the glue jobs of the callers on runner small" \
+  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/production" brazza-1vcpu
+"${PY}" "${RENDER}" --root "${PRODUCTION_FX}" --out "${WORK}/production2" >/dev/null 2>&1 || true
+check "runner-production render is deterministic" sh -c '[ -f "$1/pr.yml" ] && diff -r "$1" "$2" >/dev/null' sh "${WORK}/production" "${WORK}/production2"
+"${PY}" "${RENDER}" --root "${PRODUCTION_FX}" --out "${WORK}/production-beta" --ref v1-beta >/dev/null 2>&1 || true
+check "runner_production survives --ref" \
+  sh -c '[ -f "$1/deploy.yml" ] && grep -q "^      runner_production: blacksmith-2vcpu-ubuntu-2404$" "$1/deploy.yml" && grep -q "workflows/deploy.yml@v1-beta" "$1/deploy.yml"' sh "${WORK}/production-beta"
+mkdir -p "${WORK}/production-base/.github"
+cp -R "${PRODUCTION_FX}/.ward" "${WORK}/production-base/.ward"
+printf '{"modules": {"core": {}, "gateway": {}}, "promote": {}, "runners": {"small": "brazza-1vcpu", "large": "brazza-4vcpu"}}\n' > "${WORK}/production-base/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/production-base" --out "${WORK}/production-base-out" >/dev/null 2>&1 || true
+check "production adds only the runner_production line to deploy.yml and leaves the other four files identical" \
+  sh -c '[ -f "$2/pr.yml" ] && for f in pr.yml main.yml build.yml promote.yml; do cmp -s "$1/$f" "$2/$f" || exit 1; done; grep -v "^      runner_production: " "$1/deploy.yml" | cmp -s - "$2/deploy.yml"' sh "${WORK}/production" "${WORK}/production-base-out"
+
+PRODUCTION_PROFILES_FX="${FIXTURES}/runner-profiles-production"
+"${PY}" "${RENDER}" --root "${PRODUCTION_PROFILES_FX}" --out "${WORK}/production-profiles" >/dev/null 2>&1 || true
+check "runner-profiles-production renders the expected workflows byte for byte" render_expected "${PRODUCTION_PROFILES_FX}" "${WORK}/production-profiles"
+check "with profiles the deploy call ends in small, large, mid, the six profiles, production" \
+  production_props tail "${WORK}/production-profiles" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_mid=brazza-2vcpu runner_nano=brazza-nano runner_ruby=brazza-ruby runner_ruby_test=brazza-ruby-test runner_build=brazza-build runner_deploy=brazza-deploy runner_browser=brazza-browser runner_production=blacksmith-2vcpu-ubuntu-2404
+
+echo "# runners: without production the render is untouched"
+for fx in runners runner-mid runner-no-mid runner-profiles runner-profiles-mid runner-profile-nano runner-profile-ruby; do
+  "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/noprod-${fx}" >/dev/null 2>&1 || true
+  check "${fx} has no runner_production and no deploy call carries it" \
+    sh -c '[ -f "$1/pr.yml" ] && ! grep -rq "runner_production" "$1" && "$2" "$3/runner_production_props.py" absent "$1"' sh "${WORK}/noprod-${fx}" "${PY}" "${HERE}"
+done
+for fx in runner-no-mid runner-profiles runner-profiles-mid runner-profile-nano runner-profile-ruby; do
+  check "${fx} still renders the expected workflows byte for byte" render_expected "${FIXTURES}/${fx}" "${WORK}/noprod-${fx}"
+done
+
+echo "# invalid runners.production"
+for case in runners-production-selfhosted runners-production-number; do
+  status=0
+  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
+    >/dev/null 2>"${WORK}/err-${case}" || status=$?
+  check "invalid ${case} exits 2 with the hosted runner message and writes nothing" \
+    sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: production must be a hosted runner (blacksmith-* or ubuntu-*)" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-${case}" "${WORK}/inv-${case}"
+done
+status=0
+"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-production-label-space" --out "${WORK}/inv-production-space" >/dev/null 2>"${WORK}/err-production-space" || status=$?
+check "production with a space exits 2 with the bad label message and writes nothing" \
+  sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners: production must be a runner label" && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-production-space" "${WORK}/inv-production-space"
+status=0
+"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-fallback-production" --out "${WORK}/inv-fallback-production" >/dev/null 2>"${WORK}/err-fallback-production" || status=$?
+check "fallback.production stays an unknown fallback size" \
+  sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners: fallback: unknown size" && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-fallback-production" "${WORK}/inv-fallback-production"
+
+echo "# runners: only deploy.yml takes runner_production"
+check "deploy.yml declares runner_production as an optional string defaulting to ubuntu-24.04 and no other reusable does" \
+  production_props declared "${ROOT}"
 
 echo
 echo "passed=${PASSED} failed=${FAILED}"

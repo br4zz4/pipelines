@@ -9,7 +9,7 @@ NANO = "inputs.runner_nano||inputs.runner_small"
 DEPLOY = "inputs.runner_deploy||inputs.runner_small"
 RUBY = "inputs.runner_ruby||inputs.runner_small"
 BROWSER = "inputs.runner_browser||inputs.runner_mid||inputs.runner_large"
-PRODUCTION = "inputs.environment=='production'&&'ubuntu-24.04'||"
+PRODUCTION = "inputs.environment=='production'&&(inputs.runner_production||'ubuntu-24.04')||"
 TABLE = {
     "code": {
         "lint": RUBY,
@@ -59,7 +59,13 @@ def check(directory):
                 continue
             if spec.get("type") != "string" or spec.get("required"):
                 problems.append(f"{name}.yml: input {key} must be an optional string")
-        if "runner_production" in declared:
+        production = declared.get("runner_production")
+        if name == "deploy":
+            if production is None:
+                problems.append("deploy.yml: input runner_production is not declared")
+            elif production.get("type") != "string" or production.get("required") is not False or production.get("default") != "ubuntu-24.04":
+                problems.append("deploy.yml: input runner_production must be an optional string defaulting to 'ubuntu-24.04'")
+        elif production is not None:
             problems.append(f"{name}.yml: input runner_production must not be declared")
         jobs = document["jobs"]
         if name == "deploy":

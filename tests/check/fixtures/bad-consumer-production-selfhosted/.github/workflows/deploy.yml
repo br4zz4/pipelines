@@ -1,0 +1,17 @@
+name: deploy
+on: workflow_dispatch
+jobs:
+  deploy:
+    name: deploy
+    uses: br4zz4/pipelines/.github/workflows/deploy.yml@v4
+    with:
+      module: core
+      vault: app
+      tag: core.2026-12-20.001
+      environment: production
+      code_dir: modules/core/code
+      infra_dir: modules/core/infra
+      runner_small: brazza-small
+      runner_production: brazza-small
+    secrets:
+      WARD_KEY: ${{ secrets.WARD_KEY_APP }}
