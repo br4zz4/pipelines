@@ -139,27 +139,20 @@ step saves (or the runner's `CI_LOCAL_CACHE`) already holds the gems, packages a
   out (a cold cache only costs time). A runner with `CI_LOCAL_CACHE` skips `actions/cache` and has no such limit.
 - The project's `setup` action runs before the hook and does not see these variables.
 
-### Runner profiles
+### Runners by size
 
-Docker-in-Docker only exists on runners of size `large` and `xlarge`; `nano`, `small` and `mid` never have it. A job that needs Docker (a test with `services`, `regression`, a local image build) runs on `large` (or `xlarge` when declared); a test without `services` runs on `mid`. The `ruby` and `ruby_test` profiles share the image of every other size and differ only in CPU, memory, dind and warmth (platform ADR 0020); they leave the contract when the consumers move to the size labels.
+Runners are chosen by size, never by function or language. A project maps `small`, `mid` and `large` (and optionally `nano`) to labels in `runners`; a size above `large` (for example `xlarge`) is reached by mapping `mid` or `large` to its label.
 
-| profile | jobs | falls back to |
+Docker-in-Docker only exists on runners of size `large` and `xlarge`; `nano`, `small` and `mid` never have it. A job that needs Docker (a test with `services`, `regression`, the local image build) runs on `large`.
+
+| size | jobs | falls back to |
 |---|---|---|
-| `nano` | `conform`, `detect`, `changes`, `check/*`, `release/start`, `release` (build), `split`, `target`, `reuse`, `notify`, `record`, `preflight`, `rollout` | `small` |
-| `ruby` | `lint`, `audit`, `warm / deps` | `small` (`large` for `warm`) |
-| `ruby_test` | deprecated and ignored: `test` runs on `large` when the module declares `services` (the only runner with Docker), otherwise on `mid`, then `large` | `mid`, then `large` |
-| `build` | `image` | `large` |
-| `deploy` | `deployment`, `migrate`, `apply`, `verify`, infra `validate` and `plan` (staging only) | `small` |
-| `browser` | `regression`, `e2e` | `mid`, then `large` |
+| `nano` | `conform`, `detect`, `changes`, `check/*`, `release/start`, `release` (build), `split`, `target`, `reuse`, `notify`, `record`, `preflight`, `rollout`, promote glue | `small` |
+| `small` | `lint`, `audit`, staging `deployment`, `migrate`, `apply`, `verify`, infra `validate` and `plan` | none |
+| `mid` | `warm / deps`, `test` without `services` | `large` |
+| `large` | `test` with `services`, `regression`, `e2e`, `image` | none |
 
-A job's runner is the first declared in its chain, so a project adopts the profiles one at a time. A production Deploy runs every job on the hosted `runners.production` (default `ubuntu-24.04`) before any profile is considered.
-
-## Workflows
-
-Each side of each module is a literal job of the project workflow that calls a reusable
-workflow (`code.yml`, `infra.yml`, `deploy.yml`); the jobs of the reusable have literal names,
-so the graph reads `<module> / <side> / <job>`. No `name:` holds an expression, every step is named, only the jobs of the `deploy.yml` reusable use `environment:` (and only as `${{ inputs.environment == 'production' && 'production' || 'staging' }}`) and no job fans out through a strategy. `tasks/check.py` enforces
-this on the reusables and on every rendered workflow.
+The inputs `runner_ruby`, `runner_ruby_test`, `runner_build`, `runner_deploy` and `runner_browser` are deprecated: they are accepted and ignored, so a project that still declares them keeps working. Their keys in `runners` (`ruby`, `ruby_test`, `build`, `deploy`, `browser`) are the same.
 
 ### pr
 
