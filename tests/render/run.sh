@@ -1005,10 +1005,10 @@ echo "# runners: the reusable workflows take runner_mid"
 for wf in code build promote; do
   check "${wf}.yml declares runner_mid as an optional string defaulting to ''" mid_props input "${ROOT}" "${wf}.yml"
 done
-check "code.yml test job runs on runner_mid falling back to runner_large" mid_props runs-on "${ROOT}" code.yml test mid
-check "promote.yml regression job runs on runner_mid falling back to runner_large" mid_props runs-on "${ROOT}" promote.yml regression mid
-check "promote.yml e2e job runs on runner_mid falling back to runner_large" mid_props runs-on "${ROOT}" promote.yml e2e mid
-check "build.yml image job stays on runner_large" mid_props runs-on "${ROOT}" build.yml image large
+check "code.yml test job runs on the ruby_test profile with services, then ruby, runner_mid, runner_large" mid_props runs-on "${ROOT}" code.yml test test
+check "promote.yml regression job runs on the browser profile, then runner_mid, runner_large" mid_props runs-on "${ROOT}" promote.yml regression browser
+check "promote.yml e2e job runs on the browser profile, then runner_mid, runner_large" mid_props runs-on "${ROOT}" promote.yml e2e browser
+check "build.yml image job runs on the build profile, then runner_large" mid_props runs-on "${ROOT}" build.yml image build
 check "build.yml forwards runner_mid to the code.yml it calls" mid_props forward "${ROOT}"
 
 echo "# runners: fallback"
@@ -1239,8 +1239,6 @@ check "every reusable call ends its with: in small, large and the six profiles i
   profiles_props with-tail "${WORK}/profiles" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_nano=brazza-nano runner_ruby=brazza-ruby runner_ruby_test=brazza-ruby-test runner_build=brazza-build runner_deploy=brazza-deploy runner_browser=brazza-browser
 check "runner-profiles puts the glue jobs of the callers on runner nano" \
   "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles" brazza-nano
-check "runner-profiles-mid puts the glue jobs of the callers on runner nano" \
-  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles-mid" brazza-nano
 check "runner-profiles inputs are plain scalars in build.yml" \
   sh -c 'grep -q "^      runner_nano: brazza-nano$" "$1/build.yml" && grep -q "^      runner_ruby_test: brazza-ruby-test$" "$1/build.yml"' sh "${WORK}/profiles"
 "${PY}" "${RENDER}" --root "${PROFILES_FX}" --out "${WORK}/profiles2" >/dev/null 2>&1 || true
@@ -1252,6 +1250,8 @@ check "profile inputs survive --ref" \
 PROFILES_MID="${FIXTURES}/runner-profiles-mid"
 "${PY}" "${RENDER}" --root "${PROFILES_MID}" --out "${WORK}/profiles-mid" >/dev/null 2>&1 || true
 check "runner-profiles-mid renders the expected workflows byte for byte" render_expected "${PROFILES_MID}" "${WORK}/profiles-mid"
+check "runner-profiles-mid puts the glue jobs of the callers on runner nano" \
+  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles-mid" brazza-nano
 check "with mid declared the profiles come after small, large, mid" \
   profiles_props with-tail "${WORK}/profiles-mid" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_mid=brazza-2vcpu runner_nano=brazza-nano runner_ruby=brazza-ruby runner_ruby_test=brazza-ruby-test runner_build=brazza-build runner_deploy=brazza-deploy runner_browser=brazza-browser
 

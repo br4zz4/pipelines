@@ -6,6 +6,9 @@ import yaml
 CALLERS = ("pr.yml", "build.yml", "deploy.yml", "promote.yml")
 FALLBACK = "${{ inputs.runner_mid || inputs.runner_large }}"
 LARGE = "${{ inputs.runner_large }}"
+TEST = "${{ (inputs.services != '' && inputs.runner_ruby_test) || inputs.runner_ruby || inputs.runner_mid || inputs.runner_large }}"
+BROWSER = "${{ inputs.runner_browser || inputs.runner_mid || inputs.runner_large }}"
+BUILD = "${{ inputs.runner_build || inputs.runner_large }}"
 
 
 def load(path):
@@ -85,7 +88,7 @@ def main():
     if command == "input":
         return input_declared(sys.argv[2], sys.argv[3])
     if command == "runs-on":
-        expected = {"mid": FALLBACK, "large": LARGE}[sys.argv[5]]
+        expected = {"mid": FALLBACK, "large": LARGE, "test": TEST, "browser": BROWSER, "build": BUILD}[sys.argv[5]]
         return runs_on(sys.argv[2], sys.argv[3], sys.argv[4], expected)
     if command == "forward":
         return passes_mid(sys.argv[2])
