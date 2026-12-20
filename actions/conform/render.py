@@ -180,13 +180,13 @@ def runners_config(registry):
     if "runners" not in registry:
         return dict(DEFAULT_RUNNERS), False
     config = registry["runners"]
-    allowed = ", ".join(tuple(DEFAULT_RUNNERS) + OPTIONAL_RUNNERS + ("fallback",))
+    allowed = ", ".join(tuple(DEFAULT_RUNNERS) + OPTIONAL_RUNNERS + ("fallback",) + PROFILE_RUNNERS)
     if not isinstance(config, dict):
         raise RenderError(f"runners: must be an object (keys: {allowed})")
     for key, value in config.items():
         if key in ("fallback", "production"):
             continue
-        if key not in DEFAULT_RUNNERS and key not in OPTIONAL_RUNNERS:
+        if key not in DEFAULT_RUNNERS and key not in OPTIONAL_RUNNERS and key not in PROFILE_RUNNERS:
             raise RenderError(f"runners: unknown key '{key}' (allowed: {allowed})")
         if not isinstance(value, str) or not RUNNER_LABEL.match(value):
             raise RenderError(f"runners: {key} must be a runner label matching [A-Za-z0-9][A-Za-z0-9._-]*")
@@ -253,11 +253,12 @@ def runner_inputs(project, source=None):
     if not project["runners_declared"]:
         return []
     sizes = [size for size in (*DEFAULT_RUNNERS, *OPTIONAL_RUNNERS) if size in project["runners"]]
+    profiles = [profile for profile in PROFILE_RUNNERS if profile in project["runners"]]
     fallback = project["fallback"] if source else {}
     return [
         f"      runner_{size}: " + (f"${{{{ needs.{source}.outputs.{size} }}}}" if size in fallback else project["runners"][size])
         for size in sizes
-    ]
+    ] + [f"      runner_{profile}: {project['runners'][profile]}" for profile in profiles]
 
 
 def runners_outputs(project):

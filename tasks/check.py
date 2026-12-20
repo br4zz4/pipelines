@@ -204,7 +204,9 @@ PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'st
 
 RUNNER_EXPRESSION = re.compile(r"^\$\{\{(.*)\}\}$", re.DOTALL)
 PRODUCTION_RUNNER = "${{inputs.environment=='production'&&'ubuntu-24.04'||inputs.runner_small}}"
-RUNNER_INPUTS = {"runner_small", "runner_mid", "runner_large", "environment"}
+RUNNER_SIZE_INPUTS = {"runner_small", "runner_mid", "runner_large"}
+RUNNER_PROFILE_INPUTS = {"runner_nano", "runner_ruby", "runner_ruby_test", "runner_build", "runner_deploy", "runner_browser"}
+RUNNER_INPUTS = RUNNER_SIZE_INPUTS | RUNNER_PROFILE_INPUTS | {"environment"}
 EXPRESSION_INPUT = re.compile(r"inputs\.([A-Za-z0-9_]+)")
 EXPRESSION_REST = re.compile(r"inputs\.[A-Za-z0-9_]+|'[a-z0-9-]*'|==|!=|&&|\|\||[()]|\s")
 
@@ -220,7 +222,7 @@ def allowed_runner(value, declared, production=False):
         return False
     body = expression.group(1)
     names = set(EXPRESSION_INPUT.findall(body))
-    if not names & {"runner_small", "runner_mid", "runner_large"}:
+    if not names & (RUNNER_SIZE_INPUTS | RUNNER_PROFILE_INPUTS):
         return False
     return names <= RUNNER_INPUTS and EXPRESSION_REST.sub("", body) == ""
 
