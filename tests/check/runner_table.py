@@ -6,9 +6,9 @@ import yaml
 INPUTS = ("runner_small", "runner_large", "runner_mid")
 INFRA_INPUTS = ("runner_small", "runner_large")
 NANO = "inputs.runner_nano||inputs.runner_small"
-DEPLOY = "inputs.runner_deploy||inputs.runner_small"
-RUBY = "inputs.runner_ruby||inputs.runner_small"
-BROWSER = "inputs.runner_browser||inputs.runner_mid||inputs.runner_large"
+DEPLOY = "inputs.runner_small"
+RUBY = "inputs.runner_small"
+BROWSER = "inputs.runner_large"
 PRODUCTION = "inputs.environment=='production'&&(inputs.runner_production||'ubuntu-24.04')||"
 TABLE = {
     "code": {
@@ -17,7 +17,7 @@ TABLE = {
         "test": "(inputs.services!=''&&inputs.runner_large)||inputs.runner_mid||inputs.runner_large",
     },
     "infra": {"validate": DEPLOY, "plan": DEPLOY},
-    "build": {"reuse-code": NANO, "reuse-infra": NANO, "image": "inputs.runner_build||inputs.runner_large", "release": NANO},
+    "build": {"reuse-code": NANO, "reuse-infra": NANO, "image": "inputs.runner_large", "release": NANO},
     "promote": {"regression": BROWSER, "e2e": BROWSER, "promote": NANO, "notify": NANO},
 }
 DEPLOY_JOBS = {

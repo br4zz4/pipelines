@@ -7,8 +7,8 @@ import yaml
 
 PROD = "inputs.environment=='production'&&(inputs.runner_production||'ubuntu-24.04')||"
 NANO = "inputs.runner_nano||inputs.runner_small"
-DEPLOY = "inputs.runner_deploy||inputs.runner_small"
-RUBY = "inputs.runner_ruby||inputs.runner_small"
+DEPLOY = "inputs.runner_small"
+RUBY = "inputs.runner_small"
 
 NEW = {
     "code": {
@@ -19,16 +19,16 @@ NEW = {
     "build": {
         "reuse-code": NANO,
         "reuse-infra": NANO,
-        "image": "inputs.runner_build||inputs.runner_large",
+        "image": "inputs.runner_large",
         "release": NANO,
     },
     "promote": {
-        "regression": "inputs.runner_browser||inputs.runner_mid||inputs.runner_large",
-        "e2e": "inputs.runner_browser||inputs.runner_mid||inputs.runner_large",
+        "regression": "inputs.runner_large",
+        "e2e": "inputs.runner_large",
         "promote": NANO,
         "notify": NANO,
     },
-    "warm": {"deps": "inputs.runner_ruby||inputs.runner_mid||inputs.runner_large"},
+    "warm": {"deps": "inputs.runner_mid||inputs.runner_large"},
     "infra": {"validate": DEPLOY, "plan": DEPLOY},
     "deploy": {
         "preflight": PROD + NANO,
@@ -55,8 +55,8 @@ OLD = {
         "release": "inputs.runner_small",
     },
     "promote": {
-        "regression": "inputs.runner_mid||inputs.runner_large",
-        "e2e": "inputs.runner_mid||inputs.runner_large",
+        "regression": "inputs.runner_large",
+        "e2e": "inputs.runner_large",
         "promote": "inputs.runner_small",
         "notify": "inputs.runner_small",
     },
@@ -211,24 +211,22 @@ def production(directory):
 def profile_wins(directory):
     problems = []
     jobs = runs_on(directory)
-    cases = {
-        ("code", "lint"): ("runner_ruby", {}),
-        ("code", "audit"): ("runner_ruby", {}),
-        ("build", "image"): ("runner_build", {}),
-        ("build", "reuse-code"): ("runner_nano", {}),
-        ("promote", "regression"): ("runner_browser", {}),
-        ("promote", "e2e"): ("runner_browser", {}),
-        ("warm", "deps"): ("runner_ruby", {}),
-        ("infra", "plan"): ("runner_deploy", {}),
-        ("deploy", "deployment"): ("runner_deploy", {"environment": "staging"}),
-        ("deploy", "rollout"): ("runner_nano", {"environment": "staging"}),
-    }
-    for (name, job_id), (profile, extra) in cases.items():
-        env = {"runner_small": "S", "runner_mid": "M", "runner_large": "L", profile: "brazza-x", "environment": "staging", "services": ""}
-        env.update(extra)
-        got = evaluate(strip(jobs[name][job_id]["runs-on"]), env)
-        if got != "brazza-x":
-            problems.append(f"{name}.yml#{job_id}: with {profile} set resolves to {got!r}, expected 'brazza-x'")
+    nano = {("build", "reuse-code"), ("deploy", "rollout")}
+    ignored = ("runner_ruby", "runner_ruby_test", "runner_build", "runner_deploy", "runner_browser")
+    for name, table_jobs in NEW.items():
+        for job_id in table_jobs:
+            expression = strip(jobs[name][job_id]["runs-on"])
+            base = {"runner_small": "S", "runner_mid": "M", "runner_large": "L", "environment": "staging", "services": ""}
+            if (name, job_id) in nano:
+                env = dict(base, runner_nano="brazza-x")
+                got = evaluate(expression, env)
+                if got != "brazza-x":
+                    problems.append(f"{name}.yml#{job_id}: with runner_nano set resolves to {got!r}, expected 'brazza-x'")
+            for profile in ignored:
+                want = evaluate(expression, base)
+                got = evaluate(expression, dict(base, **{profile: "brazza-x"}))
+                if got != want:
+                    problems.append(f"{name}.yml#{job_id}: with {profile} set resolves to {got!r}, expected {want!r} (ignored)")
     for services, want in (("", "M"), ("postgres", "L")):
         env = {"runner_small": "S", "runner_mid": "M", "runner_large": "L", "runner_ruby": "brazza-ruby", "runner_ruby_test": "brazza-rt", "environment": "staging", "services": services}
         got = evaluate(strip(jobs["code"]["test"]["runs-on"]), env)

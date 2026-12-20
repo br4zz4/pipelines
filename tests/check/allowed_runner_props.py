@@ -18,6 +18,9 @@ ACCEPT_ANYWHERE = [
     "inputs.runner_browser||inputs.runner_mid||inputs.runner_large",
     "inputs.runner_ruby||inputs.runner_mid||inputs.runner_large",
     "inputs.runner_deploy||inputs.runner_small",
+    "inputs.runner_small",
+    "inputs.runner_large",
+    "inputs.runner_mid||inputs.runner_large",
 ]
 ACCEPT_DEPLOY = [
     PROD + "inputs.runner_deploy||inputs.runner_small",

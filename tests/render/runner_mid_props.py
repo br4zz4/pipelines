@@ -7,8 +7,8 @@ CALLERS = ("pr.yml", "build.yml", "deploy.yml", "promote.yml")
 FALLBACK = "${{ inputs.runner_mid || inputs.runner_large }}"
 LARGE = "${{ inputs.runner_large }}"
 TEST = "${{ (inputs.services != '' && inputs.runner_large) || inputs.runner_mid || inputs.runner_large }}"
-BROWSER = "${{ inputs.runner_browser || inputs.runner_mid || inputs.runner_large }}"
-BUILD = "${{ inputs.runner_build || inputs.runner_large }}"
+BROWSER = "${{ inputs.runner_large }}"
+BUILD = "${{ inputs.runner_large }}"
 
 
 def load(path):
