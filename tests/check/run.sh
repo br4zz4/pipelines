@@ -189,6 +189,14 @@ else
   cat "${WORK}/out" "${WORK}/err"
 fi
 
+run_consumer bad-runner-profile-only
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*ci.yml#core' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+  pass "bad-runner-profile-only"
+else
+  fail "bad-runner-profile-only: a runs-on with only a profile input must be rejected, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
 run_consumer green-runner-declared
 rm -f "${WORK}/project/.github/modules.json"
 status=0

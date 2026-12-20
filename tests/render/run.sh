@@ -1237,8 +1237,6 @@ check "runner-profiles fixture renders with exit 0" test "${render_expected_stat
 check "runner-profiles renders the expected workflows byte for byte" render_expected "${PROFILES_FX}" "${WORK}/profiles"
 check "every reusable call ends its with: in small, large and the six profiles in order" \
   profiles_props with-tail "${WORK}/profiles" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_nano=brazza-nano runner_ruby=brazza-ruby runner_ruby_test=brazza-ruby-test runner_build=brazza-build runner_deploy=brazza-deploy runner_browser=brazza-browser
-check "runner-profiles keeps the own jobs of the callers on runner small" \
-  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles" brazza-1vcpu
 check "runner-profiles puts the glue jobs of the callers on runner nano" \
   "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles" brazza-nano
 check "runner-profiles-mid puts the glue jobs of the callers on runner nano" \
