@@ -6,7 +6,7 @@ import yaml
 CALLERS = ("pr.yml", "build.yml", "deploy.yml", "promote.yml")
 FALLBACK = "${{ inputs.runner_mid || inputs.runner_large }}"
 LARGE = "${{ inputs.runner_large }}"
-TEST = "${{ (inputs.services != '' && (inputs.runner_ruby_test || inputs.runner_mid || inputs.runner_large)) || inputs.runner_ruby || inputs.runner_mid || inputs.runner_large }}"
+TEST = "${{ (inputs.services != '' && inputs.runner_ruby_test) || inputs.runner_mid || inputs.runner_large }}"
 BROWSER = "${{ inputs.runner_browser || inputs.runner_mid || inputs.runner_large }}"
 BUILD = "${{ inputs.runner_build || inputs.runner_large }}"
 

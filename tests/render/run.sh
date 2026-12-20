@@ -1005,7 +1005,7 @@ echo "# runners: the reusable workflows take runner_mid"
 for wf in code build promote; do
   check "${wf}.yml declares runner_mid as an optional string defaulting to ''" mid_props input "${ROOT}" "${wf}.yml"
 done
-check "code.yml test job runs on the ruby_test profile with services, then ruby, runner_mid, runner_large" mid_props runs-on "${ROOT}" code.yml test test
+check "code.yml test job runs on the ruby_test profile with services, then runner_mid, runner_large (never runner_ruby)" mid_props runs-on "${ROOT}" code.yml test test
 check "promote.yml regression job runs on the browser profile, then runner_mid, runner_large" mid_props runs-on "${ROOT}" promote.yml regression browser
 check "promote.yml e2e job runs on the browser profile, then runner_mid, runner_large" mid_props runs-on "${ROOT}" promote.yml e2e browser
 check "build.yml image job runs on the build profile, then runner_large" mid_props runs-on "${ROOT}" build.yml image build
