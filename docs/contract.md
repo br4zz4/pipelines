@@ -145,7 +145,7 @@ step saves (or the runner's `CI_LOCAL_CACHE`) already holds the gems, packages a
 |---|---|---|
 | `nano` | `conform`, `detect`, `changes`, `check/*`, `release/start`, `release` (build), `split`, `target`, `reuse`, `notify`, `record`, `preflight`, `rollout` | `small` |
 | `ruby` | `lint`, `audit`, `warm / deps` | `small` (`large` for `warm`) |
-| `ruby_test` | `test` when the module declares `services` (the job needs Docker: it never falls to `ruby`; chain `ruby_test`, `mid`, `large`); without `services` the test job uses `ruby`, then `mid`, then `large` | `mid`, then `large` |
+| `ruby_test` | `test` (with or without `services`; it never falls to `ruby`, which is sized for lint and audit; chain `ruby_test`, `mid`, `large`) | `mid`, then `large` |
 | `build` | `image` | `large` |
 | `deploy` | `deployment`, `migrate`, `apply`, `verify`, infra `validate` and `plan` (staging only) | `small` |
 | `browser` | `regression`, `e2e` | `mid`, then `large` |
