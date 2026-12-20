@@ -184,13 +184,15 @@ def runners_config(registry):
     if not isinstance(config, dict):
         raise RenderError(f"runners: must be an object (keys: {allowed})")
     for key, value in config.items():
-        if key in ("fallback", "production"):
+        if key == "fallback":
             continue
-        if key not in (*DEFAULT_RUNNERS, *OPTIONAL_RUNNERS, *PROFILE_RUNNERS):
+        if key not in (*DEFAULT_RUNNERS, *OPTIONAL_RUNNERS, *PROFILE_RUNNERS, "production"):
             raise RenderError(f"runners: unknown key '{key}' (allowed: {allowed})")
         if not isinstance(value, str) or not RUNNER_LABEL.match(value):
             raise RenderError(f"runners: {key} must be a runner label matching [A-Za-z0-9][A-Za-z0-9._-]*")
-    return {**DEFAULT_RUNNERS, **{k: v for k, v in config.items() if k not in ("fallback", "production")}}, True
+        if key == "production" and not value.startswith(HOSTED_PREFIXES):
+            raise RenderError("runners: production must be a hosted runner (blacksmith-* or ubuntu-*)")
+    return {**DEFAULT_RUNNERS, **{k: v for k, v in config.items() if k != "fallback"}}, True
 
 
 FALLBACK_SIZES = ("mid", "large")
@@ -763,6 +765,8 @@ def deploy_job(project, ref):
         lines.append(f"      default_environment: {default_environment(project)}")
     lines += sentry_inputs(project)
     lines += runner_inputs(project)
+    if "production" in project["runners"]:
+        lines.append(f"      runner_production: {project['runners']['production']}")
     lines += [
         "    secrets:",
         f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}",

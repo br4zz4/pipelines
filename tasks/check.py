@@ -203,7 +203,8 @@ PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'st
 
 
 RUNNER_EXPRESSION = re.compile(r"^\$\{\{(.*)\}\}$", re.DOTALL)
-PRODUCTION_TERM = "inputs.environment=='production'&&'ubuntu-24.04'||"
+PRODUCTION_TERM = "inputs.environment=='production'&&(inputs.runner_production||'ubuntu-24.04')||"
+HOSTED_PREFIXES = ("blacksmith-", "ubuntu-")
 RUNNER_SIZE_INPUTS = {"runner_small", "runner_mid", "runner_large"}
 RUNNER_PROFILE_INPUTS = {"runner_nano", "runner_ruby", "runner_ruby_test", "runner_build", "runner_deploy", "runner_browser"}
 RUNNER_LABEL_INPUTS = RUNNER_SIZE_INPUTS | RUNNER_PROFILE_INPUTS
@@ -243,7 +244,7 @@ def runner_choice(body, inputs=RUNNER_INPUTS):
 
 def allowed_runner(value, declared, production=False):
     value = str(value)
-    if value.startswith(("blacksmith-", "ubuntu-")) or value in declared:
+    if value.startswith(HOSTED_PREFIXES) or value in declared:
         return True
     expression = RUNNER_EXPRESSION.match(value.strip())
     if not expression:
@@ -262,6 +263,14 @@ def runner_problem(where, runner, declared, production=False):
     values = [runner] if isinstance(runner, str) else list(runner or [])
     if not all(allowed_runner(value, declared, production) for value in values):
         fail(where, f"`runs-on: {runner}` is not a known runner (blacksmith-*, ubuntu-*, inputs.runner_*, or a label declared in modules.json runners)")
+
+
+def production_runner_problem(where, with_keys):
+    if "runner_production" not in with_keys:
+        return
+    label = str(with_keys["runner_production"])
+    if not label.startswith(HOSTED_PREFIXES):
+        fail(where, f"`runner_production: {label}` must be a hosted runner (blacksmith-* or ubuntu-*), never a self-hosted label")
 
 
 def declared_runners(directory):
@@ -464,6 +473,7 @@ def check_consumers(directory):
         for job_id, job in (load(path).get("jobs") or {}).items():
             where = f"{path}#{job_id}"
             runner_problem(where, job.get("runs-on"), declared, os.path.basename(path) == "deploy.yml")
+            production_runner_problem(where, job.get("with") or {})
             if job.get("uses"):
                 check_uses(
                     where,
