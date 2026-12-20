@@ -25,7 +25,7 @@ A project has four workflows, plus `promote.yml` when the registry asks for it, 
 | event | workflow | what happens |
 |---|---|---|
 | pull request | `pr.yml` | `conform` → `detect` → per changed module and side: `code` (`lint · audit · test`) and `infra` (`validate · plan`) → `check/pr` |
-| push main | `main.yml` | `conform ∥ detect` → `build / split`: one **build tag** `build/<module>.YYYY-MM-DD.NNN` per changed module, each starting `build.yml` by dispatch |
+| push main | `main.yml` | `conform ∥ detect` → `warm / <module>` (only when the cache key is missing) → `build / split` (and `check/main` sums everything up): one **build tag** `build/<module>.YYYY-MM-DD.NNN` per changed module, each starting `build.yml` by dispatch |
 | dispatch on a build tag | `build.yml` | one run per module: `conform ∥ target` → `build`: `reuse / code` → `code` and `reuse / infra` → `infra` (the sides changed since the last release, minus what the pull request proved) → `image` → `release` (publishes the release tag, starts the staging deploy by dispatch, deletes the build tag) |
 | dispatch on a release tag | `deploy.yml` | staging (production with `"environments": ["production"]`): `preflight → apply (only when infra changed) → deployment ∥ migrate → rollout → verify → record → notify` (`migrate` and `rollout` are optional hooks) |
 | dispatch | `deploy.yml` | production: the same track, on the ref; **never builds** |
