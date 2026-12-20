@@ -197,6 +197,14 @@ else
   cat "${WORK}/out" "${WORK}/err"
 fi
 
+run_consumer bad-consumer-deploy-profile-no-guard
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml#deploy' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+  pass "bad-consumer-deploy-profile-no-guard"
+else
+  fail "bad-consumer-deploy-profile-no-guard: a consumer deploy.yml profile expression without the production term must be rejected, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
 run_consumer green-runner-declared
 rm -f "${WORK}/project/.github/modules.json"
 status=0
@@ -217,7 +225,7 @@ else
 fi
 
 echo "# runner profiles: runs-on of the reusable workflows"
-for mode in table equivalence production profile-wins; do
+for mode in table equivalence production profile-wins partial; do
   if "${PY}" "${HERE}/runner_profiles_table.py" "${mode}" "${ROOT}/.github/workflows" >"${WORK}/profiles-${mode}" 2>&1; then
     pass "runner profiles ${mode}"
   else

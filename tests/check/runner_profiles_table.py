@@ -14,7 +14,7 @@ NEW = {
     "code": {
         "lint": RUBY,
         "audit": RUBY,
-        "test": "(inputs.services!=''&&inputs.runner_ruby_test)||inputs.runner_ruby||inputs.runner_mid||inputs.runner_large",
+        "test": "(inputs.services!=''&&(inputs.runner_ruby_test||inputs.runner_mid||inputs.runner_large))||inputs.runner_ruby||inputs.runner_mid||inputs.runner_large",
     },
     "build": {
         "reuse-code": NANO,
@@ -160,12 +160,10 @@ def table(directory):
 
 
 def scenarios():
-    labels = {"runner_small": "S", "runner_mid": "M", "runner_large": "L"}
     for small, mid, large in itertools.product(("", "S"), ("", "M"), ("", "L")):
         for environment in ("staging", "production"):
             yield {"runner_small": small, "runner_mid": mid, "runner_large": large, "environment": environment, "services": ""}
             yield {"runner_small": small, "runner_mid": mid, "runner_large": large, "environment": environment, "services": "postgres"}
-    del labels
 
 
 def equivalence(directory):
@@ -229,9 +227,33 @@ def profile_wins(directory):
     return problems
 
 
+def partial(directory):
+    problems = []
+    expression = strip(runs_on(directory)["code"]["test"]["runs-on"])
+    base = {"runner_small": "S", "runner_mid": "M", "runner_large": "L", "environment": "staging"}
+    cases = [
+        ("services + only ruby", {"services": "postgres", "runner_ruby": "R"}, "M"),
+        ("services + only ruby, no mid", {"services": "postgres", "runner_ruby": "R", "runner_mid": ""}, "L"),
+        ("services + ruby_test", {"services": "postgres", "runner_ruby": "R", "runner_ruby_test": "RT"}, "RT"),
+        ("services + only ruby_test", {"services": "postgres", "runner_ruby_test": "RT"}, "RT"),
+        ("no services + ruby", {"services": "", "runner_ruby": "R", "runner_ruby_test": "RT"}, "R"),
+        ("no services + only ruby_test", {"services": "", "runner_ruby_test": "RT"}, "M"),
+        ("no profiles", {"services": ""}, "M"),
+        ("services, no profiles", {"services": "postgres"}, "M"),
+        ("services, no profiles, no mid", {"services": "postgres", "runner_mid": ""}, "L"),
+    ]
+    for label, extra, want in cases:
+        env = dict(base)
+        env.update(extra)
+        got = evaluate(expression, env)
+        if got != want:
+            problems.append(f"code.yml#test {label}: resolves to {got!r}, expected {want!r}")
+    return problems
+
+
 def main():
     command, directory = sys.argv[1], sys.argv[2]
-    found = {"table": table, "equivalence": equivalence, "production": production, "profile-wins": profile_wins}[command](directory)
+    found = {"table": table, "equivalence": equivalence, "production": production, "profile-wins": profile_wins, "partial": partial}[command](directory)
     print("\n".join(found))
     return 1 if found else 0
 

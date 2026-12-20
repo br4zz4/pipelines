@@ -10,7 +10,7 @@ spec.loader.exec_module(check)
 PROD = "inputs.environment=='production'&&'ubuntu-24.04'||"
 ACCEPT_ANYWHERE = [
     "inputs.runner_ruby||inputs.runner_small",
-    "(inputs.services != '' && inputs.runner_ruby_test) || inputs.runner_ruby || inputs.runner_mid || inputs.runner_large",
+    "(inputs.services != '' && (inputs.runner_ruby_test || inputs.runner_mid || inputs.runner_large)) || inputs.runner_ruby || inputs.runner_mid || inputs.runner_large",
     "inputs.runner_build||inputs.runner_large",
     "inputs.runner_nano||inputs.runner_small",
     "inputs.runner_browser||inputs.runner_mid||inputs.runner_large",
@@ -31,6 +31,9 @@ REJECT_DEPLOY = [
     "inputs.environment=='staging'&&'ubuntu-24.04'||inputs.runner_deploy||inputs.runner_small",
 ]
 REJECT_ANYWHERE = [
+    "inputs.runner_small && inputs.runner_nano",
+    "(inputs.runner_nano || inputs.runner_small) && inputs.runner_browser",
+    "inputs.runner_small || inputs.runner_nano",
     "inputs.runner_xpto",
     "inputs.runner_xpto||inputs.runner_small",
     "inputs.runner_deploy||inputs.runner_xpto",
