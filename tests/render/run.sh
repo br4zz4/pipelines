@@ -1350,13 +1350,14 @@ for fx in runner-no-mid runner-profiles runner-profiles-mid runner-profile-nano 
 done
 
 echo "# invalid runners.production"
-for case in runners-production-selfhosted runners-production-number; do
-  status=0
-  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
-    >/dev/null 2>"${WORK}/err-${case}" || status=$?
-  check "invalid ${case} exits 2 with the hosted runner message and writes nothing" \
-    sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: production must be a hosted runner (blacksmith-* or ubuntu-*)" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-${case}" "${WORK}/inv-${case}"
-done
+status=0
+"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-production-selfhosted" --out "${WORK}/inv-runners-production-selfhosted" >/dev/null 2>"${WORK}/err-runners-production-selfhosted" || status=$?
+check "invalid runners-production-selfhosted exits 2 with the hosted runner message and writes nothing" \
+  sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: production must be a hosted runner (blacksmith-* or ubuntu-*)" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-runners-production-selfhosted" "${WORK}/inv-runners-production-selfhosted"
+status=0
+"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-production-number" --out "${WORK}/inv-runners-production-number" >/dev/null 2>"${WORK}/err-runners-production-number" || status=$?
+check "invalid runners-production-number exits 2 with the bad label message and writes nothing" \
+  sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: production must be a runner label matching [A-Za-z0-9][A-Za-z0-9._-]*" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-runners-production-number" "${WORK}/inv-runners-production-number"
 status=0
 "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-production-label-space" --out "${WORK}/inv-production-space" >/dev/null 2>"${WORK}/err-production-space" || status=$?
 check "production with a space exits 2 with the bad label message and writes nothing" \
