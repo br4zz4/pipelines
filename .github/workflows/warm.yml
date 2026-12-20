@@ -38,6 +38,36 @@ on:
         required: false
         type: string
         default: ''
+      runner_nano:
+        description: Runner label of the glue jobs; empty keeps the size runner
+        required: false
+        type: string
+        default: ''
+      runner_ruby:
+        description: Runner label of lint, audit and warm; empty keeps the size runner
+        required: false
+        type: string
+        default: ''
+      runner_ruby_test:
+        description: Runner label of test with services; empty keeps the size runner
+        required: false
+        type: string
+        default: ''
+      runner_build:
+        description: Runner label of the image job; empty keeps the size runner
+        required: false
+        type: string
+        default: ''
+      runner_deploy:
+        description: Runner label of the staging deploy and infra jobs; empty keeps the size runner
+        required: false
+        type: string
+        default: ''
+      runner_browser:
+        description: Runner label of regression and e2e; empty keeps the size runner
+        required: false
+        type: string
+        default: ''
     secrets:
       WARD_KEY:
         required: false

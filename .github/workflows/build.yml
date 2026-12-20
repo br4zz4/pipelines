@@ -90,6 +90,36 @@ on:
         required: false
         type: string
         default: ''
+      runner_nano:
+        description: Runner label of the glue jobs; empty keeps the size runner
+        required: false
+        type: string
+        default: ''
+      runner_ruby:
+        description: Runner label of lint, audit and warm; empty keeps the size runner
+        required: false
+        type: string
+        default: ''
+      runner_ruby_test:
+        description: Runner label of test with services; empty keeps the size runner
+        required: false
+        type: string
+        default: ''
+      runner_build:
+        description: Runner label of the image job; empty keeps the size runner
+        required: false
+        type: string
+        default: ''
+      runner_deploy:
+        description: Runner label of the staging deploy and infra jobs; empty keeps the size runner
+        required: false
+        type: string
+        default: ''
+      runner_browser:
+        description: Runner label of regression and e2e; empty keeps the size runner
+        required: false
+        type: string
+        default: ''
     secrets:
       WARD_KEY:
         required: false
@@ -163,6 +193,12 @@ jobs:
       runner_small: ${{ inputs.runner_small }}
       runner_mid: ${{ inputs.runner_mid }}
       runner_large: ${{ inputs.runner_large }}
+      runner_nano: ${{ inputs.runner_nano }}
+      runner_ruby: ${{ inputs.runner_ruby }}
+      runner_ruby_test: ${{ inputs.runner_ruby_test }}
+      runner_build: ${{ inputs.runner_build }}
+      runner_deploy: ${{ inputs.runner_deploy }}
+      runner_browser: ${{ inputs.runner_browser }}
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY }}
   infra:
@@ -181,6 +217,12 @@ jobs:
       skip_plan: ${{ inputs.reuse == 'true' && needs.reuse-infra.outputs.plan || 'false' }}
       runner_small: ${{ inputs.runner_small }}
       runner_large: ${{ inputs.runner_large }}
+      runner_nano: ${{ inputs.runner_nano }}
+      runner_ruby: ${{ inputs.runner_ruby }}
+      runner_ruby_test: ${{ inputs.runner_ruby_test }}
+      runner_build: ${{ inputs.runner_build }}
+      runner_deploy: ${{ inputs.runner_deploy }}
+      runner_browser: ${{ inputs.runner_browser }}
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY }}
   image:
