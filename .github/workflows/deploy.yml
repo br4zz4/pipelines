@@ -103,7 +103,7 @@ on:
         type: number
         default: 15
       timeout_steps:
-        description: Minutes each of preflight, apply, deployment, migrate and rollout may run before it is cancelled
+        description: Minutes each of apply, deployment, migrate and rollout may run before it is cancelled
         required: false
         type: number
         default: 10
@@ -123,7 +123,7 @@ jobs:
     name: preflight
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     runs-on: ${{ inputs.environment == 'production' && 'ubuntu-24.04' || inputs.runner_small }}
-    timeout-minutes: ${{ inputs.timeout_steps }}
+    timeout-minutes: 15
     permissions:
       contents: read
       deployments: read

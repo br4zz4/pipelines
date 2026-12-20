@@ -43,6 +43,7 @@ modules/<m>/infra/ci/deploy/{apply,deployment,migrate,rollout,verify}.sh
 | `modules.<m>.code.dir`, `modules.<m>.infra.dir` | default `modules/<m>/code` and `modules/<m>/infra` |
 | `modules.<m>.code.test_workers` | integer ≥ 1, default `4`; exported to every hook of the module as `TEST_WORKERS` (`1` means serial). Read by `actions/step` at run time, so no generated workflow changes. Anything else is a conform error |
 | `modules.<m>.code.timeout_minutes` | integer from 1 to 60, default `5`; the `timeout-minutes` of the module's `lint`, `audit` and `test` jobs, in the pull request (`pr.yml` passes it to `code.yml`) and in the Build (`build.yml` passes it through the `build.yml` reusable to `code.yml`). The render writes it only for a value other than 5, so the default leaves the workflows byte for byte the same. Anything else is a render error starting with `timeout_minutes:` |
+| `modules.<m>.cache` | `"local"` or absent. `"local"` declares that the runner keeps the tool cache on disk (`CI_LOCAL_CACHE`), so `main.yml` renders no `warm / <module>` job for the module. Anything else is a render error starting with `cache:` |
 | `modules.<m>.code.packages` | object hook → non-empty list of apt package names (hooks: `lint`, `audit`, `test`, `regression`, `e2e`, `build`). `actions/packages` installs the ones missing on the runner before the hook, with an `actions/cache` keyed by the declared list; a cold or broken cache falls back to `apt-get update`. A hook with no entry installs nothing. `test` also covers `test.diff` |
 | `modules.<m>.cache_env` | object variable → subfolder of `CI_CACHE_DIR`, or `null`; adds to or replaces the tool cache table for the check hooks of the module, and `null` turns a variable off (see Tool caches). A name outside `[A-Za-z_][A-Za-z0-9_]*`, an empty or absolute subfolder or one with `..` is a render error starting with `cache_env:`. Read by `actions/step` at run time, so no generated workflow changes |
 | `modules.<m>.agent` | accepted and ignored: no error, no effect on any generated workflow. The render never generates `agent-image.yml` |
@@ -67,6 +68,7 @@ ward derives it (`has_warranty` → `WARD_KEY_HAS_WARRANTY`).
 | side | hook | job (GitHub UI) | ward environment |
 |---|---|---|---|
 | code | `lint`, `audit`, `test` | `<module> / code / lint`, `… / audit`, `… / test` | `test` |
+| code | `deps` | `warm / <module>` (main only; optional: falls back to `run/lint`) | `test` |
 | code | `regression` | `promote / regression` (promote only) | `test` |
 | code | `e2e` | `promote / e2e` (promote only) | `staging` |
 | code | `build` | `<module> / code / build` (main only) | `staging` |
@@ -165,8 +167,13 @@ one. `check / plan` is skipped on a pull request from a fork (it needs credentia
 
 ```
 conform ─┐
-detect ──┴─► split ──► build/core.2026-11-21.001, build/gateway.2026-11-21.001 …   (one tag per changed module, each starts build.yml)
+detect ──┴─► warm / <module> ─► split ──► build/core.2026-11-21.001 …   (one tag per changed module, each starts build.yml)
+                    └────────────────────────────► check/main (sums up every job)
 ```
+
+`detect` also looks up, for each module without `"cache": "local"`, the cache key the `step` action uses (`<module>-code-<hash of mise.toml, *.lock and go.sum>`) with `actions/cache/restore` in `lookup-only` mode. `warm / <module>` is a plain job that runs only when the module's code side changed **and** that key is missing: it runs the `deps` hook (`run/deps`, else `run/lint`, else `ci/checks/lint.sh`) so the toolchain and dependency caches land in the scope of the default branch, the only one every pull request and build tag can restore from. When the key exists the job is skipped and uses no runner. `split` waits for `warm / <module>` (`!cancelled()`, so a failed warm never blocks the release; `check/main` shows it red). A module with `"cache": "local"` (a runner that keeps its cache on disk) gets no `warm` job.
+
+`check/main` is the single status of the commit on main: success and skipped pass, failure and cancelled fail (the same `actions/gate` as `check/pr`).
 
 `main` has no track and no `concurrency` (its single job reads `build / split` in the graph) (a cancelled pending run would lose its `before..HEAD`). `split`
 computes the release name of every module `detect` reports as changed (a name is taken when the release tag
@@ -246,7 +253,7 @@ the run is named `production · <tag>`.
   up to `staging_wait` seconds (default `600`; set via `inputs.staging_wait` in the dispatch),
   unless the project has no staging (`default_environment: production`, from `"environments": ["production"]`).
   The preflight job has `timeout-minutes: 15`, which safely covers the default wait; lower it
-  only when `staging_wait` is also lowered.
+  only when `staging_wait` is also lowered. `verify` has `timeout-minutes: ${{ inputs.timeout_verify }}` (default `15`) and `apply`, `deployment`, `migrate` and `rollout` have `${{ inputs.timeout_steps }}` (default `10`), so a stuck release does not hold the deploy queue.
 - The deploy never builds. A track per module runs in parallel, and the concurrency
   group `deploy-<module>-<environment>` never cancels.
 - `migrate` and `rollout` are optional hooks that split the release in steps: `deployment` creates the new revisions without traffic, `migrate` runs the schema change in parallel with it, and `rollout` moves the traffic only after both passed, so the new code never serves against the old schema. A project that provides `rollout` must keep its `deployment` from moving traffic; a project without it keeps everything in `deployment`.
