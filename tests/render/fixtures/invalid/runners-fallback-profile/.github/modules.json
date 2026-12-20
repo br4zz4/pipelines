@@ -1,0 +1,1 @@
+{"modules": {"core": {}}, "runners": {"small": "brazza-1vcpu", "large": "brazza-4vcpu", "nano": "brazza-nano", "fallback": {"nano": {"runner": "blacksmith-2vcpu-ubuntu-2404", "max": 3}}}}

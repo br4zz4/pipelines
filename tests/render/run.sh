@@ -1218,6 +1218,82 @@ expect_route "route accepts a middle environment" '["b", "c"]' '["a","b","c"]' '
 expect_route "route rejects an inverted order" "promote: from 'c' must come before to 'a' in environments [a, b, c]" '["a","b","c"]' '{"from":"c","to":"a"}'
 expect_route "route rejects an unknown environment" 'promote: to "z" is not an environment of this project ([a, b, c])' '["a","b","c"]' '{"to":"z"}'
 
+echo "# runners: profiles"
+PROFILES_FX="${FIXTURES}/runner-profiles"
+profiles_props() {
+  "${PY}" "${HERE}/runner_profiles_props.py" "$@"
+}
+render_expected() {
+  fx="${1}"
+  out="${2}"
+  "${PY}" "${RENDER}" --root "${fx}" --out "${out}" >/dev/null 2>"${out}.err" || return 1
+  for f in pr.yml main.yml build.yml deploy.yml promote.yml; do
+    cmp -s "${out}/${f}" "${fx}/expected/${f}" || return 1
+  done
+}
+render_expected_status=0
+"${PY}" "${RENDER}" --root "${PROFILES_FX}" --out "${WORK}/profiles" >/dev/null 2>"${WORK}/err-profiles" || render_expected_status=$?
+check "runner-profiles fixture renders with exit 0" test "${render_expected_status}" -eq 0
+check "runner-profiles renders the expected workflows byte for byte" render_expected "${PROFILES_FX}" "${WORK}/profiles"
+check "every reusable call ends its with: in small, large and the six profiles in order" \
+  profiles_props with-tail "${WORK}/profiles" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_nano=brazza-nano runner_ruby=brazza-ruby runner_ruby_test=brazza-ruby-test runner_build=brazza-build runner_deploy=brazza-deploy runner_browser=brazza-browser
+check "runner-profiles keeps the own jobs of the callers on runner small" \
+  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles" brazza-1vcpu
+check "runner-profiles inputs are plain scalars in build.yml" \
+  sh -c 'grep -q "^      runner_nano: brazza-nano$" "$1/build.yml" && grep -q "^      runner_ruby_test: brazza-ruby-test$" "$1/build.yml"' sh "${WORK}/profiles"
+"${PY}" "${RENDER}" --root "${PROFILES_FX}" --out "${WORK}/profiles2" >/dev/null 2>&1 || true
+check "runner-profiles render is deterministic" sh -c '[ -f "$1/pr.yml" ] && diff -r "$1" "$2" >/dev/null' sh "${WORK}/profiles" "${WORK}/profiles2"
+"${PY}" "${RENDER}" --root "${PROFILES_FX}" --out "${WORK}/profiles-beta" --ref v1-beta >/dev/null 2>&1 || true
+check "profile inputs survive --ref" \
+  sh -c '[ -f "$1/build.yml" ] && grep -q "^      runner_browser: brazza-browser$" "$1/build.yml" && grep -q "workflows/build.yml@v1-beta" "$1/build.yml"' sh "${WORK}/profiles-beta"
+
+PROFILES_MID="${FIXTURES}/runner-profiles-mid"
+"${PY}" "${RENDER}" --root "${PROFILES_MID}" --out "${WORK}/profiles-mid" >/dev/null 2>&1 || true
+check "runner-profiles-mid renders the expected workflows byte for byte" render_expected "${PROFILES_MID}" "${WORK}/profiles-mid"
+check "with mid declared the profiles come after small, large, mid" \
+  profiles_props with-tail "${WORK}/profiles-mid" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_mid=brazza-2vcpu runner_nano=brazza-nano runner_ruby=brazza-ruby runner_ruby_test=brazza-ruby-test runner_build=brazza-build runner_deploy=brazza-deploy runner_browser=brazza-browser
+
+echo "# runners: partial profiles"
+PROFILE_NANO="${FIXTURES}/runner-profile-nano"
+"${PY}" "${RENDER}" --root "${PROFILE_NANO}" --out "${WORK}/profile-nano" >/dev/null 2>&1 || true
+check "only nano declared renders the expected workflows byte for byte" render_expected "${PROFILE_NANO}" "${WORK}/profile-nano"
+check "only nano declared adds only runner_nano after small and large" \
+  profiles_props with-tail "${WORK}/profile-nano" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_nano=brazza-nano
+check "only nano declared leaves the other five profile inputs out" profiles_props only "${WORK}/profile-nano" nano
+
+echo "# runners: absent profiles keep the output of today"
+for fx in runners runners-explicit runner-mid runner-no-mid; do
+  "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/noprofile-${fx}" >/dev/null 2>&1 || true
+  check "${fx} renders no profile input" \
+    sh -c '[ -f "$1/pr.yml" ] && ! grep -rqE "runner_(nano|ruby|ruby_test|build|deploy|browser)" "$1"' sh "${WORK}/noprofile-${fx}"
+done
+check "runner-no-mid keeps the expected bytes" render_expected "${FIXTURES}/runner-no-mid" "${WORK}/noprofile-runner-no-mid"
+
+echo "# invalid runner profiles"
+for case in runners-profile-label-space runners-profile-non-string runners-profile-unknown-xpto runners-fallback-profile; do
+  status=0
+  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
+    >/dev/null 2>"${WORK}/err-${case}" || status=$?
+  check "invalid ${case} exits 2 with 'render: runners:' and writes nothing" \
+    sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners:" && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-${case}" "${WORK}/inv-${case}"
+done
+check "nano label with a space is reported as a bad label for nano" \
+  sh -c 'head -n 1 "$1" | grep -q "^render: runners: nano must be a runner label"' sh "${WORK}/err-runners-profile-label-space"
+check "ruby non-string is reported as a bad label for ruby" \
+  sh -c 'head -n 1 "$1" | grep -q "^render: runners: ruby must be a runner label"' sh "${WORK}/err-runners-profile-non-string"
+check "xpto is reported as an unknown key" \
+  sh -c 'head -n 1 "$1" | grep -q "^render: runners: unknown key .xpto."' sh "${WORK}/err-runners-profile-unknown-xpto"
+check "unknown runners key lists the profiles among the accepted keys" \
+  sh -c 'grep -q "nano, ruby, ruby_test, build, deploy, browser" "$1"' sh "${WORK}/err-runners-profile-unknown-xpto"
+check "fallback.nano is an unknown fallback size" \
+  sh -c 'head -n 1 "$1" | grep -q "^render: runners: fallback: unknown size"' sh "${WORK}/err-runners-fallback-profile"
+
+echo "# runners: the reusable workflows take the profile inputs"
+for wf in code build promote warm infra deploy; do
+  check "${wf}.yml declares the six profile inputs as optional strings defaulting to ''" \
+    profiles_props declared "${ROOT}" "${wf}.yml"
+done
+
 echo
 echo "passed=${PASSED} failed=${FAILED}"
 [ "${FAILED}" -eq 0 ] || exit 1

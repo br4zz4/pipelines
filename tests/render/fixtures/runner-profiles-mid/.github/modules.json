@@ -1,0 +1,1 @@
+{"modules": {"core": {}, "gateway": {}}, "promote": {}, "runners": {"small": "brazza-1vcpu", "large": "brazza-4vcpu", "mid": "brazza-2vcpu", "nano": "brazza-nano", "ruby": "brazza-ruby", "ruby_test": "brazza-ruby-test", "build": "brazza-build", "deploy": "brazza-deploy", "browser": "brazza-browser"}}

@@ -173,6 +173,22 @@ for bad in bad-runner-production-outside-deploy bad-runner-environment-alone bad
   fi
 done
 
+run_consumer green-runner-profiles
+if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
+  pass "green-runner-profiles"
+else
+  fail "green-runner-profiles: inputs.runner_<profile> expressions must be accepted, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
+run_consumer bad-runner-profile-unknown
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml#deploy' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+  pass "bad-runner-profile-unknown"
+else
+  fail "bad-runner-profile-unknown: inputs.runner_xyz must be rejected, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+
 run_consumer green-runner-declared
 rm -f "${WORK}/project/.github/modules.json"
 status=0
