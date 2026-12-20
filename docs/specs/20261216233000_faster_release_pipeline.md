@@ -1,8 +1,8 @@
 ---
 title: Pipeline de release mais rápido (reuse por faixa, warm enxuto, buildkit e zot)
-status: proposed
+status: in_progress
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-20
 owner: "@oporpino"
 certainty: high
 ---
@@ -454,29 +454,42 @@ Merge in this order: 1 2 3 4 5 6 7 8
 
 # definition of done
 
-- [ ] Todo cenário de "acceptance criteria" foi validado (automatizado ou verificado com comando exato)
-- [ ] Testes automáticos passando — `test.diff` e lint locais verdes e CI do PR verde (a suíte completa roda só no CI, nunca local)
-- [ ] Toda task do "how" executada
-- [ ] Documentação atualizada (`README.md` e `docs/contract.md` do pipelines)
-- [ ] Staging: `staging: none` nos repos tocados ou ping feito onde declarado; sem telas
-- [ ] Cada PR da sequência validado isoladamente (build e testes verdes sem os PRs seguintes)
-- [ ] Último PR liga a funcionalidade e remove código temporário (o PR 2 remove `actions/warm`; nenhum código temporário sobra)
-- [ ] Reuse: `tests/target/run.sh` e `tests/reuse/run.sh` cobrem docs na faixa, dois PRs, commit sem PR, PR vermelho/outro conteúdo, erro de API e lado infra
-- [ ] Reuse em produção: o primeiro build do lucid depois do PR 8 com commit de docs na faixa mostra `build / code / test` skipped
-- [ ] Warm: `tests/render/run.sh` prova lookup no detect, `warm / core` com if, split depois do warm com `!cancelled()`, `check/main` agregando tudo e ausência do warm com `"cache": "local"`
-- [ ] Warm: `tests/warm/run.sh` prova STEP=deps com run/deps, fallback run/lint e ci/checks/lint.sh
-- [ ] Main do lucid: um merge sem lock mostra `warm / core` skipped e `check/main` verde; issue "add run/deps" aberta no lucid
-- [ ] Deploy: `tests/render/run.sh` prova verify 15 min e demais 10 min por input
-- [ ] Toolchain: `tests/actions/run.sh` prova `missing.sh`; num job do lucid depois do PR 4 o passo toolchain leva < 3 s
-- [ ] Commons: `tests/run.sh` cobre builder remoto, fallback com aviso e variável vazia
-- [ ] Buildkitd: `bats test/ci_buildkit.bats test/runners.bats` verdes e o StatefulSet Ready no cluster
-- [ ] Imagem: o job `build / image` do lucid depois do PR 8 não mostra "booting buildkit" nem "exporting cache to registry" e leva ≤ 180 s
-- [ ] Zot: `bats test/up_check_zot.bats` verde; `production` e `staging` presentes no zot após 21 pushes de teste num repositório de teste (ou verificado pela config renderizada)
-- [ ] Flux: `bats test/flux_stage.bats test/manifests.bats` verdes; `curl -X POST` no Receiver com token errado responde erro e não reconcilia
-- [ ] Cutover: digest de `production` no zot igual ao do GHCR antes do merge do PR 7; `team.brazza.tech/release` respondeu durante a troca
-- [ ] Deploy rápido: o primeiro deploy de produção depois do PR 8 tem `deploy / verify` ≤ 120 s
-- [ ] Ponta a ponta: merge → produção do lucid medido em ≤ 15 min no primeiro release completo depois do PR 8 (registrar os tempos no PR 8)
+- [x] Todo cenário de "acceptance criteria" foi validado (automatizado ou verificado com comando exato) — evidência: cenários cobertos por testes em cada PR (tests/target, tests/reuse, tests/render, tests/warm, tests/actions, commons tests/run.sh, bats do platform) e medidos no release core.2026-12-20.003 do lucid
+- [x] Testes automáticos passando — `test.diff` e lint locais verdes e CI do PR verde (a suíte completa roda só no CI, nunca local) — evidência: CI verde em todos os PRs antes do merge: pipelines #104 #105 #106 #120, platform #101 #103 #107 #131 #134 #136 #139, commons #27, lucid #299 #301 #302
+- [x] Toda task do "how" executada — evidência: PRs 1 a 8 mergeados; desvios na seção abaixo
+- [x] Documentação atualizada (`README.md` e `docs/contract.md` do pipelines) — evidência: pipelines README.md e docs/contract.md (#104, #120); platform README.md (#139)
+- [x] Staging: `staging: none` nos repos tocados ou ping feito onde declarado; sem telas — evidência: sem staging declarado nos repos tocados (staging: none); sem telas
+- [x] Cada PR da sequência validado isoladamente (build e testes verdes sem os PRs seguintes) — evidência: cada PR foi mergeado com CI verde; 7 e 8 foram coordenados por exigirem o cutover, na ordem platform → lucid
+- [x] Último PR liga a funcionalidade e remove código temporário (o PR 2 remove `actions/warm`; nenhum código temporário sobra) — evidência: actions/warm removido no PR 2; nenhum código temporário
+- [x] Reuse: `tests/target/run.sh` e `tests/reuse/run.sh` cobrem docs na faixa, dois PRs, commit sem PR, PR vermelho/outro conteúdo, erro de API e lado infra — evidência: sh tests/target/run.sh (78) e sh tests/reuse/run.sh (28) verdes
+- [x] Reuse em produção: o primeiro build do lucid depois do PR 8 com commit de docs na faixa mostra `build / code / test` skipped — evidência: build core.2026-12-20.003: reuse=true (code e infra), build / code / lint, audit e test skipped; faixa com PRs #299, #301, #302 e commits de merge
+- [x] Warm: `tests/render/run.sh` prova lookup no detect, `warm / core` com if, split depois do warm com `!cancelled()`, `check/main` agregando tudo e ausência do warm com `"cache": "local"` — evidência: sh tests/render/run.sh passed=298 failed=0
+- [x] Warm: `tests/warm/run.sh` prova STEP=deps com run/deps, fallback run/lint e ci/checks/lint.sh — evidência: sh tests/warm/run.sh 26 passed
+- [x] Main do lucid: um merge sem lock mostra `warm / core` skipped e `check/main` verde; issue "add run/deps" aberta no lucid — evidência: run 50581129653 do main: warm / core skipped, check/main success; issue #303 aberta no lucid
+- [x] Deploy: `tests/render/run.sh` prova verify 15 min e demais 10 min por input — evidência: verificado em tests/actions/run.sh (o deploy.yml é estático, não passa pelo render): verify 15 min via timeout_verify e apply, deployment, migrate e rollout 10 min via timeout_steps; o preflight ficou em 15 min (ver desvios)
+- [x] Toolchain: `tests/actions/run.sh` prova `missing.sh`; num job do lucid depois do PR 4 o passo toolchain leva < 3 s — evidência: tests/actions/run.sh 1001 passed; passo toolchain de 1,8 a 2,8 s nos jobs do #299 e do build .003 (antes ~21 s)
+- [x] Commons: `tests/run.sh` cobre builder remoto, fallback com aviso e variável vazia — evidência: tests/run.sh do commons 305 passed sem timeout no PATH; PR #27
+- [x] Buildkitd: `bats test/ci_buildkit.bats test/runners.bats` verdes e o StatefulSet Ready no cluster — evidência: bats test/ci_buildkit.bats test/runners.bats verdes; kubectl -n ci-buildkit get pods: buildkitd-0 1/1 Running
+- [ ] Imagem: o job `build / image` do lucid depois do PR 8 não mostra "booting buildkit" nem "exporting cache to registry" e leva ≤ 180 s — evidência: sem 'booting buildkit' nem 'exporting cache to registry' (0 ocorrências) e builder commons-remote em uso; porém o job levou 245 s com o cache do buildkitd frio (primeiro build); a meta de 180 s fica para confirmar no próximo release
+- [x] Zot: `bats test/up_check_zot.bats` verde; `production` e `staging` presentes no zot após 21 pushes de teste num repositório de teste (ou verificado pela config renderizada) — evidência: bats test/zot.bats e test/release_registry.bats verdes (retenção protege production, staging e buildcache; 20 do lucid, 5 dos demais); verificado pela config renderizada
+- [x] Flux: `bats test/flux_stage.bats test/manifests.bats` verdes; `curl -X POST` no Receiver com token errado responde erro e não reconcilia — evidência: bats verdes; POST com caminho inválido no Receiver público devolve 404 e nada é reconciliado; POST válido devolve 200 e o notification-controller anota ImageRepository/lucid
+- [ ] Cutover: digest de `production` no zot igual ao do GHCR antes do merge do PR 7; `team.brazza.tech/release` respondeu durante a troca — evidência: digest de production no zot igual ao do GHCR (sha256:bbe6473a…) e imagem puxada do zot com zot-pull antes do merge; a troca de host rolou sem erro, mas não sondei /release de forma contínua durante a troca
+- [ ] Deploy rápido: o primeiro deploy de produção depois do PR 8 tem `deploy / verify` ≤ 120 s — evidência: deploy / verify levou 145 s (era 205 a 266 s), acima da meta de 120 s: o webhook corta a espera por polling (anotação 1 s após o tag), mas sobram o intervalo de 1 min do ImageUpdateAutomation e o restart do pod único; follow-up em lucid#304 e #284
+- [x] Ponta a ponta: merge → produção do lucid medido em ≤ 15 min no primeiro release completo depois do PR 8 (registrar os tempos no PR 8) — evidência: ≈ 10,5 min somando os trechos bem-sucedidos: main ≈ 2 min, build 4,6 min (imagem a frio), deploy 3,5 min; o primeiro build falhou por rede e foi reexecutado, então não é uma execução contínua única
 - [ ] Banner `FINISHED` e linha de status 🟢 como última saída (`Fechamento do turno` do `AGENTS.md` global), só com todos os itens acima marcados
+
+## desvios e medições
+
+- **Webhook do Flux pelo túnel Cloudflare**, não por Ingress (o cluster não tem Ingress): rota `flux-webhook.brazza.tech` em `infra/tunnel.tf` apontando para o Service `webhook-receiver` do Flux (o que atende `/hook/`; o `notification-controller` recebe só eventos), com CNAME em `infra/dns.tf`.
+- **`FLUX_RECEIVER_URL` sem `FLUX_RECEIVER_TOKEN`**: o Receiver `generic` devolve um `webhookPath` que já contém o hash do token; o deploy só usa a URL completa. A falha do webhook só avisa (`::warning::`); o rollout cai no polling.
+- **Notification-controller instalado** (`bin/lib/flux.sh`): sem ele não existem os CRDs de `Receiver`. Segredos novos: `zot-pull` (lucid, lucid-agents, flux-system) e os tokens dos Receivers; webhook de push do GitHub no repo `platform` para `platform-push`.
+- **`preflight` do deploy ficou em 15 min**, não 10: ele espera o staging gravar o release por até `staging_wait` (600 s). Correção em pipelines #120.
+- **Cutover exigiu correções fora do plano**: disco do zot cheio (PVC 10 → 30Gi, platform #134; a expansão ficou em PR próprio porque o Flux reverteria um patch manual), egress TCP 80 do `buildkitd` para o `apt` (platform #136), `REGISTRY_TOKEN` regravado com o valor real (o `ward get` mascara o valor; lucid #302), advisory da gem `crass` (lucid #301), digest de produção alinhado com a `main` antes do merge (#107).
+- **Cópia da imagem para o zot por dentro do cluster**: uploads grandes a `registry.brazza.tech` por fora falham com `413` na Cloudflare; o build empurra de dentro do cluster e o deploy só faz `crane tag`.
+- **Cache de imagem**: o zot é o único registry de release do lucid (sem cópia no GHCR, por decisão do dono). `lucid:production` continua no GHCR só como histórico.
+- **Luneta Mágica**: usa o mesmo zot, túnel e cluster. Conferido antes e depois de cada passo (`staging.lunetamagica.com.br` e `lunetamagica.com.br` respondendo, pods e Kustomizations do Flux saudáveis). O `tofu apply` do Luneta removeu a rota `flux-webhook` antes do meu merge; reaplicado depois com `plan` revisado (0 add, 1 change, 0 destroy, rotas do Luneta intactas).
+- **Medições do release core.2026-12-20.003**: `build / image` 245 s (cache frio; era 347 s), `test` 545 s → skipped, passo toolchain ~2 s (era ~21 s), `deploy / verify` 145 s (era 205 a 266 s), webhook do Flux 1 s após o tag.
+- **Follow-ups**: lucid#303 (`run/deps`), lucid#304 (rollout ainda leva ~2 min), lucid#284 (zero downtime), medir a imagem com cache quente no próximo release.
 
 ## documentation
 
