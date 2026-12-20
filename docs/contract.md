@@ -141,7 +141,7 @@ step saves (or the runner's `CI_LOCAL_CACHE`) already holds the gems, packages a
 
 ### Runner profiles
 
-Docker-in-Docker only exists on runners of size `large`; `nano`, `small` and `mid` never have it. A job that needs Docker (a test with `services`, `regression`, a local image build) runs on `large`; a test without `services` runs on `mid`. The `ruby` and `ruby_test` profiles share the image of every other size and differ only in CPU, memory, dind and warmth (platform ADR 0020); they leave the contract when the consumers move to the size labels.
+Docker-in-Docker only exists on runners of size `large` and `xlarge`; `nano`, `small` and `mid` never have it. A job that needs Docker (a test with `services`, `regression`, a local image build) runs on `large` (or `xlarge` when declared); a test without `services` runs on `mid`. The `ruby` and `ruby_test` profiles share the image of every other size and differ only in CPU, memory, dind and warmth (platform ADR 0020); they leave the contract when the consumers move to the size labels.
 
 | profile | jobs | falls back to |
 |---|---|---|
