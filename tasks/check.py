@@ -212,11 +212,33 @@ EXPRESSION_INPUT = re.compile(r"inputs\.([A-Za-z0-9_]+)")
 EXPRESSION_REST = re.compile(r"inputs\.[A-Za-z0-9_]+|'[a-z0-9-]*'|==|!=|&&|\|\||[()]|\s")
 
 
+RUNNER_SIZE_TERM = re.compile(r"^inputs\.runner_(small|mid|large)$")
+
+
+def top_level_terms(body):
+    terms, depth, start, index = [], 0, 0, 0
+    while index < len(body):
+        if body[index] == "(":
+            depth += 1
+        elif body[index] == ")":
+            depth -= 1
+            if depth < 0:
+                return None
+        elif depth == 0 and body.startswith("||", index):
+            terms.append(body[start:index])
+            start = index + 2
+            index += 2
+            continue
+        index += 1
+    return terms + [body[start:]] if depth == 0 else None
+
+
 def runner_choice(body, inputs=RUNNER_INPUTS):
     names = set(EXPRESSION_INPUT.findall(body))
-    if not names & RUNNER_SIZE_INPUTS:
+    if not names <= inputs or EXPRESSION_REST.sub("", body) != "":
         return False
-    return names <= inputs and EXPRESSION_REST.sub("", body) == ""
+    terms = top_level_terms(body)
+    return bool(terms) and RUNNER_SIZE_TERM.match(terms[-1]) is not None
 
 
 def allowed_runner(value, declared, production=False):
