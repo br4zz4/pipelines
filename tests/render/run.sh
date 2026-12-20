@@ -1239,6 +1239,10 @@ check "every reusable call ends its with: in small, large and the six profiles i
   profiles_props with-tail "${WORK}/profiles" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_nano=brazza-nano runner_ruby=brazza-ruby runner_ruby_test=brazza-ruby-test runner_build=brazza-build runner_deploy=brazza-deploy runner_browser=brazza-browser
 check "runner-profiles keeps the own jobs of the callers on runner small" \
   "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles" brazza-1vcpu
+check "runner-profiles puts the glue jobs of the callers on runner nano" \
+  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles" brazza-nano
+check "runner-profiles-mid puts the glue jobs of the callers on runner nano" \
+  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles-mid" brazza-nano
 check "runner-profiles inputs are plain scalars in build.yml" \
   sh -c 'grep -q "^      runner_nano: brazza-nano$" "$1/build.yml" && grep -q "^      runner_ruby_test: brazza-ruby-test$" "$1/build.yml"' sh "${WORK}/profiles"
 "${PY}" "${RENDER}" --root "${PROFILES_FX}" --out "${WORK}/profiles2" >/dev/null 2>&1 || true
@@ -1259,7 +1263,15 @@ PROFILE_NANO="${FIXTURES}/runner-profile-nano"
 check "only nano declared renders the expected workflows byte for byte" render_expected "${PROFILE_NANO}" "${WORK}/profile-nano"
 check "only nano declared adds only runner_nano after small and large" \
   profiles_props with-tail "${WORK}/profile-nano" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_nano=brazza-nano
+check "only nano declared puts the glue jobs of the callers on runner nano" \
+  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profile-nano" brazza-nano
 check "only nano declared leaves the other five profile inputs out" profiles_props only "${WORK}/profile-nano" nano
+
+PROFILE_RUBY="${FIXTURES}/runner-profile-ruby"
+"${PY}" "${RENDER}" --root "${PROFILE_RUBY}" --out "${WORK}/profile-ruby" >/dev/null 2>&1 || true
+check "ruby declared without nano renders the expected workflows byte for byte" render_expected "${PROFILE_RUBY}" "${WORK}/profile-ruby"
+check "ruby declared without nano keeps the glue jobs of the callers on runner small" \
+  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profile-ruby" brazza-1vcpu
 
 echo "# runners: absent profiles keep the output of today"
 for fx in runners runners-explicit runner-mid runner-no-mid; do

@@ -11,7 +11,7 @@ concurrency:
 jobs:
   conform:
     name: conform
-    runs-on: brazza-1vcpu
+    runs-on: brazza-nano
     timeout-minutes: 5
     steps:
       - name: checkout
@@ -25,7 +25,7 @@ jobs:
           vault: has_warranty
   detect:
     name: detect
-    runs-on: brazza-1vcpu
+    runs-on: brazza-nano
     timeout-minutes: 5
     outputs:
       changes: ${{ steps.detect.outputs.changes }}
@@ -43,7 +43,7 @@ jobs:
     name: core / changes
     needs: [ conform, detect ]
     if: ${{ fromJSON(needs.detect.outputs.changes).core.any }}
-    runs-on: brazza-1vcpu
+    runs-on: brazza-nano
     timeout-minutes: 5
     outputs:
       code: ${{ fromJSON(needs.detect.outputs.changes).core.code }}
@@ -98,7 +98,7 @@ jobs:
     name: gateway / changes
     needs: [ conform, detect ]
     if: ${{ fromJSON(needs.detect.outputs.changes).gateway.any }}
-    runs-on: brazza-1vcpu
+    runs-on: brazza-nano
     timeout-minutes: 5
     outputs:
       code: ${{ fromJSON(needs.detect.outputs.changes).gateway.code }}
@@ -153,7 +153,7 @@ jobs:
     name: check/pr
     if: ${{ !cancelled() }}
     needs: [ conform, detect, core-changes, core-code, core-infra, gateway-changes, gateway-code, gateway-infra ]
-    runs-on: brazza-1vcpu
+    runs-on: brazza-nano
     timeout-minutes: 5
     steps:
       - name: gate

@@ -208,6 +208,22 @@ else
   cat "${WORK}/table"
 fi
 
+echo "# runner profiles: runs-on of the reusable workflows"
+for mode in table equivalence production profile-wins; do
+  if "${PY}" "${HERE}/runner_profiles_table.py" "${mode}" "${ROOT}/.github/workflows" >"${WORK}/profiles-${mode}" 2>&1; then
+    pass "runner profiles ${mode}"
+  else
+    fail "runner profiles ${mode}"
+    cat "${WORK}/profiles-${mode}"
+  fi
+done
+if "${PY}" "${HERE}/allowed_runner_props.py" >"${WORK}/allowed" 2>&1; then
+  pass "check.py allowed_runner accepts the profile expressions and rejects unknown profiles"
+else
+  fail "check.py allowed_runner accepts the profile expressions and rejects unknown profiles"
+  cat "${WORK}/allowed"
+fi
+
 echo "# internal references must be @v4 when check.py scans this repository"
 REPO="${WORK}/repo"
 rm -rf "${REPO}"
