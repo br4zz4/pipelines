@@ -186,7 +186,7 @@ def runners_config(registry):
     for key, value in config.items():
         if key in ("fallback", "production"):
             continue
-        if key not in DEFAULT_RUNNERS and key not in OPTIONAL_RUNNERS and key not in PROFILE_RUNNERS:
+        if key not in (*DEFAULT_RUNNERS, *OPTIONAL_RUNNERS, *PROFILE_RUNNERS):
             raise RenderError(f"runners: unknown key '{key}' (allowed: {allowed})")
         if not isinstance(value, str) or not RUNNER_LABEL.match(value):
             raise RenderError(f"runners: {key} must be a runner label matching [A-Za-z0-9][A-Za-z0-9._-]*")
