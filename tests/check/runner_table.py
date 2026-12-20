@@ -14,7 +14,7 @@ TABLE = {
     "code": {
         "lint": RUBY,
         "audit": RUBY,
-        "test": "inputs.runner_ruby_test||inputs.runner_mid||inputs.runner_large",
+        "test": "(inputs.services!=''&&inputs.runner_large)||inputs.runner_mid||inputs.runner_large",
     },
     "infra": {"validate": DEPLOY, "plan": DEPLOY},
     "build": {"reuse-code": NANO, "reuse-infra": NANO, "image": "inputs.runner_build||inputs.runner_large", "release": NANO},

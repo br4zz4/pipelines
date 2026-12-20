@@ -14,7 +14,7 @@ NEW = {
     "code": {
         "lint": RUBY,
         "audit": RUBY,
-        "test": "inputs.runner_ruby_test||inputs.runner_mid||inputs.runner_large",
+        "test": "(inputs.services!=''&&inputs.runner_large)||inputs.runner_mid||inputs.runner_large",
     },
     "build": {
         "reuse-code": NANO,
@@ -46,7 +46,7 @@ OLD = {
     "code": {
         "lint": "inputs.runner_small",
         "audit": "inputs.runner_small",
-        "test": "inputs.runner_mid||inputs.runner_large",
+        "test": "(inputs.services!=''&&inputs.runner_large)||inputs.runner_mid||inputs.runner_large",
     },
     "build": {
         "reuse-code": "inputs.runner_small",
@@ -214,7 +214,6 @@ def profile_wins(directory):
     cases = {
         ("code", "lint"): ("runner_ruby", {}),
         ("code", "audit"): ("runner_ruby", {}),
-        ("code", "test"): ("runner_ruby_test", {"services": "postgres"}),
         ("build", "image"): ("runner_build", {}),
         ("build", "reuse-code"): ("runner_nano", {}),
         ("promote", "regression"): ("runner_browser", {}),
@@ -230,10 +229,11 @@ def profile_wins(directory):
         got = evaluate(strip(jobs[name][job_id]["runs-on"]), env)
         if got != "brazza-x":
             problems.append(f"{name}.yml#{job_id}: with {profile} set resolves to {got!r}, expected 'brazza-x'")
-    env = {"runner_small": "S", "runner_mid": "M", "runner_large": "L", "runner_ruby": "brazza-ruby", "runner_ruby_test": "brazza-rt", "environment": "staging", "services": ""}
-    got = evaluate(strip(jobs["code"]["test"]["runs-on"]), env)
-    if got != "brazza-rt":
-        problems.append(f"code.yml#test without services resolves to {got!r}, expected ruby_test 'brazza-rt'")
+    for services, want in (("", "M"), ("postgres", "L")):
+        env = {"runner_small": "S", "runner_mid": "M", "runner_large": "L", "runner_ruby": "brazza-ruby", "runner_ruby_test": "brazza-rt", "environment": "staging", "services": services}
+        got = evaluate(strip(jobs["code"]["test"]["runs-on"]), env)
+        if got != want:
+            problems.append(f"code.yml#test with services {services!r} and ruby profiles resolves to {got!r}, expected {want!r}")
     return problems
 
 
@@ -242,15 +242,17 @@ def partial(directory):
     expression = strip(runs_on(directory)["code"]["test"]["runs-on"])
     base = {"runner_small": "S", "runner_mid": "M", "runner_large": "L", "environment": "staging"}
     cases = [
-        ("services + only ruby", {"services": "postgres", "runner_ruby": "R"}, "M"),
+        ("services + only ruby", {"services": "postgres", "runner_ruby": "R"}, "L"),
+        ("no services + ruby", {"services": "", "runner_ruby": "R"}, "M"),
         ("no services + ruby, no mid", {"services": "", "runner_ruby": "R", "runner_mid": ""}, "L"),
         ("services + only ruby, no mid", {"services": "postgres", "runner_ruby": "R", "runner_mid": ""}, "L"),
-        ("services + ruby_test", {"services": "postgres", "runner_ruby": "R", "runner_ruby_test": "RT"}, "RT"),
-        ("services + only ruby_test", {"services": "postgres", "runner_ruby_test": "RT"}, "RT"),
-        ("no services + ruby + ruby_test", {"services": "", "runner_ruby": "R", "runner_ruby_test": "RT"}, "RT"),
-        ("no services + only ruby_test", {"services": "", "runner_ruby_test": "RT"}, "RT"),
+        ("services + ruby_test", {"services": "postgres", "runner_ruby": "R", "runner_ruby_test": "RT"}, "L"),
+        ("services + only ruby_test", {"services": "postgres", "runner_ruby_test": "RT"}, "L"),
+        ("no services + ruby + ruby_test", {"services": "", "runner_ruby": "R", "runner_ruby_test": "RT"}, "M"),
+        ("no services + only ruby_test", {"services": "", "runner_ruby_test": "RT"}, "M"),
+        ("no services + ruby_test, no mid", {"services": "", "runner_ruby_test": "RT", "runner_mid": ""}, "L"),
         ("no profiles", {"services": ""}, "M"),
-        ("services, no profiles", {"services": "postgres"}, "M"),
+        ("services, no profiles", {"services": "postgres"}, "L"),
         ("services, no profiles, no mid", {"services": "postgres", "runner_mid": ""}, "L"),
     ]
     for label, extra, want in cases:
