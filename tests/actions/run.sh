@@ -3143,7 +3143,8 @@ deploy_timeout_job() {
 deploy_timeouts() {
   deploy_timeout_inputs
   deploy_timeout_job verify '${{ inputs.timeout_verify }}'
-  for j in preflight apply deployment migrate rollout; do
+  deploy_timeout_job preflight 15
+  for j in apply deployment migrate rollout; do
     deploy_timeout_job "${j}" '${{ inputs.timeout_steps }}'
   done
   deploy_timeout_job record 5
