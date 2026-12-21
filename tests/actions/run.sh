@@ -3239,7 +3239,7 @@ print("".join(d["jobs"]["e2e"]["runs-on"].split()))'
   # act
   got="$(yaml_eval "${expr}" "${PROMOTE_WORKFLOW}")"
   # assert
-  if [ "${got}" = "\${{inputs.runner_browser||inputs.runner_mid||inputs.runner_large}}" ]; then ok "promote e2e runs on the browser profile, then runner_mid, runner_large"; else ko "promote e2e runs on the browser profile, then runner_mid, runner_large: got '${got}'"; fi
+  if [ "${got}" = "\${{inputs.runner_e2e||inputs.runner_large}}" ]; then ok "promote e2e runs on the e2e key, then runner_large"; else ko "promote e2e runs on the e2e key, then runner_large: got '${got}'"; fi
 }
 
 promote_workflow_from_to() {
