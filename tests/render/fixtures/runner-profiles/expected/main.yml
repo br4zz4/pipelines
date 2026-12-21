@@ -71,11 +71,12 @@ jobs:
       runner_small: brazza-1vcpu
       runner_large: brazza-4vcpu
       runner_nano: brazza-nano
-      runner_ruby: brazza-ruby
-      runner_ruby_test: brazza-ruby-test
+      runner_lint: brazza-lint
+      runner_test: brazza-test
       runner_build: brazza-build
       runner_deploy: brazza-deploy
-      runner_browser: brazza-browser
+      runner_e2e: brazza-e2e
+      runner_warm: brazza-warm
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
   warm-gateway:
@@ -90,11 +91,12 @@ jobs:
       runner_small: brazza-1vcpu
       runner_large: brazza-4vcpu
       runner_nano: brazza-nano
-      runner_ruby: brazza-ruby
-      runner_ruby_test: brazza-ruby-test
+      runner_lint: brazza-lint
+      runner_test: brazza-test
       runner_build: brazza-build
       runner_deploy: brazza-deploy
-      runner_browser: brazza-browser
+      runner_e2e: brazza-e2e
+      runner_warm: brazza-warm
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
   split:

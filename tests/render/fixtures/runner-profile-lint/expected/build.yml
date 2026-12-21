@@ -75,6 +75,6 @@ jobs:
       base: ${{ needs.target.outputs.base }}
       runner_small: brazza-1vcpu
       runner_large: brazza-4vcpu
-      runner_ruby: brazza-ruby
+      runner_lint: brazza-lint
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}

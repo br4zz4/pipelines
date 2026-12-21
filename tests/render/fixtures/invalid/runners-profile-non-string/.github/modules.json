@@ -1,1 +1,1 @@
-{"modules": {"core": {}}, "runners": {"small": "brazza-1vcpu", "ruby": 5}}
+{"modules": {"core": {}}, "runners": {"small": "brazza-1vcpu", "lint": 5}}

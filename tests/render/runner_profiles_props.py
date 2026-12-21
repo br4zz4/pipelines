@@ -5,7 +5,7 @@ import sys
 import yaml
 
 CALLERS = ("pr.yml", "main.yml", "build.yml", "deploy.yml", "promote.yml")
-PROFILES = ("nano", "ruby", "ruby_test", "build", "deploy", "browser")
+PROFILES = ("nano", "lint", "test", "build", "deploy", "e2e", "warm")
 NEW_INPUTS = tuple(f"runner_{name}" for name in PROFILES)
 
 

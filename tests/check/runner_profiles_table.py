@@ -7,28 +7,29 @@ import yaml
 
 PROD = "inputs.environment=='production'&&(inputs.runner_production||'ubuntu-24.04')||"
 NANO = "inputs.runner_nano||inputs.runner_small"
-DEPLOY = "inputs.runner_small"
-RUBY = "inputs.runner_small"
+DEPLOY = "inputs.runner_deploy||inputs.runner_small"
+LINT = "inputs.runner_lint||inputs.runner_small"
+E2E = "inputs.runner_e2e||inputs.runner_large"
 
 NEW = {
     "code": {
-        "lint": RUBY,
-        "audit": RUBY,
-        "test": "(inputs.services!=''&&inputs.runner_large)||inputs.runner_mid||inputs.runner_large",
+        "lint": LINT,
+        "audit": LINT,
+        "test": "inputs.runner_test||(inputs.services!=''&&inputs.runner_large)||inputs.runner_mid||inputs.runner_large",
     },
     "build": {
         "reuse-code": NANO,
         "reuse-infra": NANO,
-        "image": "inputs.runner_large",
+        "image": "inputs.runner_build||inputs.runner_large",
         "release": NANO,
     },
     "promote": {
-        "regression": "inputs.runner_large",
-        "e2e": "inputs.runner_large",
+        "regression": E2E,
+        "e2e": E2E,
         "promote": NANO,
         "notify": NANO,
     },
-    "warm": {"deps": "inputs.runner_mid||inputs.runner_large"},
+    "warm": {"deps": "inputs.runner_warm||inputs.runner_mid||inputs.runner_large"},
     "infra": {"validate": DEPLOY, "plan": DEPLOY},
     "deploy": {
         "preflight": PROD + NANO,
@@ -65,7 +66,7 @@ OLD = {
     "deploy": {job: PROD + "inputs.runner_small" for job in NEW["deploy"]},
 }
 
-PROFILE_INPUTS = ("runner_nano", "runner_ruby", "runner_ruby_test", "runner_build", "runner_deploy", "runner_browser")
+PROFILE_INPUTS = ("runner_nano", "runner_lint", "runner_test", "runner_build", "runner_deploy", "runner_e2e", "runner_warm")
 TOKEN = re.compile(r"\s*(inputs\.[A-Za-z0-9_]+|'[^']*'|==|!=|&&|\|\||[()])")
 
 
@@ -208,30 +209,100 @@ def production(directory):
     return problems
 
 
+KIND = {
+    ("code", "lint"): "runner_lint",
+    ("code", "audit"): "runner_lint",
+    ("code", "test"): "runner_test",
+    ("build", "reuse-code"): "runner_nano",
+    ("build", "reuse-infra"): "runner_nano",
+    ("build", "image"): "runner_build",
+    ("build", "release"): "runner_nano",
+    ("promote", "regression"): "runner_e2e",
+    ("promote", "e2e"): "runner_e2e",
+    ("promote", "promote"): "runner_nano",
+    ("promote", "notify"): "runner_nano",
+    ("warm", "deps"): "runner_warm",
+    ("infra", "validate"): "runner_deploy",
+    ("infra", "plan"): "runner_deploy",
+    ("deploy", "preflight"): "runner_nano",
+    ("deploy", "apply"): "runner_deploy",
+    ("deploy", "deployment"): "runner_deploy",
+    ("deploy", "migrate"): "runner_deploy",
+    ("deploy", "rollout"): "runner_nano",
+    ("deploy", "verify"): "runner_deploy",
+    ("deploy", "record"): "runner_nano",
+    ("deploy", "notify"): "runner_nano",
+}
+
+
 def profile_wins(directory):
     problems = []
     jobs = runs_on(directory)
-    nano = {("build", "reuse-code"), ("deploy", "rollout")}
-    ignored = ("runner_ruby", "runner_ruby_test", "runner_build", "runner_deploy", "runner_browser")
+    base = {"runner_small": "S", "runner_mid": "M", "runner_large": "L", "environment": "staging", "services": ""}
     for name, table_jobs in NEW.items():
         for job_id in table_jobs:
             expression = strip(jobs[name][job_id]["runs-on"])
-            base = {"runner_small": "S", "runner_mid": "M", "runner_large": "L", "environment": "staging", "services": ""}
-            if (name, job_id) in nano:
-                env = dict(base, runner_nano="brazza-x")
-                got = evaluate(expression, env)
-                if got != "brazza-x":
-                    problems.append(f"{name}.yml#{job_id}: with runner_nano set resolves to {got!r}, expected 'brazza-x'")
-            for profile in ignored:
-                want = evaluate(expression, base)
+            own = KIND[(name, job_id)]
+            got = evaluate(expression, dict(base, **{own: "brazza-x"}))
+            if got != "brazza-x":
+                problems.append(f"{name}.yml#{job_id}: with {own} set resolves to {got!r}, expected 'brazza-x'")
+            want = evaluate(expression, base)
+            for profile in PROFILE_INPUTS:
+                if profile == own:
+                    continue
                 got = evaluate(expression, dict(base, **{profile: "brazza-x"}))
                 if got != want:
                     problems.append(f"{name}.yml#{job_id}: with {profile} set resolves to {got!r}, expected {want!r} (ignored)")
     for services, want in (("", "M"), ("postgres", "L")):
-        env = {"runner_small": "S", "runner_mid": "M", "runner_large": "L", "runner_ruby": "brazza-ruby", "runner_ruby_test": "brazza-rt", "environment": "staging", "services": services}
+        env = dict(base, runner_lint="brazza-lint", runner_e2e="brazza-e2e", runner_warm="brazza-warm", services=services)
         got = evaluate(strip(jobs["code"]["test"]["runs-on"]), env)
         if got != want:
-            problems.append(f"code.yml#test with services {services!r} and ruby profiles resolves to {got!r}, expected {want!r}")
+            problems.append(f"code.yml#test with services {services!r} and the other kinds set resolves to {got!r}, expected {want!r}")
+    for services in ("", "postgres"):
+        env = dict(base, runner_test="brazza-test", services=services)
+        got = evaluate(strip(jobs["code"]["test"]["runs-on"]), env)
+        if got != "brazza-test":
+            problems.append(f"code.yml#test with runner_test and services {services!r} resolves to {got!r}, expected 'brazza-test'")
+    return problems
+
+
+def fallback(directory):
+    problems = []
+    jobs = runs_on(directory)
+    sizes = {
+        ("code", "lint"): ("S", {}),
+        ("code", "audit"): ("S", {}),
+        ("build", "image"): ("L", {}),
+        ("promote", "regression"): ("L", {}),
+        ("promote", "e2e"): ("L", {}),
+        ("warm", "deps"): ("M", {}),
+        ("infra", "validate"): ("S", {}),
+        ("infra", "plan"): ("S", {}),
+        ("code", "test"): ("M", {}),
+    }
+    base = {"runner_small": "S", "runner_mid": "M", "runner_large": "L", "environment": "staging", "services": ""}
+    for (name, job_id), (want, extra) in sizes.items():
+        expression = strip(jobs[name][job_id]["runs-on"])
+        got = evaluate(expression, dict(base, **extra))
+        if got != want:
+            problems.append(f"{name}.yml#{job_id}: without kind keys resolves to {got!r}, expected {want!r}")
+    for name, job_id, want in (("warm", "deps", "L"), ("code", "test", "L")):
+        expression = strip(jobs[name][job_id]["runs-on"])
+        got = evaluate(expression, dict(base, runner_mid=""))
+        if got != want:
+            problems.append(f"{name}.yml#{job_id}: without kind keys and without mid resolves to {got!r}, expected {want!r}")
+    return problems
+
+
+def removed(directory):
+    problems = []
+    jobs = runs_on(directory)
+    for name, table_jobs in NEW.items():
+        for job_id in table_jobs:
+            text = squash(jobs[name][job_id]["runs-on"])
+            for old in ("runner_ruby", "runner_ruby_test", "runner_browser"):
+                if old + "|" in text or old + "}" in text or old + "&" in text:
+                    problems.append(f"{name}.yml#{job_id}: runs-on still references {old}")
     return problems
 
 
@@ -240,18 +311,16 @@ def partial(directory):
     expression = strip(runs_on(directory)["code"]["test"]["runs-on"])
     base = {"runner_small": "S", "runner_mid": "M", "runner_large": "L", "environment": "staging"}
     cases = [
-        ("services + only ruby", {"services": "postgres", "runner_ruby": "R"}, "L"),
-        ("no services + ruby", {"services": "", "runner_ruby": "R"}, "M"),
-        ("no services + ruby, no mid", {"services": "", "runner_ruby": "R", "runner_mid": ""}, "L"),
-        ("services + only ruby, no mid", {"services": "postgres", "runner_ruby": "R", "runner_mid": ""}, "L"),
-        ("services + ruby_test", {"services": "postgres", "runner_ruby": "R", "runner_ruby_test": "RT"}, "L"),
-        ("services + only ruby_test", {"services": "postgres", "runner_ruby_test": "RT"}, "L"),
-        ("no services + ruby + ruby_test", {"services": "", "runner_ruby": "R", "runner_ruby_test": "RT"}, "M"),
-        ("no services + only ruby_test", {"services": "", "runner_ruby_test": "RT"}, "M"),
-        ("no services + ruby_test, no mid", {"services": "", "runner_ruby_test": "RT", "runner_mid": ""}, "L"),
-        ("no profiles", {"services": ""}, "M"),
-        ("services, no profiles", {"services": "postgres"}, "L"),
-        ("services, no profiles, no mid", {"services": "postgres", "runner_mid": ""}, "L"),
+        ("services + only lint", {"services": "postgres", "runner_lint": "R"}, "L"),
+        ("no services + lint", {"services": "", "runner_lint": "R"}, "M"),
+        ("no services + lint, no mid", {"services": "", "runner_lint": "R", "runner_mid": ""}, "L"),
+        ("services + test", {"services": "postgres", "runner_lint": "R", "runner_test": "T"}, "T"),
+        ("services + only test", {"services": "postgres", "runner_test": "T"}, "T"),
+        ("no services + only test", {"services": "", "runner_test": "T"}, "T"),
+        ("no services + test, no mid", {"services": "", "runner_test": "T", "runner_mid": ""}, "T"),
+        ("no keys", {"services": ""}, "M"),
+        ("services, no keys", {"services": "postgres"}, "L"),
+        ("services, no keys, no mid", {"services": "postgres", "runner_mid": ""}, "L"),
     ]
     for label, extra, want in cases:
         env = dict(base)
@@ -264,7 +333,7 @@ def partial(directory):
 
 def main():
     command, directory = sys.argv[1], sys.argv[2]
-    found = {"table": table, "equivalence": equivalence, "production": production, "profile-wins": profile_wins, "partial": partial}[command](directory)
+    found = {"table": table, "equivalence": equivalence, "production": production, "profile-wins": profile_wins, "partial": partial, "fallback": fallback, "removed": removed}[command](directory)
     print("\n".join(found))
     return 1 if found else 0
 

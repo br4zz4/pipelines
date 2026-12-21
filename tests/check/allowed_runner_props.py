@@ -10,13 +10,13 @@ spec.loader.exec_module(check)
 PROD = "inputs.environment=='production'&&(inputs.runner_production||'ubuntu-24.04')||"
 OLD_PROD = "inputs.environment=='production'&&'ubuntu-24.04'||"
 ACCEPT_ANYWHERE = [
-    "inputs.runner_ruby||inputs.runner_small",
-    "inputs.runner_ruby_test || inputs.runner_mid || inputs.runner_large",
+    "inputs.runner_lint||inputs.runner_small",
+    "inputs.runner_test || (inputs.services != '' && inputs.runner_large) || inputs.runner_mid || inputs.runner_large",
     "(inputs.services != '' && inputs.runner_large) || inputs.runner_mid || inputs.runner_large",
     "inputs.runner_build||inputs.runner_large",
     "inputs.runner_nano||inputs.runner_small",
-    "inputs.runner_browser||inputs.runner_mid||inputs.runner_large",
-    "inputs.runner_ruby||inputs.runner_mid||inputs.runner_large",
+    "inputs.runner_e2e||inputs.runner_large",
+    "inputs.runner_warm||inputs.runner_mid||inputs.runner_large",
     "inputs.runner_deploy||inputs.runner_small",
     "inputs.runner_small",
     "inputs.runner_large",
@@ -46,12 +46,15 @@ REJECT_DEPLOY = [
 ]
 REJECT_ANYWHERE = [
     "inputs.runner_small && inputs.runner_nano",
-    "(inputs.runner_nano || inputs.runner_small) && inputs.runner_browser",
+    "(inputs.runner_nano || inputs.runner_small) && inputs.runner_e2e",
     "inputs.runner_small || inputs.runner_nano",
     "inputs.runner_xpto",
+    "inputs.runner_ruby||inputs.runner_small",
+    "inputs.runner_ruby_test||inputs.runner_mid||inputs.runner_large",
+    "inputs.runner_browser||inputs.runner_mid||inputs.runner_large",
     "inputs.runner_xpto||inputs.runner_small",
     "inputs.runner_deploy||inputs.runner_xpto",
-    "(inputs.services != '' && inputs.runner_xpto) || inputs.runner_ruby",
+    "(inputs.services != '' && inputs.runner_xpto) || inputs.runner_lint",
 ]
 REJECT_OUTSIDE_DEPLOY = [PROD + "inputs.runner_deploy||inputs.runner_small", PROD + "inputs.runner_nano||inputs.runner_small", PROD + "inputs.runner_small"]
 

@@ -88,7 +88,7 @@ jobs:
       promote_enabled: true
       runner_small: brazza-1vcpu
       runner_large: brazza-4vcpu
-      runner_ruby: brazza-ruby
+      runner_lint: brazza-lint
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
       WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_HAS_WARRANTY_RESTRICTED }}

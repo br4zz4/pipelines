@@ -11,10 +11,10 @@ on:
       runner_nano:
         type: string
         required: false
-      runner_ruby:
+      runner_lint:
         type: string
         required: false
-      runner_ruby_test:
+      runner_test:
         type: string
         required: false
       runner_build:
@@ -23,7 +23,10 @@ on:
       runner_deploy:
         type: string
         required: false
-      runner_browser:
+      runner_e2e:
+        type: string
+        required: false
+      runner_warm:
         type: string
         required: false
 jobs:
@@ -33,18 +36,18 @@ jobs:
     steps:
       - name: Run
         run: make nano
-  ruby:
-    name: ruby
-    runs-on: ${{ inputs.runner_ruby || inputs.runner_small }}
+  lint:
+    name: lint
+    runs-on: ${{ inputs.runner_lint || inputs.runner_small }}
     steps:
       - name: Run
-        run: make ruby
-  ruby-test:
-    name: ruby-test
-    runs-on: ${{ inputs.runner_ruby_test || inputs.runner_small }}
+        run: make lint
+  test:
+    name: test
+    runs-on: ${{ inputs.runner_test || inputs.runner_small }}
     steps:
       - name: Run
-        run: make ruby-test
+        run: make test
   build:
     name: build
     runs-on: ${{ inputs.runner_build || inputs.runner_small }}
@@ -57,9 +60,15 @@ jobs:
     steps:
       - name: Run
         run: make deploy
-  browser:
-    name: browser
-    runs-on: ${{ inputs.runner_browser || inputs.runner_small }}
+  e2e:
+    name: e2e
+    runs-on: ${{ inputs.runner_e2e || inputs.runner_small }}
     steps:
       - name: Run
-        run: make browser
+        run: make e2e
+  warm:
+    name: warm
+    runs-on: ${{ inputs.runner_warm || inputs.runner_small }}
+    steps:
+      - name: Run
+        run: make warm

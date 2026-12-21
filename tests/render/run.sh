@@ -1005,10 +1005,11 @@ echo "# runners: the reusable workflows take runner_mid"
 for wf in code build promote; do
   check "${wf}.yml declares runner_mid as an optional string defaulting to ''" mid_props input "${ROOT}" "${wf}.yml"
 done
-check "code.yml test job runs on runner_large with services, otherwise runner_mid, then runner_large (never runner_ruby or runner_ruby_test)" mid_props runs-on "${ROOT}" code.yml test test
-check "promote.yml regression job runs on runner_large only" mid_props runs-on "${ROOT}" promote.yml regression browser
-check "promote.yml e2e job runs on runner_large only" mid_props runs-on "${ROOT}" promote.yml e2e browser
-check "build.yml image job runs on runner_large only" mid_props runs-on "${ROOT}" build.yml image build
+check "code.yml test job runs on runner_large with services, otherwise runner_mid, then runner_large (runner_test first)" mid_props runs-on "${ROOT}" code.yml test test
+check "promote.yml regression job runs on runner_e2e, then runner_large" mid_props runs-on "${ROOT}" promote.yml regression e2e
+check "promote.yml e2e job runs on runner_e2e, then runner_large" mid_props runs-on "${ROOT}" promote.yml e2e e2e
+check "build.yml image job runs on runner_build, then runner_large" mid_props runs-on "${ROOT}" build.yml image build
+check "warm.yml deps job runs on runner_warm, then runner_mid, then runner_large" mid_props runs-on "${ROOT}" warm.yml deps warm
 check "build.yml forwards runner_mid to the code.yml it calls" mid_props forward "${ROOT}"
 
 echo "# runners: fallback"
@@ -1235,17 +1236,17 @@ render_expected_status=0
 "${PY}" "${RENDER}" --root "${PROFILES_FX}" --out "${WORK}/profiles" >/dev/null 2>"${WORK}/err-profiles" || render_expected_status=$?
 check "runner-profiles fixture renders with exit 0" test "${render_expected_status}" -eq 0
 check "runner-profiles renders the expected workflows byte for byte" render_expected "${PROFILES_FX}" "${WORK}/profiles"
-check "every reusable call ends its with: in small, large and the six profiles in order" \
-  profiles_props with-tail "${WORK}/profiles" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_nano=brazza-nano runner_ruby=brazza-ruby runner_ruby_test=brazza-ruby-test runner_build=brazza-build runner_deploy=brazza-deploy runner_browser=brazza-browser
+check "every reusable call ends its with: in small, large and the seven profiles in order" \
+  profiles_props with-tail "${WORK}/profiles" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_nano=brazza-nano runner_lint=brazza-lint runner_test=brazza-test runner_build=brazza-build runner_deploy=brazza-deploy runner_e2e=brazza-e2e runner_warm=brazza-warm
 check "runner-profiles puts the glue jobs of the callers on runner nano" \
   "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles" brazza-nano
 check "runner-profiles inputs are plain scalars in build.yml" \
-  sh -c 'grep -q "^      runner_nano: brazza-nano$" "$1/build.yml" && grep -q "^      runner_ruby_test: brazza-ruby-test$" "$1/build.yml"' sh "${WORK}/profiles"
+  sh -c 'grep -q "^      runner_nano: brazza-nano$" "$1/build.yml" && grep -q "^      runner_test: brazza-test$" "$1/build.yml"' sh "${WORK}/profiles"
 "${PY}" "${RENDER}" --root "${PROFILES_FX}" --out "${WORK}/profiles2" >/dev/null 2>&1 || true
 check "runner-profiles render is deterministic" sh -c '[ -f "$1/pr.yml" ] && diff -r "$1" "$2" >/dev/null' sh "${WORK}/profiles" "${WORK}/profiles2"
 "${PY}" "${RENDER}" --root "${PROFILES_FX}" --out "${WORK}/profiles-beta" --ref v1-beta >/dev/null 2>&1 || true
 check "profile inputs survive --ref" \
-  sh -c '[ -f "$1/build.yml" ] && grep -q "^      runner_browser: brazza-browser$" "$1/build.yml" && grep -q "workflows/build.yml@v1-beta" "$1/build.yml"' sh "${WORK}/profiles-beta"
+  sh -c '[ -f "$1/build.yml" ] && grep -q "^      runner_e2e: brazza-e2e$" "$1/build.yml" && grep -q "workflows/build.yml@v1-beta" "$1/build.yml"' sh "${WORK}/profiles-beta"
 
 PROFILES_MID="${FIXTURES}/runner-profiles-mid"
 "${PY}" "${RENDER}" --root "${PROFILES_MID}" --out "${WORK}/profiles-mid" >/dev/null 2>&1 || true
@@ -1253,7 +1254,7 @@ check "runner-profiles-mid renders the expected workflows byte for byte" render_
 check "runner-profiles-mid puts the glue jobs of the callers on runner nano" \
   "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles-mid" brazza-nano
 check "with mid declared the profiles come after small, large, mid" \
-  profiles_props with-tail "${WORK}/profiles-mid" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_mid=brazza-2vcpu runner_nano=brazza-nano runner_ruby=brazza-ruby runner_ruby_test=brazza-ruby-test runner_build=brazza-build runner_deploy=brazza-deploy runner_browser=brazza-browser
+  profiles_props with-tail "${WORK}/profiles-mid" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_mid=brazza-2vcpu runner_nano=brazza-nano runner_lint=brazza-lint runner_test=brazza-test runner_build=brazza-build runner_deploy=brazza-deploy runner_e2e=brazza-e2e runner_warm=brazza-warm
 
 echo "# runners: partial profiles"
 PROFILE_NANO="${FIXTURES}/runner-profile-nano"
@@ -1263,21 +1264,51 @@ check "only nano declared adds only runner_nano after small and large" \
   profiles_props with-tail "${WORK}/profile-nano" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_nano=brazza-nano
 check "only nano declared puts the glue jobs of the callers on runner nano" \
   "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profile-nano" brazza-nano
-check "only nano declared leaves the other five profile inputs out" profiles_props only "${WORK}/profile-nano" nano
+check "only nano declared leaves the other six profile inputs out" profiles_props only "${WORK}/profile-nano" nano
 
-PROFILE_RUBY="${FIXTURES}/runner-profile-ruby"
-"${PY}" "${RENDER}" --root "${PROFILE_RUBY}" --out "${WORK}/profile-ruby" >/dev/null 2>&1 || true
-check "ruby declared without nano renders the expected workflows byte for byte" render_expected "${PROFILE_RUBY}" "${WORK}/profile-ruby"
-check "ruby declared without nano keeps the glue jobs of the callers on runner small" \
-  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profile-ruby" brazza-1vcpu
+PROFILE_LINT="${FIXTURES}/runner-profile-lint"
+"${PY}" "${RENDER}" --root "${PROFILE_LINT}" --out "${WORK}/profile-lint" >/dev/null 2>&1 || true
+check "lint declared without nano renders the expected workflows byte for byte" render_expected "${PROFILE_LINT}" "${WORK}/profile-lint"
+check "lint declared without nano keeps the glue jobs of the callers on runner small" \
+  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profile-lint" brazza-1vcpu
+
+echo "# runners: each key reaches only its own input"
+for key in nano lint test build deploy e2e warm; do
+  mkdir -p "${WORK}/only-${key}/.github"
+  cp -R "${PROFILE_NANO}/.ward" "${WORK}/only-${key}/.ward"
+  printf '{"modules": {"core": {}, "gateway": {}}, "promote": {}, "runners": {"small": "brazza-1vcpu", "large": "brazza-4vcpu", "%s": "brazza-%s"}}\n' "${key}" "${key}" > "${WORK}/only-${key}/.github/modules.json"
+  "${PY}" "${RENDER}" --root "${WORK}/only-${key}" --out "${WORK}/only-${key}-out" >/dev/null 2>&1 || true
+  check "only ${key} declared adds runner_${key} after small and large in every call" \
+    profiles_props with-tail "${WORK}/only-${key}-out" runner_small=brazza-1vcpu runner_large=brazza-4vcpu "runner_${key}=brazza-${key}"
+  check "only ${key} declared leaves the other six profile inputs out" profiles_props only "${WORK}/only-${key}-out" "${key}"
+done
+check "only lint declared keeps the glue jobs of the callers on runner small" \
+  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/only-lint-out" brazza-1vcpu
+check "only test declared keeps the glue jobs of the callers on runner small" \
+  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/only-test-out" brazza-1vcpu
+check "only warm declared keeps the glue jobs of the callers on runner small" \
+  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/only-warm-out" brazza-1vcpu
+
+echo "# runners: the old keys ruby, ruby_test and browser are refused"
+for key in ruby ruby_test browser; do
+  status=0
+  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-old-key-${key}" --out "${WORK}/inv-old-${key}" \
+    >/dev/null 2>"${WORK}/err-old-${key}" || status=$?
+  check "old key ${key} exits 2 with 'render: runners: unknown key' and writes nothing" \
+    sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners: unknown key .$4." && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-old-${key}" "${WORK}/inv-old-${key}" "${key}"
+  check "old key ${key} is not listed among the accepted keys" \
+    sh -c '! grep -q "$2" "$1"' sh "${WORK}/err-old-${key}" "nano, ${key}"
+done
 
 echo "# runners: absent profiles keep the output of today"
 for fx in runners runners-explicit runner-mid runner-no-mid; do
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/noprofile-${fx}" >/dev/null 2>&1 || true
   check "${fx} renders no profile input" \
-    sh -c '[ -f "$1/pr.yml" ] && ! grep -rqE "runner_(nano|ruby|ruby_test|build|deploy|browser)" "$1"' sh "${WORK}/noprofile-${fx}"
+    sh -c '[ -f "$1/pr.yml" ] && ! grep -rqE "runner_(nano|lint|test|build|deploy|e2e|warm)" "$1"' sh "${WORK}/noprofile-${fx}"
 done
 check "runner-no-mid keeps the expected bytes" render_expected "${FIXTURES}/runner-no-mid" "${WORK}/noprofile-runner-no-mid"
+check "without any key the sizes alone remain" \
+  sh -c '[ -f "$1/pr.yml" ] && ! grep -rqE "runner_(nano|lint|test|build|deploy|e2e|warm)" "$1"' sh "${WORK}/noprofile-runners"
 
 echo "# invalid runner profiles"
 for case in runners-profile-label-space runners-profile-non-string runners-profile-unknown-xpto runners-fallback-profile; do
@@ -1289,18 +1320,18 @@ for case in runners-profile-label-space runners-profile-non-string runners-profi
 done
 check "nano label with a space is reported as a bad label for nano" \
   sh -c 'head -n 1 "$1" | grep -q "^render: runners: nano must be a runner label"' sh "${WORK}/err-runners-profile-label-space"
-check "ruby non-string is reported as a bad label for ruby" \
-  sh -c 'head -n 1 "$1" | grep -q "^render: runners: ruby must be a runner label"' sh "${WORK}/err-runners-profile-non-string"
+check "lint non-string is reported as a bad label for lint" \
+  sh -c 'head -n 1 "$1" | grep -q "^render: runners: lint must be a runner label"' sh "${WORK}/err-runners-profile-non-string"
 check "xpto is reported as an unknown key" \
   sh -c 'head -n 1 "$1" | grep -q "^render: runners: unknown key .xpto."' sh "${WORK}/err-runners-profile-unknown-xpto"
 check "unknown runners key lists the profiles among the accepted keys" \
-  sh -c 'grep -q "nano, ruby, ruby_test, build, deploy, browser" "$1"' sh "${WORK}/err-runners-profile-unknown-xpto"
+  sh -c 'grep -q "nano, lint, test, build, deploy, e2e, warm" "$1"' sh "${WORK}/err-runners-profile-unknown-xpto"
 check "fallback.nano is an unknown fallback size" \
   sh -c 'head -n 1 "$1" | grep -q "^render: runners: fallback: unknown size"' sh "${WORK}/err-runners-fallback-profile"
 
 echo "# runners: the reusable workflows take the profile inputs"
 for wf in code build promote warm infra deploy; do
-  check "${wf}.yml declares the six profile inputs as optional strings defaulting to ''" \
+  check "${wf}.yml declares the seven profile inputs as optional strings defaulting to ''" \
     profiles_props declared "${ROOT}" "${wf}.yml"
 done
 
@@ -1336,16 +1367,16 @@ check "production adds only the runner_production line to deploy.yml and leaves 
 PRODUCTION_PROFILES_FX="${FIXTURES}/runner-profiles-production"
 "${PY}" "${RENDER}" --root "${PRODUCTION_PROFILES_FX}" --out "${WORK}/production-profiles" >/dev/null 2>&1 || true
 check "runner-profiles-production renders the expected workflows byte for byte" render_expected "${PRODUCTION_PROFILES_FX}" "${WORK}/production-profiles"
-check "with profiles the deploy call ends in small, large, mid, the six profiles, production" \
-  production_props tail "${WORK}/production-profiles" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_mid=brazza-2vcpu runner_nano=brazza-nano runner_ruby=brazza-ruby runner_ruby_test=brazza-ruby-test runner_build=brazza-build runner_deploy=brazza-deploy runner_browser=brazza-browser runner_production=blacksmith-2vcpu-ubuntu-2404
+check "with profiles the deploy call ends in small, large, mid, the seven profiles, production" \
+  production_props tail "${WORK}/production-profiles" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_mid=brazza-2vcpu runner_nano=brazza-nano runner_lint=brazza-lint runner_test=brazza-test runner_build=brazza-build runner_deploy=brazza-deploy runner_e2e=brazza-e2e runner_warm=brazza-warm runner_production=blacksmith-2vcpu-ubuntu-2404
 
 echo "# runners: without production the render is untouched"
-for fx in runners runner-mid runner-no-mid runner-profiles runner-profiles-mid runner-profile-nano runner-profile-ruby; do
+for fx in runners runner-mid runner-no-mid runner-profiles runner-profiles-mid runner-profile-nano runner-profile-lint; do
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/noprod-${fx}" >/dev/null 2>&1 || true
   check "${fx} has no runner_production and no deploy call carries it" \
     sh -c '[ -f "$1/pr.yml" ] && ! grep -rq "runner_production" "$1" && "$2" "$3/runner_production_props.py" absent "$1"' sh "${WORK}/noprod-${fx}" "${PY}" "${HERE}"
 done
-for fx in runner-no-mid runner-profiles runner-profiles-mid runner-profile-nano runner-profile-ruby; do
+for fx in runner-no-mid runner-profiles runner-profiles-mid runner-profile-nano runner-profile-lint; do
   check "${fx} still renders the expected workflows byte for byte" render_expected "${FIXTURES}/${fx}" "${WORK}/noprod-${fx}"
 done
 

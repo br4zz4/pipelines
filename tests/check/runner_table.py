@@ -6,19 +6,21 @@ import yaml
 INPUTS = ("runner_small", "runner_large", "runner_mid")
 INFRA_INPUTS = ("runner_small", "runner_large")
 NANO = "inputs.runner_nano||inputs.runner_small"
-DEPLOY = "inputs.runner_small"
-RUBY = "inputs.runner_small"
-BROWSER = "inputs.runner_large"
+DEPLOY = "inputs.runner_deploy||inputs.runner_small"
+LINT = "inputs.runner_lint||inputs.runner_small"
+E2E = "inputs.runner_e2e||inputs.runner_large"
+PROFILES = ("runner_nano", "runner_lint", "runner_test", "runner_build", "runner_deploy", "runner_e2e", "runner_warm")
 PRODUCTION = "inputs.environment=='production'&&(inputs.runner_production||'ubuntu-24.04')||"
 TABLE = {
     "code": {
-        "lint": RUBY,
-        "audit": RUBY,
-        "test": "(inputs.services!=''&&inputs.runner_large)||inputs.runner_mid||inputs.runner_large",
+        "lint": LINT,
+        "audit": LINT,
+        "test": "inputs.runner_test||(inputs.services!=''&&inputs.runner_large)||inputs.runner_mid||inputs.runner_large",
     },
     "infra": {"validate": DEPLOY, "plan": DEPLOY},
-    "build": {"reuse-code": NANO, "reuse-infra": NANO, "image": "inputs.runner_large", "release": NANO},
-    "promote": {"regression": BROWSER, "e2e": BROWSER, "promote": NANO, "notify": NANO},
+    "build": {"reuse-code": NANO, "reuse-infra": NANO, "image": "inputs.runner_build||inputs.runner_large", "release": NANO},
+    "promote": {"regression": E2E, "e2e": E2E, "promote": NANO, "notify": NANO},
+    "warm": {"deps": "inputs.runner_warm||inputs.runner_mid||inputs.runner_large"},
 }
 DEPLOY_JOBS = {
     "preflight": NANO,
@@ -49,7 +51,7 @@ def declared_inputs(document):
 
 def check(directory):
     problems = []
-    for name in ("code", "infra", "build", "deploy", "promote"):
+    for name in ("code", "infra", "build", "deploy", "promote", "warm"):
         document = workflow(directory, name)
         declared = declared_inputs(document)
         for key in INPUTS:
@@ -59,6 +61,15 @@ def check(directory):
                 continue
             if spec.get("type") != "string" or spec.get("required"):
                 problems.append(f"{name}.yml: input {key} must be an optional string")
+        for key in PROFILES:
+            spec = declared.get(key)
+            if spec is None:
+                problems.append(f"{name}.yml: input {key} is not declared")
+            elif spec.get("type") != "string" or spec.get("required"):
+                problems.append(f"{name}.yml: input {key} must be an optional string")
+        for key in ("runner_ruby", "runner_ruby_test", "runner_browser"):
+            if key in declared:
+                problems.append(f"{name}.yml: input {key} is no longer valid")
         production = declared.get("runner_production")
         if name == "deploy":
             if production is None:

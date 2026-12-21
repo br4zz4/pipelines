@@ -251,7 +251,7 @@ else
 fi
 
 echo "# runner profiles: runs-on of the reusable workflows"
-for mode in table equivalence production profile-wins partial; do
+for mode in table equivalence production profile-wins partial fallback removed; do
   if "${PY}" "${HERE}/runner_profiles_table.py" "${mode}" "${ROOT}/.github/workflows" >"${WORK}/profiles-${mode}" 2>&1; then
     pass "runner profiles ${mode}"
   else

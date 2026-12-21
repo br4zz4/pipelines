@@ -65,7 +65,7 @@ jobs:
       services: ''
       runner_small: brazza-1vcpu
       runner_large: brazza-4vcpu
-      runner_ruby: brazza-ruby
+      runner_lint: brazza-lint
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
   core-infra:
@@ -79,7 +79,7 @@ jobs:
       infra_dir: modules/core/infra
       runner_small: brazza-1vcpu
       runner_large: brazza-4vcpu
-      runner_ruby: brazza-ruby
+      runner_lint: brazza-lint
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
   gateway-changes:
@@ -108,7 +108,7 @@ jobs:
       services: ''
       runner_small: brazza-1vcpu
       runner_large: brazza-4vcpu
-      runner_ruby: brazza-ruby
+      runner_lint: brazza-lint
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
   gateway-infra:
@@ -122,7 +122,7 @@ jobs:
       infra_dir: modules/gateway/infra
       runner_small: brazza-1vcpu
       runner_large: brazza-4vcpu
-      runner_ruby: brazza-ruby
+      runner_lint: brazza-lint
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
   gate:
