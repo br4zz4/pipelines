@@ -998,8 +998,8 @@ status=0
 "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-mid-bad-chars" --out "${WORK}/inv-mid" >/dev/null 2>"${WORK}/err-mid-bad" || status=$?
 check "invalid mid label exits 2 with 'render: runners:' and mentions mid" \
   sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners:" && head -n 1 "$2" | grep -q mid && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-mid-bad" "${WORK}/inv-mid"
-check "unknown runners key lists small, large, mid, fallback" \
-  sh -c 'grep -q "small, large, mid, fallback" "$1"' sh "${WORK}/err-runners-unknown-key"
+check "unknown runners key lists small, large, mid" \
+  sh -c 'grep -q "small, large, mid" "$1"' sh "${WORK}/err-runners-unknown-key"
 
 echo "# runners: the reusable workflows take runner_mid"
 for wf in code build promote; do
@@ -1012,47 +1012,11 @@ check "build.yml image job runs on runner_build, then runner_large" mid_props ru
 check "warm.yml deps job runs on runner_warm, then runner_mid, then runner_large" mid_props runs-on "${ROOT}" warm.yml deps warm
 check "build.yml forwards runner_mid to the code.yml it calls" mid_props forward "${ROOT}"
 
-echo "# runners: fallback"
-FB="${FIXTURES}/runner-fallback"
-FB_KEY='${{ secrets.WARD_KEY_HAS_WARRANTY }}'
-fb_props() {
-  "${PY}" "${HERE}/runner_fallback_props.py" "$@"
-}
-fb_status=0
-"${PY}" "${RENDER}" --root "${FB}" --out "${WORK}/fb" >/dev/null 2>"${WORK}/err-fb" || fb_status=$?
-check "runner-fallback fixture renders the five workflows with exit 0" \
-  sh -c '[ "$1" -eq 0 ] && [ "$(ls "$2" | tr "\n" " ")" = "build.yml deploy.yml main.yml pr.yml promote.yml " ]' sh "${fb_status}" "${WORK}/fb"
-check "detect and target carry the runners step and outputs, dynamic calls read needs.detect|target, static small and infra, no runners job and gates do not wait" \
-  fb_props both "${WORK}/fb" has_warranty "${FB_KEY}"
-check "deploy.yml has no runners job and no needs.runners" \
-  sh -c '[ -f "$1/deploy.yml" ] && ! grep -q "needs.runners" "$1/deploy.yml" && ! grep -q "^  runners:" "$1/deploy.yml"' sh "${WORK}/fb"
-check "no workflow has a runners job or mentions needs.runners" \
-  sh -c '[ -f "$1/pr.yml" ] && ! grep -q "^  runners:" "$1"/*.yml && ! grep -q "needs.runners" "$1"/*.yml' sh "${WORK}/fb"
-check "infra calls keep the static runner_large: brazza-4vcpu" \
-  sh -c '[ -f "$1/pr.yml" ] && grep -q "^      runner_large: \${{ needs.detect.outputs.large }}$" "$1/pr.yml" && grep -q "^      runner_large: brazza-4vcpu$" "$1/pr.yml"' sh "${WORK}/fb"
-"${PY}" "${RENDER}" --root "${FB}" --out "${WORK}/fb2" >/dev/null 2>&1 || true
-check "runner-fallback render is deterministic" \
-  sh -c '[ -f "$1/pr.yml" ] && grep -q "^      - name: runners$" "$1/pr.yml" && diff -r "$1" "$2" >/dev/null' sh "${WORK}/fb" "${WORK}/fb2"
-"${PY}" "${RENDER}" --root "${FB}" --out "${WORK}/fb-beta" --ref v1-beta >/dev/null 2>&1 || true
-check "--ref v1-beta keeps the runners step, needs and outputs" \
-  sh -c '[ -f "$1/pr.yml" ] && grep -q "workflows/code.yml@v1-beta" "$1/pr.yml" && grep -q "needs.detect.outputs.large" "$1/pr.yml" && grep -q "actions/runners@v1-beta" "$1/build.yml" && grep -q "needs.target.outputs.mid" "$1/promote.yml"' sh "${WORK}/fb-beta"
-check "check.py --standard approves the runner-fallback workflows" \
-  sh -c 'grep -q "actions/runners@" "$3/pr.yml" && "$1" "$2/tasks/check.py" --standard "$3" >/dev/null' sh "${PY}" "${ROOT}" "${WORK}/fb"
-
-mkdir -p "${WORK}/fb-large/.github"
-cp -R "${FB}/.ward" "${WORK}/fb-large/.ward"
-printf '{"modules": {"core": {}}, "promote": {}, "runners": {"small": "brazza-1vcpu", "mid": "brazza-2vcpu", "large": "brazza-4vcpu", "fallback": {"large": {"runner": "blacksmith-4vcpu-ubuntu-2404", "max": 3}}}}\n' > "${WORK}/fb-large/.github/modules.json"
-"${PY}" "${RENDER}" --root "${WORK}/fb-large" --out "${WORK}/fb-large-out" >/dev/null 2>&1 || true
-check "fallback only for large keeps mid static and the runners step with a single large output and pick line" \
-  fb_props large "${WORK}/fb-large-out" has_warranty "${FB_KEY}"
-
-for case in small production undeclared selfhosted no-max bad-max unknown-key; do
-  status=0
-  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-fallback-${case}" --out "${WORK}/inv-fb-${case}" \
-    >/dev/null 2>"${WORK}/err-fb-${case}" || status=$?
-  check "invalid fallback ${case} exits 2 with 'render: runners: fallback' and writes nothing" \
-    sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners: fallback" && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-fb-${case}" "${WORK}/inv-fb-${case}"
-done
+echo "# runners: fallback was removed"
+status=0
+"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-fallback-removed" --out "${WORK}/inv-fallback-removed" >/dev/null 2>"${WORK}/err-fallback-removed" || status=$?
+check "declared runners.fallback exits 2 with the removal message and writes nothing" \
+  sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: '"'"'fallback'"'"' was removed: delete it from runners" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-fallback-removed" "${WORK}/inv-fallback-removed"
 
 echo "# environments: the default list changes nothing"
 mkdir -p "${WORK}/env-default/.github"
@@ -1311,7 +1275,7 @@ check "without any key the sizes alone remain" \
   sh -c '[ -f "$1/pr.yml" ] && ! grep -rqE "runner_(nano|lint|test|build|deploy|e2e|warm)" "$1"' sh "${WORK}/noprofile-runners"
 
 echo "# invalid runner profiles"
-for case in runners-profile-label-space runners-profile-non-string runners-profile-unknown-xpto runners-fallback-profile; do
+for case in runners-profile-label-space runners-profile-non-string runners-profile-unknown-xpto; do
   status=0
   "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
     >/dev/null 2>"${WORK}/err-${case}" || status=$?
@@ -1326,8 +1290,6 @@ check "xpto is reported as an unknown key" \
   sh -c 'head -n 1 "$1" | grep -q "^render: runners: unknown key .xpto."' sh "${WORK}/err-runners-profile-unknown-xpto"
 check "unknown runners key lists the profiles among the accepted keys" \
   sh -c 'grep -q "nano, lint, test, build, deploy, e2e, warm" "$1"' sh "${WORK}/err-runners-profile-unknown-xpto"
-check "fallback.nano is an unknown fallback size" \
-  sh -c 'head -n 1 "$1" | grep -q "^render: runners: fallback: unknown size"' sh "${WORK}/err-runners-fallback-profile"
 
 echo "# runners: the reusable workflows take the profile inputs"
 for wf in code build promote warm infra deploy; do
@@ -1393,10 +1355,6 @@ status=0
 "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-production-label-space" --out "${WORK}/inv-production-space" >/dev/null 2>"${WORK}/err-production-space" || status=$?
 check "production with a space exits 2 with the bad label message and writes nothing" \
   sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners: production must be a runner label" && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-production-space" "${WORK}/inv-production-space"
-status=0
-"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-fallback-production" --out "${WORK}/inv-fallback-production" >/dev/null 2>"${WORK}/err-fallback-production" || status=$?
-check "fallback.production stays an unknown fallback size" \
-  sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners: fallback: unknown size" && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-fallback-production" "${WORK}/inv-fallback-production"
 
 echo "# runners: only deploy.yml takes runner_production"
 check "deploy.yml declares runner_production as an optional string defaulting to ubuntu-24.04 and no other reusable does" \
