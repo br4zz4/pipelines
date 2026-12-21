@@ -206,7 +206,7 @@ RUNNER_EXPRESSION = re.compile(r"^\$\{\{(.*)\}\}$", re.DOTALL)
 PRODUCTION_TERM = "inputs.environment=='production'&&(inputs.runner_production||'ubuntu-24.04')||"
 HOSTED_PREFIXES = ("blacksmith-", "ubuntu-")
 RUNNER_SIZE_INPUTS = {"runner_small", "runner_mid", "runner_large"}
-RUNNER_PROFILE_INPUTS = {"runner_nano", "runner_ruby", "runner_ruby_test", "runner_build", "runner_deploy", "runner_browser"}
+RUNNER_PROFILE_INPUTS = {"runner_nano", "runner_lint", "runner_test", "runner_build", "runner_deploy", "runner_e2e", "runner_warm"}
 RUNNER_LABEL_INPUTS = RUNNER_SIZE_INPUTS | RUNNER_PROFILE_INPUTS
 RUNNER_INPUTS = RUNNER_LABEL_INPUTS | {"environment", "services"}
 EXPRESSION_INPUT = re.compile(r"inputs\.([A-Za-z0-9_]+)")

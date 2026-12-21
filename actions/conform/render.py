@@ -21,7 +21,7 @@ DEFAULT_RUNNERS = {
     "large": "ubuntu-24.04",
 }
 OPTIONAL_RUNNERS = ("mid",)
-PROFILE_RUNNERS = ("nano", "ruby", "ruby_test", "build", "deploy", "browser")
+PROFILE_RUNNERS = ("nano", "lint", "test", "build", "deploy", "e2e", "warm")
 HOSTED_PREFIXES = ("blacksmith-", "ubuntu-")
 RUNNER_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 CODE_CHECKS = ("lint", "audit", "test")

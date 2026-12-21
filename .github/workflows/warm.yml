@@ -43,28 +43,33 @@ on:
         required: false
         type: string
         default: ''
-      runner_ruby:
-        description: Deprecated and ignored; runners are chosen by size (small, mid, large)
+      runner_lint:
+        description: Runner label of lint and audit; empty keeps small
         required: false
         type: string
         default: ''
-      runner_ruby_test:
-        description: Deprecated and ignored; runners are chosen by size (small, mid, large)
+      runner_test:
+        description: Runner label of test; empty keeps large with services, otherwise mid, then large
         required: false
         type: string
         default: ''
       runner_build:
-        description: Deprecated and ignored; runners are chosen by size (small, mid, large)
+        description: Runner label of the image job; empty keeps large
         required: false
         type: string
         default: ''
       runner_deploy:
-        description: Deprecated and ignored; runners are chosen by size (small, mid, large)
+        description: Runner label of the staging deploy and infra jobs; empty keeps small
         required: false
         type: string
         default: ''
-      runner_browser:
-        description: Deprecated and ignored; runners are chosen by size (small, mid, large)
+      runner_e2e:
+        description: Runner label of regression and e2e; empty keeps large
+        required: false
+        type: string
+        default: ''
+      runner_warm:
+        description: Runner label of warm and deps; empty keeps mid, then large
         required: false
         type: string
         default: ''
@@ -79,7 +84,7 @@ permissions:
 jobs:
   deps:
     name: deps
-    runs-on: ${{ inputs.runner_mid || inputs.runner_large }}
+    runs-on: ${{ inputs.runner_warm || inputs.runner_mid || inputs.runner_large }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       - name: checkout

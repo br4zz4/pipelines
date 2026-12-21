@@ -139,20 +139,21 @@ step saves (or the runner's `CI_LOCAL_CACHE`) already holds the gems, packages a
   out (a cold cache only costs time). A runner with `CI_LOCAL_CACHE` skips `actions/cache` and has no such limit.
 - The project's `setup` action runs before the hook and does not see these variables.
 
-### Runners by size
+### Runners
 
-Runners are chosen by size, never by function or language. A project maps `small`, `mid` and `large` (and optionally `nano`) to labels in `runners`; a size above `large` (for example `xlarge`) is reached by mapping `mid` or `large` to its label.
+The platform offers runners by size (`nano`, `small`, `medium`, `large`, `xlarge`); only `large` and `xlarge` have Docker-in-Docker. The pipeline defines the kinds of job, and the project says which runner label each kind uses in `runners` (all keys optional):
 
-Docker-in-Docker only exists on runners of size `large` and `xlarge`; `nano`, `small` and `mid` never have it. A job that needs Docker (a test with `services`, `regression`, the local image build) runs on `large`.
-
-| size | jobs | falls back to |
+| key | jobs | without the key |
 |---|---|---|
 | `nano` | `conform`, `detect`, `changes`, `check/*`, `release/start`, `release` (build), `split`, `target`, `reuse`, `notify`, `record`, `preflight`, `rollout`, promote glue | `small` |
-| `small` | `lint`, `audit`, staging `deployment`, `migrate`, `apply`, `verify`, infra `validate` and `plan` | none |
-| `mid` | `warm / deps`, `test` without `services` | `large` |
-| `large` | `test` with `services`, `regression`, `e2e`, `image` | none |
+| `lint` | `lint`, `audit` | `small` |
+| `test` | `test` | `large` when the module declares `services`, otherwise `mid`, then `large` |
+| `build` | `image` | `large` |
+| `deploy` | `deployment`, `migrate`, `apply`, `verify`, infra `validate` and `plan` (staging only) | `small` |
+| `e2e` | `regression`, `e2e` | `large` |
+| `warm` | `warm / deps` | `mid`, then `large` |
 
-The inputs `runner_ruby`, `runner_ruby_test`, `runner_build`, `runner_deploy` and `runner_browser` are deprecated: they are accepted and ignored, so a project that still declares them keeps working. Their keys in `runners` (`ruby`, `ruby_test`, `build`, `deploy`, `browser`) are the same.
+`small`, `mid` and `large` stay as the size defaults that the kinds fall back to. The project owns the Docker rule: a `test`, `build` or `e2e` that needs Docker (`services`, local image build) must point to a runner with dind (`large` or `xlarge` on the platform). The old keys `ruby`, `ruby_test` and `browser` are no longer valid.
 
 ### pr
 

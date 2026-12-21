@@ -111,19 +111,13 @@ never reaches code of `v4`.
 
 A project chooses where its jobs run with `runners` in `.github/modules.json` (`small`, `large`, and optionally `mid`; see `docs/contract.md`). The pipeline fixes the size of each job, the project maps sizes to runner labels, and a production Deploy always runs on a hosted runner, `runners.production` (`blacksmith-*` or `ubuntu-*`, default `ubuntu-24.04`; a self-hosted label is a render error), while a staging Deploy uses `small`. With `mid` declared, `test`, `regression` and `e2e` run on it while `image` stays on `large`; without it everything heavy runs on `large`. Without `runners`, `small` and `large` are GitHub-hosted `ubuntu-24.04` (free for public repositories). To fall back from self-hosted runners, declare `blacksmith-*` labels and render again.
 
-A project can also choose the runner by what the job does with the optional profiles `nano`, `ruby`, `ruby_test`, `build`, `deploy` and `browser` (table in `docs/contract.md`); each one is a label, adopted one at a time, and an absent profile keeps the size runner of today:
+A project can also choose the runner by the kind of job with the optional keys `nano`, `lint`, `test`, `build`, `deploy`, `e2e` and `warm` (table in `docs/contract.md`); each one is a label, and an absent key keeps the size runner. The platform only offers runners by size, so the label is the size the project wants for that kind of job (for example the test on the biggest one):
 
 ```json
 "runners": {
   "small": "brazza-small", "large": "brazza-large",
-  "nano": "brazza-nano", "ruby": "brazza-ruby", "deploy": "brazza-deploy", "build": "brazza-build"
+  "nano": "brazza-nano", "test": "brazza-xlarge"
 }
-```
-
-Profiles do not take part in the fallback below and never apply to a production Deploy.
-
-To fall back automatically when a self-hosted scale set is full, declare `runners.fallback` for `mid` and/or `large`:
-
 ```json
 "runners": {
   "large": "brazza-large",
