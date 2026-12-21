@@ -1,1 +1,0 @@
-{"modules": {"core": {}, "gateway": {}}, "promote": {}, "runners": {"small": "brazza-1vcpu", "large": "brazza-4vcpu", "nano": "brazza-nano"}}

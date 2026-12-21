@@ -1,1 +1,0 @@
-{"modules": {"core": {}, "gateway": {}}, "promote": {}, "runners": {"small": "brazza-1vcpu", "large": "brazza-4vcpu", "mid": "brazza-2vcpu", "nano": "brazza-nano", "lint": "brazza-lint", "test": "brazza-test", "build": "brazza-build", "deploy": "brazza-deploy", "e2e": "brazza-e2e", "production": "blacksmith-2vcpu-ubuntu-2404", "warm": "brazza-warm"}}

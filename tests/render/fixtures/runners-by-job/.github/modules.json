@@ -1,0 +1,34 @@
+{
+  "shared": [
+    ".github/",
+    "Makefile"
+  ],
+  "modules": {
+    "core": {
+      "services": [
+        "postgres"
+      ]
+    },
+    "gateway": {},
+    "engine": {},
+    "events": {
+      "services": [
+        "postgres",
+        "redis"
+      ],
+      "code": {
+        "dir": "services/events"
+      }
+    }
+  },
+  "promote": {
+    "max_per_day": 10
+  },
+  "runners": {
+    "*": "brazza-nano",
+    "lint": "brazza-small",
+    "audit": "brazza-small",
+    "test": "brazza-xlarge",
+    "build": "brazza-large"
+  }
+}
