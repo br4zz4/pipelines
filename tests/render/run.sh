@@ -770,10 +770,10 @@ fi
 echo "# runners: without the key nothing changes"
 for fx in four-modules single-module no-restricted promote sentry; do
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/norunners-${fx}" >/dev/null 2>&1 || true
-  if [ -f "${WORK}/norunners-${fx}/pr.yml" ] && ! grep -rq 'runner_' "${WORK}/norunners-${fx}"; then
-    pass "${fx} renders no runner_ input"
+  if [ -f "${WORK}/norunners-${fx}/pr.yml" ] && ! grep -rqE 'runner_|runners:' "${WORK}/norunners-${fx}"; then
+    pass "${fx} renders no runner_ and no runners input"
   else
-    fail "${fx} renders no runner_ input"
+    fail "${fx} renders no runner_ and no runners input"
   fi
 done
 if [ -f "${WORK}/norunners-promote/pr.yml" ]; then
@@ -793,125 +793,6 @@ for fx in four-modules single-module no-restricted; do
     fail "${fx} without runners matches the golden checksums"
   fi
 done
-
-echo "# runners: the default is the GitHub-hosted runner"
-fx=promote
-"${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/hosted-${fx}" >/dev/null 2>&1 || true
-if [ -f "${WORK}/hosted-${fx}/pr.yml" ] \
-  && "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/hosted-${fx}" ubuntu-24.04 \
-  && ! grep -rq 'runs-on: blacksmith' "${WORK}/hosted-${fx}"; then
-  pass "${fx} without runners puts ubuntu-24.04 in every generated runs-on"
-else
-  fail "${fx} without runners puts ubuntu-24.04 in every generated runs-on"
-fi
-mkdir -p "${WORK}/hosted-call/.github"
-cp -R "${FIXTURES}/promote/.ward" "${WORK}/hosted-call/.ward"
-printf '{"modules": {"core": {}}, "promote": {"max_per_day": 3}, "runners": {}}\n' > "${WORK}/hosted-call/.github/modules.json"
-"${PY}" "${RENDER}" --root "${WORK}/hosted-call" --out "${WORK}/hosted-call-out" >/dev/null 2>&1 || true
-if [ -f "${WORK}/hosted-call-out/pr.yml" ] \
-  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/hosted-call-out" ubuntu-24.04 ubuntu-24.04; then
-  pass "empty runners passes ubuntu-24.04 small and large"
-else
-  fail "empty runners passes ubuntu-24.04 small and large"
-fi
-
-echo "# runners: declared small and large"
-RUNNERS="${FIXTURES}/runners"
-status=0
-"${PY}" "${RENDER}" --root "${RUNNERS}" --out "${WORK}/runners" >/dev/null 2>"${WORK}/err-runners" || status=$?
-if [ "${status}" -eq 0 ] && [ "$(ls "${WORK}/runners" | tr '\n' ' ')" = "build.yml deploy.yml main.yml pr.yml promote.yml " ]; then
-  pass "runners fixture renders the five workflows with exit 0"
-else
-  fail "runners fixture renders the five workflows with exit 0 (status=${status})"
-fi
-if "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/runners" brazza-2gb; then
-  pass "every generated runs-on is the small runner"
-else
-  fail "every generated runs-on is the small runner"
-  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/runners" brazza-2gb || true
-fi
-if ! grep -rq 'runs-on: blacksmith' "${WORK}/runners"; then
-  pass "no generated job keeps a blacksmith runs-on"
-else
-  fail "no generated job keeps a blacksmith runs-on"
-fi
-if "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners" brazza-2gb brazza-6gb; then
-  pass "every reusable call ends its with: in runner_small, runner_large"
-else
-  fail "every reusable call ends its with: in runner_small, runner_large"
-  "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners" brazza-2gb brazza-6gb || true
-fi
-if grep -q '^      runner_small: brazza-2gb$' "${WORK}/runners/build.yml" \
-  && grep -q '^      runner_large: brazza-6gb$' "${WORK}/runners/build.yml" \
-  && ! grep -rq 'runner_production' "${WORK}/runners"; then
-  pass "runner inputs are written as plain scalars"
-else
-  fail "runner inputs are written as plain scalars"
-fi
-"${PY}" "${RENDER}" --root "${RUNNERS}" --out "${WORK}/runners2" >/dev/null 2>&1 || true
-if [ -f "${WORK}/runners/pr.yml" ] && diff -r "${WORK}/runners" "${WORK}/runners2" >/dev/null; then
-  pass "runners render is deterministic"
-else
-  fail "runners render is deterministic"
-fi
-
-echo "# runners: production reaches only the deploy call"
-"${PY}" "${RENDER}" --root "${FIXTURES}/runners-explicit" --out "${WORK}/runners-explicit" >/dev/null 2>&1 || true
-if [ -f "${WORK}/runners-explicit/pr.yml" ] \
-  && "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/runners-explicit" brazza-2gb \
-  && "${PY}" "${HERE}/runner_production_props.py" tail "${WORK}/runners-explicit" runner_small=brazza-2gb runner_large=brazza-6gb runner_production=blacksmith-4vcpu-ubuntu-2404 \
-  && [ "$(grep -rc 'runner_production' "${WORK}/runners-explicit" | awk -F: '{s+=$2} END{print s}')" -eq 1 ]; then
-  pass "declared production reaches only the deploy.yml call"
-else
-  fail "declared production reaches only the deploy.yml call"
-fi
-
-echo "# runners: only small declared fills the defaults"
-mkdir -p "${WORK}/runners-small/.github"
-cp -R "${RUNNERS}/.ward" "${WORK}/runners-small/.ward"
-printf '{"modules": {"core": {}}, "promote": {"max_per_day": 3}, "runners": {"small": "brazza-2gb"}}\n' > "${WORK}/runners-small/.github/modules.json"
-"${PY}" "${RENDER}" --root "${WORK}/runners-small" --out "${WORK}/runners-small-out" >/dev/null 2>&1 || true
-if [ -f "${WORK}/runners-small-out/pr.yml" ] \
-  && "${PY}" "${HERE}/runners_props.py" with "${WORK}/runners-small-out" brazza-2gb ubuntu-24.04; then
-  pass "missing large falls back to the default"
-else
-  fail "missing large falls back to the default"
-fi
-
-echo "# runners: --ref does not touch runners"
-"${PY}" "${RENDER}" --root "${RUNNERS}" --out "${WORK}/runners-beta" --ref v1-beta >/dev/null 2>&1 || true
-if [ -f "${WORK}/runners-beta/build.yml" ] \
-  && grep -q '^      runner_large: brazza-6gb$' "${WORK}/runners-beta/build.yml" \
-  && grep -q 'workflows/build.yml@v1-beta' "${WORK}/runners-beta/build.yml"; then
-  pass "runner inputs survive --ref"
-else
-  fail "runner inputs survive --ref"
-fi
-
-echo "# invalid runners config"
-for case in runners-unknown-key runners-empty-value runners-non-string runners-not-object runners-bad-chars; do
-  status=0
-  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
-    >/dev/null 2>"${WORK}/err-${case}" || status=$?
-  if [ "${status}" -eq 2 ] && head -n 1 "${WORK}/err-${case}" | grep -q '^render: runners:' && [ ! -e "${WORK}/inv-${case}/pr.yml" ]; then
-    pass "invalid ${case} exits 2 with 'render: runners:'"
-  else
-    fail "invalid ${case} exits 2 with 'render: runners:' (status=${status}: $(head -n 1 "${WORK}/err-${case}"))"
-  fi
-done
-if grep -q 'small' "${WORK}/err-runners-unknown-key" && grep -q 'large' "${WORK}/err-runners-unknown-key" && grep -q 'mid' "${WORK}/err-runners-unknown-key" && ! grep -q 'production' "${WORK}/err-runners-unknown-key"; then
-  pass "unknown runners key names the accepted keys"
-else
-  fail "unknown runners key names the accepted keys"
-fi
-
-status=0
-"${PY}" "${RENDER}" --root "${FIXTURES}/runners-production-selfhosted" --out "${WORK}/prod-selfhosted" >/dev/null 2>"${WORK}/err-prod-selfhosted" || status=$?
-if [ "${status}" -eq 2 ] && [ "$(head -n 1 "${WORK}/err-prod-selfhosted")" = "render: runners: production must be a hosted runner (blacksmith-* or ubuntu-*)" ] && [ ! -e "${WORK}/prod-selfhosted/pr.yml" ]; then
-  pass "self-hosted runners.production exits 2 with the hosted runner message and writes nothing"
-else
-  fail "self-hosted runners.production exits 2 with the hosted runner message and writes nothing (status=${status}: $(head -n 1 "${WORK}/err-prod-selfhosted"))"
-fi
 
 echo "# agent: the key is accepted and ignored"
 check() {
@@ -949,74 +830,6 @@ check "the reusable agent-image workflow no longer exists" \
   sh -c '[ ! -e "$1/.github/workflows/agent-image.yml" ]' sh "${ROOT}"
 check "render.py has no agent-image code left" \
   sh -c '! grep -qiE "agent_image|AGENT_FILE|agent_config|render_agent" "$1"' sh "${RENDER}"
-
-echo "# runners: mid is an optional label"
-MID="${FIXTURES}/runner-mid"
-NOMID="${FIXTURES}/runner-no-mid"
-mid_props() {
-  "${PY}" "${HERE}/runner_mid_props.py" "$@"
-}
-mid_status=0
-"${PY}" "${RENDER}" --root "${MID}" --out "${WORK}/mid" >/dev/null 2>"${WORK}/err-mid" || mid_status=$?
-check "runner-mid fixture renders with exit 0" sh -c '[ "$1" -eq 0 ] && [ -f "$2/pr.yml" ]' sh "${mid_status}" "${WORK}/mid"
-check "every reusable call with runner_large also passes runner_mid: brazza-2vcpu" mid_props calls "${WORK}/mid" brazza-2vcpu
-check "pr.yml, build.yml, deploy.yml and promote.yml carry runner_mid as a plain scalar" \
-  sh -c 'for f in pr.yml build.yml deploy.yml promote.yml; do grep -q "^      runner_mid: brazza-2vcpu$" "$1/$f" || exit 1; done' sh "${WORK}/mid"
-check "runner_mid changes nothing else in the callers" \
-  sh -c 'for f in pr.yml main.yml build.yml deploy.yml promote.yml; do grep -v "runner_mid:" "$1/$f" | cmp -s - "$2/expected/$f" || exit 1; done' sh "${WORK}/mid" "${NOMID}"
-"${PY}" "${RENDER}" --root "${MID}" --out "${WORK}/mid2" >/dev/null 2>&1 || true
-check "runner-mid render is deterministic" sh -c '[ -f "$1/pr.yml" ] && diff -r "$1" "$2" >/dev/null' sh "${WORK}/mid" "${WORK}/mid2"
-"${PY}" "${RENDER}" --root "${NOMID}" --out "${WORK}/nomid" >/dev/null 2>&1 || true
-check "without mid no workflow mentions runner_mid" sh -c '[ -f "$1/pr.yml" ] && ! grep -rq runner_mid "$1"' sh "${WORK}/nomid"
-check "without mid the render is byte for byte the expected one" \
-  sh -c '[ -f "$1/pr.yml" ] && for f in pr.yml main.yml build.yml deploy.yml promote.yml; do cmp -s "$1/$f" "$2/expected/$f" || exit 1; done' sh "${WORK}/nomid" "${NOMID}"
-check "without mid the calls still end in runner_small, runner_large" \
-  "${PY}" "${HERE}/runners_props.py" with "${WORK}/nomid" brazza-1vcpu brazza-4vcpu
-
-mkdir -p "${WORK}/mid-only/.github"
-cp -R "${MID}/.ward" "${WORK}/mid-only/.ward"
-printf '{"modules": {"core": {}}, "runners": {"mid": "brazza-2vcpu"}}\n' > "${WORK}/mid-only/.github/modules.json"
-"${PY}" "${RENDER}" --root "${WORK}/mid-only" --out "${WORK}/mid-only-out" >/dev/null 2>&1 || true
-check "mid alone is accepted and reaches the calls" mid_props calls "${WORK}/mid-only-out" brazza-2vcpu
-
-mkdir -p "${WORK}/mid-self/.github"
-cp -R "${MID}/.ward" "${WORK}/mid-self/.ward"
-printf '{"modules": {"core": {}}, "runners": {"mid": "brazza-2vcpu", "production": "ubuntu-24.04"}}\n' > "${WORK}/mid-self/.github/modules.json"
-"${PY}" "${RENDER}" --root "${WORK}/mid-self" --out "${WORK}/mid-self-out" >/dev/null 2>&1 || true
-check "mid next to a hosted production reaches runner_mid and runner_production in deploy.yml" \
-  sh -c '[ -f "$1/deploy.yml" ] && grep -q "^      runner_mid: brazza-2vcpu$" "$1/deploy.yml" && grep -q "^      runner_production: ubuntu-24.04$" "$1/deploy.yml"' sh "${WORK}/mid-self-out"
-
-mkdir -p "${WORK}/mid-prod/.github"
-cp -R "${MID}/.ward" "${WORK}/mid-prod/.ward"
-printf '{"modules": {"core": {}}, "runners": {"mid": "brazza-2vcpu", "production": "brazza-2vcpu"}}\n' > "${WORK}/mid-prod/.github/modules.json"
-status=0
-"${PY}" "${RENDER}" --root "${WORK}/mid-prod" --out "${WORK}/mid-prod-out" >/dev/null 2>"${WORK}/err-mid-prod" || status=$?
-check "mid next to a self-hosted production exits 2 with the hosted runner message" \
-  sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: production must be a hosted runner (blacksmith-* or ubuntu-*)" ] && [ ! -e "$3/deploy.yml" ]' sh "${status}" "${WORK}/err-mid-prod" "${WORK}/mid-prod-out"
-
-status=0
-"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-mid-bad-chars" --out "${WORK}/inv-mid" >/dev/null 2>"${WORK}/err-mid-bad" || status=$?
-check "invalid mid label exits 2 with 'render: runners:' and mentions mid" \
-  sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners:" && head -n 1 "$2" | grep -q mid && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-mid-bad" "${WORK}/inv-mid"
-check "unknown runners key lists small, large, mid" \
-  sh -c 'grep -q "small, large, mid" "$1"' sh "${WORK}/err-runners-unknown-key"
-
-echo "# runners: the reusable workflows take runner_mid"
-for wf in code build promote; do
-  check "${wf}.yml declares runner_mid as an optional string defaulting to ''" mid_props input "${ROOT}" "${wf}.yml"
-done
-check "code.yml test job runs on runner_large with services, otherwise runner_mid, then runner_large (runner_test first)" mid_props runs-on "${ROOT}" code.yml test test
-check "promote.yml regression job runs on runner_e2e, then runner_large" mid_props runs-on "${ROOT}" promote.yml regression e2e
-check "promote.yml e2e job runs on runner_e2e, then runner_large" mid_props runs-on "${ROOT}" promote.yml e2e e2e
-check "build.yml image job runs on runner_build, then runner_large" mid_props runs-on "${ROOT}" build.yml image build
-check "warm.yml deps job runs on runner_warm, then runner_mid, then runner_large" mid_props runs-on "${ROOT}" warm.yml deps warm
-check "build.yml forwards runner_mid to the code.yml it calls" mid_props forward "${ROOT}"
-
-echo "# runners: fallback was removed"
-status=0
-"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-fallback-removed" --out "${WORK}/inv-fallback-removed" >/dev/null 2>"${WORK}/err-fallback-removed" || status=$?
-check "declared runners.fallback exits 2 with the removal message and writes nothing" \
-  sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: '"'"'fallback'"'"' was removed: delete it from runners" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-fallback-removed" "${WORK}/inv-fallback-removed"
 
 echo "# environments: the default list changes nothing"
 mkdir -p "${WORK}/env-default/.github"
@@ -1183,182 +996,84 @@ expect_route "route accepts a middle environment" '["b", "c"]' '["a","b","c"]' '
 expect_route "route rejects an inverted order" "promote: from 'c' must come before to 'a' in environments [a, b, c]" '["a","b","c"]' '{"from":"c","to":"a"}'
 expect_route "route rejects an unknown environment" 'promote: to "z" is not an environment of this project ([a, b, c])' '["a","b","c"]' '{"to":"z"}'
 
-echo "# runners: profiles"
-PROFILES_FX="${FIXTURES}/runner-profiles"
-profiles_props() {
-  "${PY}" "${HERE}/runner_profiles_props.py" "$@"
+
+echo "# runners by job: without runners every job is ubuntu-24.04"
+rbj() {
+  "${PY}" "${HERE}/runners_by_job_props.py" "$@"
 }
-render_expected() {
-  fx="${1}"
-  out="${2}"
-  "${PY}" "${RENDER}" --root "${fx}" --out "${out}" >/dev/null 2>"${out}.err" || return 1
-  for f in pr.yml main.yml build.yml deploy.yml promote.yml; do
-    cmp -s "${out}/${f}" "${fx}/expected/${f}" || return 1
-  done
-}
-render_expected_status=0
-"${PY}" "${RENDER}" --root "${PROFILES_FX}" --out "${WORK}/profiles" >/dev/null 2>"${WORK}/err-profiles" || render_expected_status=$?
-check "runner-profiles fixture renders with exit 0" test "${render_expected_status}" -eq 0
-check "runner-profiles renders the expected workflows byte for byte" render_expected "${PROFILES_FX}" "${WORK}/profiles"
-check "every reusable call ends its with: in small, large and the seven profiles in order" \
-  profiles_props with-tail "${WORK}/profiles" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_nano=brazza-nano runner_lint=brazza-lint runner_test=brazza-test runner_build=brazza-build runner_deploy=brazza-deploy runner_e2e=brazza-e2e runner_warm=brazza-warm
-check "runner-profiles puts the glue jobs of the callers on runner nano" \
-  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles" brazza-nano
-check "runner-profiles inputs are plain scalars in build.yml" \
-  sh -c 'grep -q "^      runner_nano: brazza-nano$" "$1/build.yml" && grep -q "^      runner_test: brazza-test$" "$1/build.yml"' sh "${WORK}/profiles"
-"${PY}" "${RENDER}" --root "${PROFILES_FX}" --out "${WORK}/profiles2" >/dev/null 2>&1 || true
-check "runner-profiles render is deterministic" sh -c '[ -f "$1/pr.yml" ] && diff -r "$1" "$2" >/dev/null' sh "${WORK}/profiles" "${WORK}/profiles2"
-"${PY}" "${RENDER}" --root "${PROFILES_FX}" --out "${WORK}/profiles-beta" --ref v1-beta >/dev/null 2>&1 || true
-check "profile inputs survive --ref" \
-  sh -c '[ -f "$1/build.yml" ] && grep -q "^      runner_e2e: brazza-e2e$" "$1/build.yml" && grep -q "workflows/build.yml@v1-beta" "$1/build.yml"' sh "${WORK}/profiles-beta"
+WORKFLOWS="${ROOT}/.github/workflows"
+check "promote without runners puts ubuntu-24.04 in every generated runs-on" \
+  rbj generated "${WORK}/norunners-promote" "${FIXTURES}/promote"
+check "promote without runners passes no runners and no runner_ in any reusable call" \
+  rbj calls "${WORK}/norunners-promote" "${FIXTURES}/promote"
+check "the reusables with the default '{}' evaluate every job to ubuntu-24.04" \
+  rbj reusables "${WORKFLOWS}" "${FIXTURES}/promote"
 
-PROFILES_MID="${FIXTURES}/runner-profiles-mid"
-"${PY}" "${RENDER}" --root "${PROFILES_MID}" --out "${WORK}/profiles-mid" >/dev/null 2>&1 || true
-check "runner-profiles-mid renders the expected workflows byte for byte" render_expected "${PROFILES_MID}" "${WORK}/profiles-mid"
-check "runner-profiles-mid puts the glue jobs of the callers on runner nano" \
-  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profiles-mid" brazza-nano
-check "with mid declared the profiles come after small, large, mid" \
-  profiles_props with-tail "${WORK}/profiles-mid" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_mid=brazza-2vcpu runner_nano=brazza-nano runner_lint=brazza-lint runner_test=brazza-test runner_build=brazza-build runner_deploy=brazza-deploy runner_e2e=brazza-e2e runner_warm=brazza-warm
-
-echo "# runners: partial profiles"
-PROFILE_NANO="${FIXTURES}/runner-profile-nano"
-"${PY}" "${RENDER}" --root "${PROFILE_NANO}" --out "${WORK}/profile-nano" >/dev/null 2>&1 || true
-check "only nano declared renders the expected workflows byte for byte" render_expected "${PROFILE_NANO}" "${WORK}/profile-nano"
-check "only nano declared adds only runner_nano after small and large" \
-  profiles_props with-tail "${WORK}/profile-nano" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_nano=brazza-nano
-check "only nano declared puts the glue jobs of the callers on runner nano" \
-  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profile-nano" brazza-nano
-check "only nano declared leaves the other six profile inputs out" profiles_props only "${WORK}/profile-nano" nano
-
-PROFILE_LINT="${FIXTURES}/runner-profile-lint"
-"${PY}" "${RENDER}" --root "${PROFILE_LINT}" --out "${WORK}/profile-lint" >/dev/null 2>&1 || true
-check "lint declared without nano renders the expected workflows byte for byte" render_expected "${PROFILE_LINT}" "${WORK}/profile-lint"
-check "lint declared without nano keeps the glue jobs of the callers on runner small" \
-  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/profile-lint" brazza-1vcpu
-
-echo "# runners: each key reaches only its own input"
-for key in nano lint test build deploy e2e warm; do
-  mkdir -p "${WORK}/only-${key}/.github"
-  cp -R "${PROFILE_NANO}/.ward" "${WORK}/only-${key}/.ward"
-  printf '{"modules": {"core": {}, "gateway": {}}, "promote": {}, "runners": {"small": "brazza-1vcpu", "large": "brazza-4vcpu", "%s": "brazza-%s"}}\n' "${key}" "${key}" > "${WORK}/only-${key}/.github/modules.json"
-  "${PY}" "${RENDER}" --root "${WORK}/only-${key}" --out "${WORK}/only-${key}-out" >/dev/null 2>&1 || true
-  check "only ${key} declared adds runner_${key} after small and large in every call" \
-    profiles_props with-tail "${WORK}/only-${key}-out" runner_small=brazza-1vcpu runner_large=brazza-4vcpu "runner_${key}=brazza-${key}"
-  check "only ${key} declared leaves the other six profile inputs out" profiles_props only "${WORK}/only-${key}-out" "${key}"
+echo "# runners by job: declared map"
+RBJ="${FIXTURES}/runners-by-job"
+status=0
+"${PY}" "${RENDER}" --root "${RBJ}" --out "${WORK}/rbj" >/dev/null 2>"${WORK}/err-rbj" || status=$?
+check "runners-by-job renders the five workflows with exit 0" \
+  sh -c '[ "$1" -eq 0 ] && [ "$(ls "$2" | tr "\n" " ")" = "build.yml deploy.yml main.yml pr.yml promote.yml " ]' sh "${status}" "${WORK}/rbj"
+check "conform, detect, changes, gate, split, target and release/start run in brazza-nano" \
+  rbj generated "${WORK}/rbj" "${RBJ}"
+check "every reusable call ends its with: in runners: '<json>' and passes no runner_ input" \
+  rbj calls "${WORK}/rbj" "${RBJ}"
+check "the call carries the sorted compact json of the declared map" \
+  sh -c 'grep -qF "      runners: '"'"'{\"*\":\"brazza-nano\",\"audit\":\"brazza-small\",\"build\":\"brazza-large\",\"lint\":\"brazza-small\",\"test\":\"brazza-xlarge\"}'"'"'" "$1/pr.yml"' sh "${WORK}/rbj"
+check "no runner_ input is left in any generated workflow" \
+  sh -c '! grep -rq "runner_" "$1"' sh "${WORK}/rbj"
+check "the reusables evaluate lint to brazza-small, audit to brazza-small, test to brazza-xlarge, the rest to brazza-nano" \
+  rbj reusables "${WORKFLOWS}" "${RBJ}"
+"${PY}" "${RENDER}" --root "${RBJ}" --out "${WORK}/rbj2" >/dev/null 2>&1 || true
+check "runners-by-job render is deterministic" sh -c '[ -f "$1/pr.yml" ] && diff -r "$1" "$2" >/dev/null' sh "${WORK}/rbj" "${WORK}/rbj2"
+"${PY}" "${RENDER}" --root "${RBJ}" --out "${WORK}/rbj-beta" --ref v1-beta >/dev/null 2>&1 || true
+check "runners survive --ref" \
+  sh -c '[ -f "$1/build.yml" ] && grep -q "^      runners: " "$1/build.yml" && grep -q "workflows/build.yml@v1-beta" "$1/build.yml"' sh "${WORK}/rbj-beta"
+check "the declared map changes only runs-on and the runners line against the render without it" \
+  sh -c '[ -f "$1/pr.yml" ] && [ -f "$2/pr.yml" ] && for f in pr.yml main.yml build.yml deploy.yml promote.yml; do [ "$(grep -vE "^      runners: |^    runs-on: " "$1/$f" | cksum)" = "$(grep -vE "^    runs-on: " "$2/$f" | cksum)" ] || exit 1; done' sh "${WORK}/rbj" "${WORK}/norunners-promote"
+for f in code infra warm build deploy promote; do
+  check "${f}.yml declares no runner_ input and one runners input" \
+    sh -c '[ "$(grep -c "runner_" "$1")" -eq 0 ] && [ "$(grep -c "^      runners:$" "$1")" -eq 1 ]' sh "${WORKFLOWS}/${f}.yml"
 done
-check "only lint declared keeps the glue jobs of the callers on runner small" \
-  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/only-lint-out" brazza-1vcpu
-check "only test declared keeps the glue jobs of the callers on runner small" \
-  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/only-test-out" brazza-1vcpu
-check "only warm declared keeps the glue jobs of the callers on runner small" \
-  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/only-warm-out" brazza-1vcpu
 
-echo "# runners: the old keys ruby, ruby_test and browser are refused"
-for key in ruby ruby_test browser; do
+echo "# runners by job: only test declared"
+ONLY="${FIXTURES}/runners-by-job-only-test"
+"${PY}" "${RENDER}" --root "${ONLY}" --out "${WORK}/rbj-only" >/dev/null 2>&1 || true
+check "without * the generated jobs use ubuntu-24.04" rbj generated "${WORK}/rbj-only" "${ONLY}"
+check "the call carries only the test key" rbj calls "${WORK}/rbj-only" "${ONLY}"
+check "the reusables evaluate test to brazza-xlarge and every other job to ubuntu-24.04" \
+  rbj reusables "${WORKFLOWS}" "${ONLY}"
+
+echo "# runners by job: production uses the same keys"
+APPLY="${FIXTURES}/runners-by-job-apply"
+"${PY}" "${RENDER}" --root "${APPLY}" --out "${WORK}/rbj-apply" >/dev/null 2>&1 || true
+check "the deploy call carries the map" rbj calls "${WORK}/rbj-apply" "${APPLY}"
+check "apply evaluates to brazza-small in staging and in production, the rest to brazza-nano" \
+  rbj production "${WORKFLOWS}" "${APPLY}"
+check "deploy.yml has no runner_production and no environment term in runs-on" \
+  sh -c '[ "$(grep -c "runner_production" "$1")" -eq 0 ] && [ "$(grep "runs-on:" "$1" | grep -c "inputs.environment")" -eq 0 ]' sh "${WORKFLOWS}/deploy.yml"
+
+echo "# runners by job: removed, unknown and invalid keys"
+ALLOWED="*, conform, detect, changes, gate, split, target, warm, reuse, lint, audit, test, validate, plan, build, release, preflight, apply, deployment, migrate, rollout, verify, record, notify, regression, e2e, promote"
+for key in small mid large nano production fallback; do
   status=0
-  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-old-key-${key}" --out "${WORK}/inv-old-${key}" \
-    >/dev/null 2>"${WORK}/err-old-${key}" || status=$?
-  check "old key ${key} exits 2 with 'render: runners: unknown key' and writes nothing" \
-    sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners: unknown key .$4." && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-old-${key}" "${WORK}/inv-old-${key}" "${key}"
-  check "old key ${key} is not listed among the accepted keys" \
-    sh -c '! grep -q "$2" "$1"' sh "${WORK}/err-old-${key}" "nano, ${key}"
+  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-removed-${key}" --out "${WORK}/inv-removed-${key}" >/dev/null 2>"${WORK}/err-removed-${key}" || status=$?
+  check "removed key ${key} exits 2 with the removal message and writes nothing" \
+    sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: '"'"'$4'"'"' was removed: use '"'"'*'"'"' for every job and job keys to override (allowed: $5)" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-removed-${key}" "${WORK}/inv-removed-${key}" "${key}" "${ALLOWED}"
 done
-
-echo "# runners: absent profiles keep the output of today"
-for fx in runners runners-explicit runner-mid runner-no-mid; do
-  "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/noprofile-${fx}" >/dev/null 2>&1 || true
-  check "${fx} renders no profile input" \
-    sh -c '[ -f "$1/pr.yml" ] && ! grep -rqE "runner_(nano|lint|test|build|deploy|e2e|warm)" "$1"' sh "${WORK}/noprofile-${fx}"
-done
-check "runner-no-mid keeps the expected bytes" render_expected "${FIXTURES}/runner-no-mid" "${WORK}/noprofile-runner-no-mid"
-check "without any key the sizes alone remain" \
-  sh -c '[ -f "$1/pr.yml" ] && ! grep -rqE "runner_(nano|lint|test|build|deploy|e2e|warm)" "$1"' sh "${WORK}/noprofile-runners"
-
-echo "# invalid runner profiles"
-for case in runners-profile-label-space runners-profile-non-string runners-profile-unknown-xpto; do
-  status=0
-  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
-    >/dev/null 2>"${WORK}/err-${case}" || status=$?
-  check "invalid ${case} exits 2 with 'render: runners:' and writes nothing" \
-    sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners:" && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-${case}" "${WORK}/inv-${case}"
-done
-check "nano label with a space is reported as a bad label for nano" \
-  sh -c 'head -n 1 "$1" | grep -q "^render: runners: nano must be a runner label"' sh "${WORK}/err-runners-profile-label-space"
-check "lint non-string is reported as a bad label for lint" \
-  sh -c 'head -n 1 "$1" | grep -q "^render: runners: lint must be a runner label"' sh "${WORK}/err-runners-profile-non-string"
-check "xpto is reported as an unknown key" \
-  sh -c 'head -n 1 "$1" | grep -q "^render: runners: unknown key .xpto."' sh "${WORK}/err-runners-profile-unknown-xpto"
-check "unknown runners key lists the profiles among the accepted keys" \
-  sh -c 'grep -q "nano, lint, test, build, deploy, e2e, warm" "$1"' sh "${WORK}/err-runners-profile-unknown-xpto"
-
-echo "# runners: the reusable workflows take the profile inputs"
-for wf in code build promote warm infra deploy; do
-  check "${wf}.yml declares the seven profile inputs as optional strings defaulting to ''" \
-    profiles_props declared "${ROOT}" "${wf}.yml"
-done
-
-echo "# runners: production is a hosted label for the deploy call"
-PRODUCTION_FX="${FIXTURES}/runner-production"
-production_props() {
-  "${PY}" "${HERE}/runner_production_props.py" "$@"
-}
-production_status=0
-"${PY}" "${RENDER}" --root "${PRODUCTION_FX}" --out "${WORK}/production" >/dev/null 2>"${WORK}/err-production" || production_status=$?
-check "runner-production fixture renders with exit 0" test "${production_status}" -eq 0
-check "runner-production renders the expected workflows byte for byte" render_expected "${PRODUCTION_FX}" "${WORK}/production"
-check "the only deploy.yml call ends its with: in small, large, production" \
-  production_props tail "${WORK}/production" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_production=blacksmith-2vcpu-ubuntu-2404
-check "runner_production appears in exactly one line of the render" \
-  sh -c '[ "$(grep -rc "runner_production" "$1" | awk -F: "{s+=\$2} END{print s}")" -eq 1 ]' sh "${WORK}/production"
-check "no reusable other than deploy receives runner_production" \
-  sh -c '! grep -q "runner_production" "$1/pr.yml" "$1/main.yml" "$1/build.yml" "$1/promote.yml"' sh "${WORK}/production"
-check "production keeps the glue jobs of the callers on runner small" \
-  "${PY}" "${HERE}/runners_props.py" runs-on "${WORK}/production" brazza-1vcpu
-"${PY}" "${RENDER}" --root "${PRODUCTION_FX}" --out "${WORK}/production2" >/dev/null 2>&1 || true
-check "runner-production render is deterministic" sh -c '[ -f "$1/pr.yml" ] && diff -r "$1" "$2" >/dev/null' sh "${WORK}/production" "${WORK}/production2"
-"${PY}" "${RENDER}" --root "${PRODUCTION_FX}" --out "${WORK}/production-beta" --ref v1-beta >/dev/null 2>&1 || true
-check "runner_production survives --ref" \
-  sh -c '[ -f "$1/deploy.yml" ] && grep -q "^      runner_production: blacksmith-2vcpu-ubuntu-2404$" "$1/deploy.yml" && grep -q "workflows/deploy.yml@v1-beta" "$1/deploy.yml"' sh "${WORK}/production-beta"
-mkdir -p "${WORK}/production-base/.github"
-cp -R "${PRODUCTION_FX}/.ward" "${WORK}/production-base/.ward"
-printf '{"modules": {"core": {}, "gateway": {}}, "promote": {}, "runners": {"small": "brazza-1vcpu", "large": "brazza-4vcpu"}}\n' > "${WORK}/production-base/.github/modules.json"
-"${PY}" "${RENDER}" --root "${WORK}/production-base" --out "${WORK}/production-base-out" >/dev/null 2>&1 || true
-check "production adds only the runner_production line to deploy.yml and leaves the other four files identical" \
-  sh -c '[ -f "$2/pr.yml" ] && for f in pr.yml main.yml build.yml promote.yml; do cmp -s "$1/$f" "$2/$f" || exit 1; done; grep -v "^      runner_production: " "$1/deploy.yml" | cmp -s - "$2/deploy.yml"' sh "${WORK}/production" "${WORK}/production-base-out"
-
-PRODUCTION_PROFILES_FX="${FIXTURES}/runner-profiles-production"
-"${PY}" "${RENDER}" --root "${PRODUCTION_PROFILES_FX}" --out "${WORK}/production-profiles" >/dev/null 2>&1 || true
-check "runner-profiles-production renders the expected workflows byte for byte" render_expected "${PRODUCTION_PROFILES_FX}" "${WORK}/production-profiles"
-check "with profiles the deploy call ends in small, large, mid, the seven profiles, production" \
-  production_props tail "${WORK}/production-profiles" runner_small=brazza-1vcpu runner_large=brazza-4vcpu runner_mid=brazza-2vcpu runner_nano=brazza-nano runner_lint=brazza-lint runner_test=brazza-test runner_build=brazza-build runner_deploy=brazza-deploy runner_e2e=brazza-e2e runner_warm=brazza-warm runner_production=blacksmith-2vcpu-ubuntu-2404
-
-echo "# runners: without production the render is untouched"
-for fx in runners runner-mid runner-no-mid runner-profiles runner-profiles-mid runner-profile-nano runner-profile-lint; do
-  "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/noprod-${fx}" >/dev/null 2>&1 || true
-  check "${fx} has no runner_production and no deploy call carries it" \
-    sh -c '[ -f "$1/pr.yml" ] && ! grep -rq "runner_production" "$1" && "$2" "$3/runner_production_props.py" absent "$1"' sh "${WORK}/noprod-${fx}" "${PY}" "${HERE}"
-done
-for fx in runner-no-mid runner-profiles runner-profiles-mid runner-profile-nano runner-profile-lint; do
-  check "${fx} still renders the expected workflows byte for byte" render_expected "${FIXTURES}/${fx}" "${WORK}/noprod-${fx}"
-done
-
-echo "# invalid runners.production"
 status=0
-"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-production-selfhosted" --out "${WORK}/inv-runners-production-selfhosted" >/dev/null 2>"${WORK}/err-runners-production-selfhosted" || status=$?
-check "invalid runners-production-selfhosted exits 2 with the hosted runner message and writes nothing" \
-  sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: production must be a hosted runner (blacksmith-* or ubuntu-*)" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-runners-production-selfhosted" "${WORK}/inv-runners-production-selfhosted"
+"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-xpto" --out "${WORK}/inv-xpto" >/dev/null 2>"${WORK}/err-xpto" || status=$?
+check "unknown key xpto exits 2 with the unknown key message and writes nothing" \
+  sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: unknown key '"'"'xpto'"'"' (allowed: $4)" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-xpto" "${WORK}/inv-xpto" "${ALLOWED}"
 status=0
-"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-production-number" --out "${WORK}/inv-runners-production-number" >/dev/null 2>"${WORK}/err-runners-production-number" || status=$?
-check "invalid runners-production-number exits 2 with the bad label message and writes nothing" \
-  sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: production must be a runner label matching [A-Za-z0-9][A-Za-z0-9._-]*" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-runners-production-number" "${WORK}/inv-runners-production-number"
+"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-bad-label" --out "${WORK}/inv-bad-label" >/dev/null 2>"${WORK}/err-bad-label" || status=$?
+check "label with a space exits 2 naming the key and writes nothing" \
+  sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners: test must be a runner label matching \[A-Za-z0-9\]\[A-Za-z0-9._-\]\*" && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-bad-label" "${WORK}/inv-bad-label"
 status=0
-"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-production-label-space" --out "${WORK}/inv-production-space" >/dev/null 2>"${WORK}/err-production-space" || status=$?
-check "production with a space exits 2 with the bad label message and writes nothing" \
-  sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: runners: production must be a runner label" && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-production-space" "${WORK}/inv-production-space"
-
-echo "# runners: only deploy.yml takes runner_production"
-check "deploy.yml declares runner_production as an optional string defaulting to ubuntu-24.04 and no other reusable does" \
-  production_props declared "${ROOT}"
+"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-not-object" --out "${WORK}/inv-not-object" >/dev/null 2>"${WORK}/err-not-object" || status=$?
+check "runners that is not an object exits 2 and writes nothing" \
+  sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: must be an object of job -> runner label" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-not-object" "${WORK}/inv-not-object"
 
 echo
 echo "passed=${PASSED} failed=${FAILED}"

@@ -120,157 +120,90 @@ run_consumer() {
   "${PY}" "${CHECK}" --consumers "${WORK}/project" >"${WORK}/out" 2>"${WORK}/err" || status=$?
 }
 
-run_consumer green-runner-declared
-if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
-  pass "green-runner-declared"
-else
-  fail "green-runner-declared: runners declared in modules.json must be accepted, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-run_consumer green-runner-expression
-if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
-  pass "green-runner-expression"
-else
-  fail "green-runner-expression: inputs.runner_* expressions must be accepted, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-run_consumer bad-runner-expression
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml#deploy' "${WORK}/out"; then
-  pass "bad-runner-expression"
-else
-  fail "bad-runner-expression: expected exit 1 pointing at deploy.yml#deploy, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-run_consumer bad-runner-unknown
-if [ "${status}" -eq 1 ] \
-  && grep -q '^::error::.*ci.yml#core' "${WORK}/out" \
-  && grep -q 'self-hosted-mystery' "${WORK}/out" \
-  && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
-  pass "bad-runner-unknown"
-else
-  fail "bad-runner-unknown: expected exit 1 pointing at ci.yml#core, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-run_consumer green-runner-production-input-deploy
-if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
-  pass "green-runner-production-input-deploy"
-else
-  fail "green-runner-production-input-deploy: the hosted production term with inputs.runner_production must be accepted in deploy.yml, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-run_consumer bad-runner-production-old-form
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml#deploy' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
-  pass "bad-runner-production-old-form"
-else
-  fail "bad-runner-production-old-form: the production term without inputs.runner_production must be rejected, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-run_consumer green-consumer-production-hosted
-if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
-  pass "green-consumer-production-hosted"
-else
-  fail "green-consumer-production-hosted: a consumer passing a hosted runner_production must be accepted, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-run_consumer bad-consumer-production-selfhosted
-if [ "${status}" -eq 1 ] \
-  && grep -q '^::error::.*deploy.yml#deploy.*runner_production.*hosted' "${WORK}/out" \
-  && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
-  pass "bad-consumer-production-selfhosted"
-else
-  fail "bad-consumer-production-selfhosted: a self-hosted runner_production must be rejected as not hosted, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-for bad in bad-runner-production-outside-deploy bad-runner-environment-alone bad-runner-production-label; do
-  run_consumer "${bad}"
-  if [ "${status}" -eq 1 ] && grep -q '^::error::.*ci.yml#core' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
-    pass "${bad}"
+consumer_ok() {
+  name="${1}"
+  run_consumer "${name}"
+  if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+    pass "${name}"
   else
-    fail "${bad}: expected exit 1 pointing at ci.yml#core, got ${status}"
+    fail "${name}: expected exit 0, got ${status}"
     cat "${WORK}/out" "${WORK}/err"
   fi
-done
+}
 
-run_consumer green-runner-profiles
-if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
-  pass "green-runner-profiles"
-else
-  fail "green-runner-profiles: inputs.runner_<profile> expressions must be accepted, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-run_consumer bad-runner-profile-unknown
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml#deploy' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
-  pass "bad-runner-profile-unknown"
-else
-  fail "bad-runner-profile-unknown: inputs.runner_xyz must be rejected, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-run_consumer bad-runner-profile-only
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*ci.yml#core' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
-  pass "bad-runner-profile-only"
-else
-  fail "bad-runner-profile-only: a runs-on with only a profile input must be rejected, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-run_consumer bad-consumer-deploy-profile-no-guard
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml#deploy' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
-  pass "bad-consumer-deploy-profile-no-guard"
-else
-  fail "bad-consumer-deploy-profile-no-guard: a consumer deploy.yml profile expression without the production term must be rejected, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-run_consumer green-runner-declared
-rm -f "${WORK}/project/.github/modules.json"
-status=0
-"${PY}" "${CHECK}" --consumers "${WORK}/project" >"${WORK}/out" 2>"${WORK}/err" || status=$?
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*ci.yml#core' "${WORK}/out"; then
-  pass "declared label is rejected without runners in modules.json"
-else
-  fail "declared label is rejected without runners in modules.json, got ${status}"
-  cat "${WORK}/out" "${WORK}/err"
-fi
-
-echo "# the reusable workflows of this repo follow the runner size table"
-if "${PY}" "${HERE}/runner_table.py" "${ROOT}/.github/workflows" >"${WORK}/table" 2>&1; then
-  pass "runner inputs and runs-on match the size table"
-else
-  fail "runner inputs and runs-on match the size table"
-  cat "${WORK}/table"
-fi
-
-echo "# runner profiles: runs-on of the reusable workflows"
-for mode in table equivalence production profile-wins partial fallback removed; do
-  if "${PY}" "${HERE}/runner_profiles_table.py" "${mode}" "${ROOT}/.github/workflows" >"${WORK}/profiles-${mode}" 2>&1; then
-    pass "runner profiles ${mode}"
+consumer_bad() {
+  name="${1}"
+  pattern="${2}"
+  run_consumer "${name}"
+  if [ "${status}" -eq 1 ] && grep -q "^::error::.*${pattern}" "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+    pass "${name}"
   else
-    fail "runner profiles ${mode}"
-    cat "${WORK}/profiles-${mode}"
+    fail "${name}: expected exit 1 with ::error::${pattern}, got ${status}"
+    cat "${WORK}/out" "${WORK}/err"
   fi
-done
-if "${PY}" "${HERE}/allowed_runner_props.py" >"${WORK}/allowed" 2>&1; then
-  pass "check.py allowed_runner accepts the profile expressions and rejects unknown profiles"
+}
+
+echo "# consumer: runs-on and with.runners"
+consumer_ok green-consumer-runners-by-job
+consumer_ok green-consumer-runners-hosted
+consumer_bad bad-consumer-runners-label 'deploy.yml#conform.*brazza-mystery'
+consumer_bad bad-consumer-runners-invalid-json 'deploy.yml#deploy.*[Jj][Ss][Oo][Nn]'
+consumer_bad bad-consumer-runners-not-object 'deploy.yml#deploy.*[Jj][Ss][Oo][Nn]'
+
+echo "# the reusable workflows of this repo: input runners and canonical runs-on"
+REPO="${WORK}/repo"
+fresh_repo() {
+  rm -rf "${REPO}"
+  mkdir -p "${REPO}"
+  cp -R "${ROOT}/tasks" "${ROOT}/.github" "${ROOT}/actions" "${REPO}/"
+}
+reusable_case() {
+  mode="${1}"
+  fresh_repo
+  "${PY}" "${HERE}/reusables_canon.py" "${REPO}" "${mode}"
+  status=0
+  "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
+}
+reusable_case canonical
+if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out" && ! grep -rq 'runner_' "${REPO}/.github/workflows"; then
+  pass "reusables with the canonical runs-on and the runners input pass check.py"
 else
-  fail "check.py allowed_runner accepts the profile expressions and rejects unknown profiles"
-  cat "${WORK}/allowed"
+  fail "reusables with the canonical runs-on and the runners input pass check.py, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+reusable_case hosted
+if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
+  pass "a hosted runs-on in a reusable job is accepted"
+else
+  fail "a hosted runs-on in a reusable job is accepted, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+reusable_case wrong-key
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*code.yml#lint' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err" \
+  && [ "$(grep -c '^::error::' "${WORK}/out")" -eq 1 ]; then
+  pass "a reusable job with the key of another job fails pointing at the job"
+else
+  fail "a reusable job with the key of another job fails pointing at code.yml#lint only, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+reusable_case foreign-label
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*infra.yml#plan' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err" \
+  && [ "$(grep -c '^::error::' "${WORK}/out")" -eq 1 ]; then
+  pass "a reusable job with a runs-on outside the canonical form fails pointing at the job"
+else
+  fail "a reusable job with a runs-on outside the canonical form fails pointing at infra.yml#plan only, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
+fi
+reusable_case no-input
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*runners' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+  pass "a reusable without the runners input fails"
+else
+  fail "a reusable without the runners input fails, got ${status}"
+  cat "${WORK}/out" "${WORK}/err"
 fi
 
 echo "# internal references must be @v4 when check.py scans this repository"
-REPO="${WORK}/repo"
-rm -rf "${REPO}"
-mkdir -p "${REPO}"
-cp -R "${ROOT}/tasks" "${ROOT}/.github" "${ROOT}/actions" "${REPO}/"
+fresh_repo
 status=0
 "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
 if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then

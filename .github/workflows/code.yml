@@ -49,56 +49,11 @@ on:
         required: false
         type: number
         default: 5
-      runner_small:
-        description: Runner label of the light jobs
+      runners:
+        description: 'JSON object of runner labels by job (the "*" key covers every job not named); absent keeps ubuntu-24.04 (do not pass an empty string)'
         required: false
         type: string
-        default: ubuntu-24.04
-      runner_large:
-        description: Runner label of the heavy jobs (test, image, regression, e2e)
-        required: false
-        type: string
-        default: ubuntu-24.04
-      runner_mid:
-        description: Runner label of the mid jobs (test, regression, e2e); falls back to runner_large
-        required: false
-        type: string
-        default: ''
-      runner_nano:
-        description: Runner label of the glue jobs; empty keeps the size runner
-        required: false
-        type: string
-        default: ''
-      runner_lint:
-        description: Runner label of lint and audit; empty keeps small
-        required: false
-        type: string
-        default: ''
-      runner_test:
-        description: Runner label of test; empty keeps large with services, otherwise mid, then large
-        required: false
-        type: string
-        default: ''
-      runner_build:
-        description: Runner label of the image job; empty keeps large
-        required: false
-        type: string
-        default: ''
-      runner_deploy:
-        description: Runner label of the staging deploy and infra jobs; empty keeps small
-        required: false
-        type: string
-        default: ''
-      runner_e2e:
-        description: Runner label of regression and e2e; empty keeps large
-        required: false
-        type: string
-        default: ''
-      runner_warm:
-        description: Runner label of warm and deps; empty keeps mid, then large
-        required: false
-        type: string
-        default: ''
+        default: '{}'
     secrets:
       WARD_KEY:
         required: false
@@ -111,7 +66,7 @@ jobs:
   lint:
     name: lint
     if: ${{ inputs.skip_lint != 'true' }}
-    runs-on: ${{ inputs.runner_lint || inputs.runner_small }}
+    runs-on: ${{ fromJSON(inputs.runners).lint || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       - name: checkout
@@ -131,7 +86,7 @@ jobs:
   audit:
     name: audit
     if: ${{ inputs.skip_audit != 'true' }}
-    runs-on: ${{ inputs.runner_lint || inputs.runner_small }}
+    runs-on: ${{ fromJSON(inputs.runners).audit || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       - name: checkout
@@ -151,7 +106,7 @@ jobs:
   test:
     name: test
     if: ${{ inputs.skip_test != 'true' }}
-    runs-on: ${{ inputs.runner_test || (inputs.services != '' && inputs.runner_large) || inputs.runner_mid || inputs.runner_large }}
+    runs-on: ${{ fromJSON(inputs.runners).test || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     services:
       postgres:

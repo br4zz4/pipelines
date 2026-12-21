@@ -166,6 +166,12 @@ def check_workflow(path):
     if os.path.basename(path).removesuffix(".yml") not in STANDARD_NAMES:
         problems.extend(contents_write_problems(os.path.basename(path), jobs))
     job_keys = {job_id: set((job.get("outputs") or {}).keys()) for job_id, job in jobs.items()}
+    if os.path.basename(path) in JOB_OF:
+        spec = declared(node, "inputs").get("runners")
+        if spec is None:
+            fail(origin, "reusable workflow must declare the `runners` input")
+        elif spec.get("type") != "string" or spec.get("required") or spec.get("default") != "{}":
+            fail(origin, "`runners` input must be an optional string defaulting to '{}'")
     for job_id, job in jobs.items():
         where = f"{origin}#{job_id}"
         needs_spec = job.get("needs") or []
@@ -196,81 +202,50 @@ def check_workflow(path):
                 set((job.get("with") or {}).keys()),
                 set((job.get("secrets") or {}).keys()),
             )
-        runner_problem(where, job.get("runs-on"), set(), os.path.basename(path) == "deploy.yml")
+        runner_problem(where, job.get("runs-on"), set(), JOB_OF.get(os.path.basename(path), {}).get(job_id))
 
 
 PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'staging'}}"
 
 
-RUNNER_EXPRESSION = re.compile(r"^\$\{\{(.*)\}\}$", re.DOTALL)
-PRODUCTION_TERM = "inputs.environment=='production'&&(inputs.runner_production||'ubuntu-24.04')||"
 HOSTED_PREFIXES = ("blacksmith-", "ubuntu-")
-RUNNER_SIZE_INPUTS = {"runner_small", "runner_mid", "runner_large"}
-RUNNER_PROFILE_INPUTS = {"runner_nano", "runner_lint", "runner_test", "runner_build", "runner_deploy", "runner_e2e", "runner_warm"}
-RUNNER_LABEL_INPUTS = RUNNER_SIZE_INPUTS | RUNNER_PROFILE_INPUTS
-RUNNER_INPUTS = RUNNER_LABEL_INPUTS | {"environment", "services"}
-EXPRESSION_INPUT = re.compile(r"inputs\.([A-Za-z0-9_]+)")
-EXPRESSION_REST = re.compile(r"inputs\.[A-Za-z0-9_]+|'[a-z0-9-]*'|==|!=|&&|\|\||[()]|\s")
+JOB_OF = {
+    "code.yml": {"lint": "lint", "audit": "audit", "test": "test"},
+    "infra.yml": {"validate": "validate", "plan": "plan"},
+    "warm.yml": {"deps": "warm"},
+    "build.yml": {"reuse-code": "reuse", "reuse-infra": "reuse", "image": "build", "release": "release"},
+    "deploy.yml": {job: job for job in ("preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify")},
+    "promote.yml": {job: job for job in ("regression", "e2e", "promote", "notify")},
+}
+CANONICAL_RUNNER = "${{{{fromJSON(inputs.runners).{key}||fromJSON(inputs.runners)['*']||'ubuntu-24.04'}}}}"
 
 
-RUNNER_SIZE_TERM = re.compile(r"^inputs\.runner_(small|mid|large)$")
+def canonical_runner(value, key):
+    return key is not None and re.sub(r"\s+", "", str(value)) == CANONICAL_RUNNER.format(key=key)
 
 
-def top_level_terms(body):
-    terms, depth, start, index = [], 0, 0, 0
-    while index < len(body):
-        if body[index] == "(":
-            depth += 1
-        elif body[index] == ")":
-            depth -= 1
-            if depth < 0:
-                return None
-        elif depth == 0 and body.startswith("||", index):
-            terms.append(body[start:index])
-            start = index + 2
-            index += 2
-            continue
-        index += 1
-    return terms + [body[start:]] if depth == 0 else None
-
-
-def runner_choice(body, inputs=RUNNER_INPUTS):
-    names = set(EXPRESSION_INPUT.findall(body))
-    if not names <= inputs or EXPRESSION_REST.sub("", body) != "":
-        return False
-    terms = top_level_terms(body)
-    return bool(terms) and RUNNER_SIZE_TERM.match(terms[-1]) is not None
-
-
-def allowed_runner(value, declared, production=False):
+def allowed_runner(value, declared, key=None):
     value = str(value)
-    if value.startswith(HOSTED_PREFIXES) or value in declared:
-        return True
-    expression = RUNNER_EXPRESSION.match(value.strip())
-    if not expression:
-        return False
-    body = re.sub(r"\s+", "", expression.group(1))
-    if body.startswith(PRODUCTION_TERM):
-        return production and runner_choice(body[len(PRODUCTION_TERM):], RUNNER_INPUTS - {"environment"})
-    if production:
-        return False
-    return runner_choice(body)
+    return value.startswith(HOSTED_PREFIXES) or value in declared or canonical_runner(value, key)
 
 
-def runner_problem(where, runner, declared, production=False):
+def runner_problem(where, runner, declared, key=None):
     if runner is None:
         return
     values = [runner] if isinstance(runner, str) else list(runner or [])
-    if not all(allowed_runner(value, declared, production) for value in values):
-        fail(where, f"`runs-on: {runner}` is not a known runner (blacksmith-*, ubuntu-*, inputs.runner_*, or a label declared in modules.json runners)")
+    if not all(allowed_runner(value, declared, key) for value in values):
+        fail(where, f"`runs-on: {runner}` is not a known runner (blacksmith-*, ubuntu-*, the canonical `fromJSON(inputs.runners)` form of the job, or a label declared in modules.json runners)")
 
 
-def production_runner_problem(where, with_keys):
-    if "runner_production" not in with_keys:
+def runners_input_problem(where, with_keys):
+    if "runners" not in with_keys:
         return
-    label = str(with_keys["runner_production"])
-    if not label.startswith(HOSTED_PREFIXES):
-        fail(where, f"`runner_production: {label}` must be a hosted runner (blacksmith-* or ubuntu-*), never a self-hosted label")
+    try:
+        table = json.loads(str(with_keys["runners"]))
+    except json.JSONDecodeError:
+        table = None
+    if not isinstance(table, dict):
+        fail(where, "`runners` must be a JSON object of job -> runner label")
 
 
 def declared_runners(directory):
@@ -282,7 +257,7 @@ def declared_runners(directory):
     runners = registry.get("runners")
     if not isinstance(runners, dict):
         return set()
-    return {value for key, value in runners.items() if key != "production" and isinstance(value, str)}
+    return {value for value in runners.values() if isinstance(value, str)}
 
 
 def node20_problems(origin, text):
@@ -472,8 +447,8 @@ def check_consumers(directory):
     for path in paths:
         for job_id, job in (load(path).get("jobs") or {}).items():
             where = f"{path}#{job_id}"
-            runner_problem(where, job.get("runs-on"), declared, os.path.basename(path) == "deploy.yml")
-            production_runner_problem(where, job.get("with") or {})
+            runner_problem(where, job.get("runs-on"), declared)
+            runners_input_problem(where, job.get("with") or {})
             if job.get("uses"):
                 check_uses(
                     where,

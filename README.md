@@ -109,16 +109,19 @@ never reaches code of `v4`.
 
 ## Runners
 
-A project chooses where its jobs run with `runners` in `.github/modules.json` (`small`, `large`, and optionally `mid`; see `docs/contract.md`). The pipeline fixes the size of each job, the project maps sizes to runner labels, and a production Deploy always runs on a hosted runner, `runners.production` (`blacksmith-*` or `ubuntu-*`, default `ubuntu-24.04`; a self-hosted label is a render error), while a staging Deploy uses `small`. With `mid` declared, `test`, `regression` and `e2e` run on it while `image` stays on `large`; without it everything heavy runs on `large`. Without `runners`, `small` and `large` are GitHub-hosted `ubuntu-24.04` (free for public repositories). To fall back from self-hosted runners, declare `blacksmith-*` labels and render again.
-
-A project can also choose the runner by the kind of job with the optional keys `nano`, `lint`, `test`, `build`, `deploy`, `e2e` and `warm` (table in `docs/contract.md`); each one is a label, and an absent key keeps the size runner. The platform only offers runners by size, so the label is the size the project wants for that kind of job (for example the test on the biggest one):
+A project chooses where each job runs with `runners` in `.github/modules.json`: a map of job name to runner label (the job names are listed in `docs/contract.md`). The key `*` covers every job not named, and without `*` those jobs run on `ubuntu-24.04`. The platform offers runners by size, so the label is the size the project wants for that job (for example the test on the biggest one):
 
 ```json
 "runners": {
-  "small": "brazza-small", "large": "brazza-large",
-  "nano": "brazza-nano", "test": "brazza-xlarge"
+  "*": "brazza-nano",
+  "lint": "brazza-small",
+  "audit": "brazza-small",
+  "test": "brazza-xlarge",
+  "build": "brazza-large"
 }
 ```
+
+The same job uses the same label in every workflow and environment, a production Deploy included. Each call to a reusable workflow receives the map as one `runners: '<json>'` input, and every job of the reusable picks its own key, then `*`, then `ubuntu-24.04`. Without `runners` nothing changes and every job runs on `ubuntu-24.04`. The old keys `small`, `mid`, `large`, `nano`, `production` and `fallback` are a render error.
 
 ## Tool caches
 
