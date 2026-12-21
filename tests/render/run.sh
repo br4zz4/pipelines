@@ -76,10 +76,10 @@ if ! grep -q 'services:' "${WORK}/four/main.yml" && ! grep -q 'timeout_minutes' 
 else
   fail "main.yml warm jobs carry no services and, at the default timeout, no timeout_minutes"
 fi
-if awk '/^  build:$/{b=1} b&&/cancel-in-progress:/{print $2; exit}' "${WORK}/four/build.yml" | grep -qx false; then
-  pass "build.yml build job has cancel-in-progress: false"
+if awk '/^  build:$/{b=1} b&&/cancel-in-progress:/{print $2; getline; print $0; exit}' "${WORK}/four/build.yml" | tr '\n' ' ' | grep -qx 'false       queue: max '; then
+  pass "build.yml build job has cancel-in-progress: false and queue: max"
 else
-  fail "build.yml build job has cancel-in-progress: false"
+  fail "build.yml build job has cancel-in-progress: false and queue: max"
 fi
 if grep -q 'code_dir: ${{ needs.release-start.outputs.code_dir }}' "${WORK}/four/deploy.yml"; then
   pass "deploy.yml gets code_dir from release-start"
@@ -1074,6 +1074,56 @@ status=0
 "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-not-object" --out "${WORK}/inv-not-object" >/dev/null 2>"${WORK}/err-not-object" || status=$?
 check "runners that is not an object exits 2 and writes nothing" \
   sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: must be an object of job -> runner label" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-not-object" "${WORK}/inv-not-object"
+
+echo "# cancel: build, deploy and promote queue by default, cancel only when listed"
+conc() {
+  awk -v job="  ${2}:" '$0==job{b=1} b&&/cancel-in-progress:/{print $2; getline; print ($1=="queue:" ? $2 : "none"); exit}' "${WORK}/${1}"
+}
+for pair in four:build.yml:build four:deploy.yml:deploy promote:promote.yml:promote; do
+  dir="${pair%%:*}"; rest="${pair#*:}"; file="${rest%%:*}"; job="${rest##*:}"
+  if [ "$(conc "${dir}/${file}" "${job}" | tr '\n' ' ')" = "false max " ]; then
+    pass "default ${file} ${job} job renders cancel-in-progress: false then queue: max"
+  else
+    fail "default ${file} ${job} job renders cancel-in-progress: false then queue: max"
+  fi
+done
+if ! grep -q 'queue:' "${WORK}/four/pr.yml" && grep -q 'cancel-in-progress: true' "${WORK}/four/pr.yml"; then
+  pass "pr.yml keeps cancel-in-progress: true without queue"
+else
+  fail "pr.yml keeps cancel-in-progress: true without queue"
+fi
+for case in cancel-build:build cancel-deploy-promote:deploy,promote; do
+  fx="${case%%:*}"; list="${case##*:}"
+  status=0
+  "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/${fx}" >/dev/null 2>&1 || status=$?
+  if [ "${status}" -eq 0 ] && props "${WORK}/${fx}" has_warranty core:postgres engine: events:postgres,redis gateway: --code-dir events=services/events --cancel "${list}"; then
+    pass "${fx} satisfies every property with cancel ${list}"
+  else
+    fail "${fx} satisfies every property with cancel ${list} (status=${status})"
+  fi
+  for kind in build deploy promote; do
+    file="${kind}.yml"
+    want="false max "
+    case ",${list}," in *",${kind},"*) want="true none " ;; esac
+    if [ "$(conc "${fx}/${file}" "${kind}" | tr '\n' ' ')" = "${want}" ]; then
+      pass "${fx} ${file} ${kind} job concurrency is: ${want}"
+    else
+      fail "${fx} ${file} ${kind} job concurrency is: ${want}"
+    fi
+  done
+done
+
+echo "# invalid cancel config"
+for case in cancel-not-list cancel-unknown cancel-duplicate; do
+  status=0
+  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
+    >/dev/null 2>"${WORK}/err-${case}" || status=$?
+  if [ "${status}" -eq 2 ] && head -n 1 "${WORK}/err-${case}" | grep -q '^render: cancel: ' && [ ! -e "${WORK}/inv-${case}/pr.yml" ]; then
+    pass "invalid ${case} exits 2 with 'render: cancel:' and writes nothing"
+  else
+    fail "invalid ${case} exits 2 with 'render: cancel:' and writes nothing (status=${status})"
+  fi
+done
 
 echo
 echo "passed=${PASSED} failed=${FAILED}"

@@ -56,6 +56,7 @@ jobs:
     concurrency:
       group: promote-${{ needs.target.outputs.module }}-${{ needs.target.outputs.tag }}
       cancel-in-progress: false
+      queue: max
     uses: br4zz4/pipelines/.github/workflows/promote.yml@v4
     with:
       module: ${{ needs.target.outputs.module }}

@@ -82,7 +82,7 @@ def steps(block):
     return items
 
 
-def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=None):
+def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=None, cancel=()):
     modules_dir = modules_dir or {}
     timeouts = timeouts or {}
     failures = []
@@ -440,8 +440,10 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
     if build_job.get("needs") != ["conform", "target"]:
         fail(f"build.yml: build needs {build_job.get('needs')!r}")
     concurrency = build_job.get("concurrency") or {}
-    if concurrency.get("group") != "build-${{ needs.target.outputs.module }}" or concurrency.get("cancel-in-progress") is not False:
-        fail(f"build.yml: build concurrency {concurrency!r}")
+    want_build_concurrency = {"group": "build-${{ needs.target.outputs.module }}"}
+    want_build_concurrency.update({"cancel-in-progress": True} if "build" in cancel else {"cancel-in-progress": False, "queue": "max"})
+    if concurrency != want_build_concurrency:
+        fail(f"build.yml: build concurrency {concurrency!r} != {want_build_concurrency!r}")
     if build_job.get("uses") != "br4zz4/pipelines/.github/workflows/build.yml@v4":
         fail(f"build.yml: build uses {build_job.get('uses')!r}")
     build_with = build_job.get("with") or {}
@@ -481,6 +483,11 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
     for key in ("code_dir", "infra_dir", "rollback_of"):
         if (deploy_job.get("with") or {}).get(key) != f"${{{{ needs.release-start.outputs.{key} }}}}":
             fail(f"deploy.yml: deploy with {key} {(deploy_job.get('with') or {}).get(key)!r}")
+    deploy_concurrency = deploy_job.get("concurrency") or {}
+    want_deploy_concurrency = {"group": "deploy-${{ needs.release-start.outputs.module }}-${{ needs.release-start.outputs.environment }}"}
+    want_deploy_concurrency.update({"cancel-in-progress": True} if "deploy" in cancel else {"cancel-in-progress": False, "queue": "max"})
+    if deploy_concurrency != want_deploy_concurrency:
+        fail(f"deploy.yml: deploy concurrency {deploy_concurrency!r} != {want_deploy_concurrency!r}")
     if "services/events" in deploy or "modules/" in deploy:
         fail("deploy.yml: embeds a directory")
 
@@ -519,8 +526,10 @@ def main():
     cache_local = []
     modules_dir = {}
     timeouts = {}
-    while "--cache-local" in args or "--code-dir" in args or "--timeout" in args:
-        for flag in ("--cache-local", "--code-dir", "--timeout"):
+    cancel = []
+    flags = ("--cache-local", "--code-dir", "--timeout", "--cancel")
+    while any(flag in args for flag in flags):
+        for flag in flags:
             if flag not in args:
                 continue
             at = args.index(flag)
@@ -528,6 +537,8 @@ def main():
             del args[at : at + 2]
             if flag == "--cache-local":
                 cache_local += value.split(",")
+            elif flag == "--cancel":
+                cancel += value.split(",")
             elif flag == "--code-dir":
                 key, _, path = value.partition("=")
                 modules_dir[key] = path
@@ -539,7 +550,7 @@ def main():
     for spec in args[2:]:
         name, _, services = spec.partition(":")
         modules[name] = [s for s in services.split(",") if s]
-    failures = check(directory, ns, modules, cache_local, modules_dir, timeouts)
+    failures = check(directory, ns, modules, cache_local, modules_dir, timeouts, cancel)
     for failure in failures:
         print(failure)
     sys.exit(1 if failures else 0)
