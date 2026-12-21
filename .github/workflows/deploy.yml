@@ -82,61 +82,11 @@ on:
         required: false
         type: string
         default: ''
-      runner_small:
-        description: Runner label of the light jobs
+      runners:
+        description: 'JSON object of runner labels by job (the "*" key covers every job not named); empty keeps ubuntu-24.04'
         required: false
         type: string
-        default: ubuntu-24.04
-      runner_large:
-        description: Runner label of the heavy jobs (test, image, regression, e2e)
-        required: false
-        type: string
-        default: ubuntu-24.04
-      runner_mid:
-        description: Runner label of the mid jobs (test, regression, e2e); falls back to runner_large
-        required: false
-        type: string
-        default: ''
-      runner_nano:
-        description: Runner label of the glue jobs; empty keeps the size runner
-        required: false
-        type: string
-        default: ''
-      runner_lint:
-        description: Runner label of lint and audit; empty keeps small
-        required: false
-        type: string
-        default: ''
-      runner_test:
-        description: Runner label of test; empty keeps large with services, otherwise mid, then large
-        required: false
-        type: string
-        default: ''
-      runner_build:
-        description: Runner label of the image job; empty keeps large
-        required: false
-        type: string
-        default: ''
-      runner_deploy:
-        description: Runner label of the staging deploy and infra jobs; empty keeps small
-        required: false
-        type: string
-        default: ''
-      runner_e2e:
-        description: Runner label of regression and e2e; empty keeps large
-        required: false
-        type: string
-        default: ''
-      runner_warm:
-        description: Runner label of warm and deps; empty keeps mid, then large
-        required: false
-        type: string
-        default: ''
-      runner_production:
-        description: Hosted runner label of every job in production
-        required: false
-        type: string
-        default: 'ubuntu-24.04'
+        default: '{}'
       timeout_verify:
         description: Minutes the verify job may run before it is cancelled
         required: false
@@ -162,7 +112,7 @@ jobs:
   preflight:
     name: preflight
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'ubuntu-24.04') || inputs.runner_nano || inputs.runner_small }}
+    runs-on: ${{ fromJSON(inputs.runners).preflight || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -219,7 +169,7 @@ jobs:
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: preflight
     if: ${{ needs.preflight.outputs.apply == 'true' && inputs.rollback_of == '' }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'ubuntu-24.04') || inputs.runner_deploy || inputs.runner_small }}
+    runs-on: ${{ fromJSON(inputs.runners).apply || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
@@ -248,7 +198,7 @@ jobs:
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: [ preflight, apply ]
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'ubuntu-24.04') || inputs.runner_deploy || inputs.runner_small }}
+    runs-on: ${{ fromJSON(inputs.runners).deployment || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
@@ -274,7 +224,7 @@ jobs:
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: [ preflight, apply ]
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'ubuntu-24.04') || inputs.runner_deploy || inputs.runner_small }}
+    runs-on: ${{ fromJSON(inputs.runners).migrate || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
@@ -300,7 +250,7 @@ jobs:
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: [ preflight, apply, deployment, migrate ]
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'ubuntu-24.04') || inputs.runner_nano || inputs.runner_small }}
+    runs-on: ${{ fromJSON(inputs.runners).rollout || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
@@ -326,7 +276,7 @@ jobs:
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: [ preflight, apply, deployment, migrate, rollout ]
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'ubuntu-24.04') || inputs.runner_deploy || inputs.runner_small }}
+    runs-on: ${{ fromJSON(inputs.runners).verify || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_verify }}
     outputs:
       url: ${{ steps.verify.outputs.url }}
@@ -362,7 +312,7 @@ jobs:
     name: record
     needs: [ preflight, apply, deployment, migrate, rollout, verify ]
     if: ${{ always() && needs.deployment.result != 'skipped' }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'ubuntu-24.04') || inputs.runner_nano || inputs.runner_small }}
+    runs-on: ${{ fromJSON(inputs.runners).record || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -435,7 +385,7 @@ jobs:
     name: notify
     needs: [ preflight, apply, deployment, migrate, rollout, verify, record ]
     if: ${{ always() }}
-    runs-on: ${{ inputs.environment == 'production' && (inputs.runner_production || 'ubuntu-24.04') || inputs.runner_nano || inputs.runner_small }}
+    runs-on: ${{ fromJSON(inputs.runners).notify || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - name: checkout

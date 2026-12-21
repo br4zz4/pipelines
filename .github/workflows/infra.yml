@@ -29,56 +29,11 @@ on:
         required: false
         type: string
         default: 'false'
-      runner_small:
-        description: Runner label of the light jobs
+      runners:
+        description: 'JSON object of runner labels by job (the "*" key covers every job not named); empty keeps ubuntu-24.04'
         required: false
         type: string
-        default: ubuntu-24.04
-      runner_large:
-        description: Runner label of the heavy jobs (test, image, regression, e2e)
-        required: false
-        type: string
-        default: ubuntu-24.04
-      runner_mid:
-        description: Runner label of the mid jobs (test, regression, e2e); falls back to runner_large
-        required: false
-        type: string
-        default: ''
-      runner_nano:
-        description: Runner label of the glue jobs; empty keeps the size runner
-        required: false
-        type: string
-        default: ''
-      runner_lint:
-        description: Runner label of lint and audit; empty keeps small
-        required: false
-        type: string
-        default: ''
-      runner_test:
-        description: Runner label of test; empty keeps large with services, otherwise mid, then large
-        required: false
-        type: string
-        default: ''
-      runner_build:
-        description: Runner label of the image job; empty keeps large
-        required: false
-        type: string
-        default: ''
-      runner_deploy:
-        description: Runner label of the staging deploy and infra jobs; empty keeps small
-        required: false
-        type: string
-        default: ''
-      runner_e2e:
-        description: Runner label of regression and e2e; empty keeps large
-        required: false
-        type: string
-        default: ''
-      runner_warm:
-        description: Runner label of warm and deps; empty keeps mid, then large
-        required: false
-        type: string
-        default: ''
+        default: '{}'
     secrets:
       WARD_KEY:
         required: false
@@ -91,7 +46,7 @@ jobs:
   validate:
     name: validate
     if: ${{ inputs.skip_validate != 'true' }}
-    runs-on: ${{ inputs.runner_deploy || inputs.runner_small }}
+    runs-on: ${{ fromJSON(inputs.runners).validate || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - name: checkout
@@ -111,7 +66,7 @@ jobs:
   plan:
     name: plan
     if: ${{ inputs.skip_plan != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ${{ inputs.runner_deploy || inputs.runner_small }}
+    runs-on: ${{ fromJSON(inputs.runners).plan || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - name: checkout
