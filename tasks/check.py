@@ -199,6 +199,9 @@ def check_workflow(path):
         runner_problem(where, job.get("runs-on"), set(), os.path.basename(path) == "deploy.yml")
 
 
+JOB_OF = {}
+
+
 PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'staging'}}"
 
 

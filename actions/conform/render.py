@@ -24,6 +24,13 @@ OPTIONAL_RUNNERS = ("mid",)
 PROFILE_RUNNERS = ("nano", "lint", "test", "build", "deploy", "e2e", "warm")
 HOSTED_PREFIXES = ("blacksmith-", "ubuntu-")
 RUNNER_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+JOB_KEYS = (
+    "conform", "detect", "changes", "gate", "split", "target", "warm", "reuse",
+    "lint", "audit", "test", "validate", "plan", "build", "release",
+    "preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify",
+    "regression", "e2e", "promote",
+)
+REMOVED_RUNNER_KEYS = ("small", "mid", "large", "nano", "production", "fallback")
 CODE_CHECKS = ("lint", "audit", "test")
 DEFAULT_TIMEOUT_MINUTES = 5
 MAX_TIMEOUT_MINUTES = 60
@@ -215,6 +222,10 @@ def environments_config(registry):
     if tuple(config) not in ALLOWED_ENVIRONMENTS:
         raise RenderError(f"environments: [{', '.join(config)}] is not supported ({accepted})")
     return list(config)
+
+
+def job_runner(project, job):
+    raise NotImplementedError
 
 
 def glue_runner(project):
