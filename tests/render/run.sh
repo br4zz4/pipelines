@@ -1052,7 +1052,7 @@ check "the deploy call carries the map" rbj calls "${WORK}/rbj-apply" "${APPLY}"
 check "apply evaluates to brazza-small in staging and in production, the rest to brazza-nano" \
   rbj production "${WORKFLOWS}" "${APPLY}"
 check "deploy.yml has no runner_production and no environment term in runs-on" \
-  sh -c '[ "$(grep -c "runner_production\|inputs.environment == '"'"'production'"'"' &&" "$1")" -eq 0 ]' sh "${WORKFLOWS}/deploy.yml"
+  sh -c '[ "$(grep -c "runner_production" "$1")" -eq 0 ] && [ "$(grep "runs-on:" "$1" | grep -c "inputs.environment")" -eq 0 ]' sh "${WORKFLOWS}/deploy.yml"
 
 echo "# runners by job: removed, unknown and invalid keys"
 ALLOWED="*, conform, detect, changes, gate, split, target, warm, reuse, lint, audit, test, validate, plan, build, release, preflight, apply, deployment, migrate, rollout, verify, record, notify, regression, e2e, promote"

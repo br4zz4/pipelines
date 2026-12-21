@@ -24,13 +24,22 @@ def rewrite(path, name, overrides, keep_input):
     in_jobs = False
     index = 0
     inserted = False
+    in_inputs = False
     while index < len(lines):
         line = lines[index]
         if line == "jobs:":
             in_jobs = True
+            in_inputs = False
+        if line == "    inputs:":
+            in_inputs = True
         match = re.match(r"^  ([a-z0-9-]+):$", line)
         if in_jobs and match:
             job = match.group(1)
+        if not keep_input and in_inputs and line == "      runners:":
+            index += 1
+            while index < len(lines) and lines[index].startswith("        "):
+                index += 1
+            continue
         if re.match(r"^      runner_[a-z_]+:$", line):
             index += 1
             while index < len(lines) and lines[index].startswith("        "):

@@ -198,7 +198,7 @@ def production(workflows, fixture):
     env = {"runners": json.dumps(runners or {})}
     text = open(os.path.join(workflows, "deploy.yml"), encoding="utf-8").read()
     problems = []
-    if "runner_production" in text or "inputs.environment == 'production' &&" in text:
+    if "runner_production" in text or any("inputs.environment" in line for line in text.splitlines() if "runs-on:" in line):
         problems.append("deploy.yml: still has runner_production or an environment term")
     jobs = load(os.path.join(workflows, "deploy.yml"))["jobs"]
     for environment in ("staging", "production"):
