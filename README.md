@@ -118,14 +118,7 @@ A project can also choose the runner by the kind of job with the optional keys `
   "small": "brazza-small", "large": "brazza-large",
   "nano": "brazza-nano", "test": "brazza-xlarge"
 }
-```json
-"runners": {
-  "large": "brazza-large",
-  "fallback": { "large": { "runner": "blacksmith-4vcpu-ubuntu-2404", "max": 3 } }
-}
 ```
-
-The generated `pr`, `main`, `build` and `promote` workflows get a `runners` step in their `detect`/`target` job that counts, once per run, the runners of the org carrying the `large` label; at `max` or more the run uses the fallback runner, otherwise the self-hosted one. Cold starts and a pool shared with other sizes are not seen. It needs the GitHub App `runners-read` (org permission *Self-hosted runners: read*, installed in the org) with `RUNNERS_APP_ID` and `RUNNERS_APP_PRIVATE_KEY` in the ward scope `<vault>:secrets.ci.runners`; if the API fails the run keeps the self-hosted labels and warns.
 
 ## Tool caches
 

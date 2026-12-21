@@ -180,53 +180,19 @@ def runners_config(registry):
     if "runners" not in registry:
         return dict(DEFAULT_RUNNERS), False
     config = registry["runners"]
-    allowed = ", ".join(tuple(DEFAULT_RUNNERS) + OPTIONAL_RUNNERS + ("fallback",) + PROFILE_RUNNERS)
+    allowed = ", ".join(tuple(DEFAULT_RUNNERS) + OPTIONAL_RUNNERS + PROFILE_RUNNERS)
     if not isinstance(config, dict):
         raise RenderError(f"runners: must be an object (keys: {allowed})")
     for key, value in config.items():
         if key == "fallback":
-            continue
+            raise RenderError("runners: 'fallback' was removed: delete it from runners")
         if key not in (*DEFAULT_RUNNERS, *OPTIONAL_RUNNERS, *PROFILE_RUNNERS, "production"):
             raise RenderError(f"runners: unknown key '{key}' (allowed: {allowed})")
         if not isinstance(value, str) or not RUNNER_LABEL.match(value):
             raise RenderError(f"runners: {key} must be a runner label matching [A-Za-z0-9][A-Za-z0-9._-]*")
         if key == "production" and not value.startswith(HOSTED_PREFIXES):
             raise RenderError("runners: production must be a hosted runner (blacksmith-* or ubuntu-*)")
-    return {**DEFAULT_RUNNERS, **{k: v for k, v in config.items() if k != "fallback"}}, True
-
-
-FALLBACK_SIZES = ("mid", "large")
-
-
-def fallback_config(registry, runners):
-    config = (registry.get("runners") or {}).get("fallback") if isinstance(registry.get("runners"), dict) else None
-    if config is None:
-        return {}
-    if not isinstance(config, dict):
-        raise RenderError("runners: fallback must be an object of size -> {runner, max}")
-    for size in config:
-        if size not in FALLBACK_SIZES:
-            raise RenderError(f"runners: fallback: unknown size '{size}' (allowed: {', '.join(FALLBACK_SIZES)})")
-        if size not in registry["runners"]:
-            raise RenderError(f"runners: fallback.{size} needs runners.{size}")
-    result = {}
-    for size in FALLBACK_SIZES:
-        if size not in config:
-            continue
-        entry = config[size]
-        if not isinstance(entry, dict):
-            raise RenderError(f"runners: fallback.{size} must be an object with runner and max")
-        for key in entry:
-            if key not in ("runner", "max"):
-                raise RenderError(f"runners: fallback.{size}: unknown key '{key}' (allowed: runner, max)")
-        runner = entry.get("runner")
-        if not isinstance(runner, str) or not runner.startswith(HOSTED_PREFIXES) or not RUNNER_LABEL.match(runner):
-            raise RenderError(f"runners: fallback.{size}.runner must be a hosted runner (blacksmith-* or ubuntu-*)")
-        limit = entry.get("max")
-        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
-            raise RenderError(f"runners: fallback.{size}.max must be an integer >= 1")
-        result[size] = {"runner": runner, "max": limit}
-    return result
+    return {**DEFAULT_RUNNERS, **config}, True
 
 
 def environments_config(registry):
@@ -255,38 +221,12 @@ def glue_runner(project):
     return project["runners"].get("nano", project["runners"]["small"])
 
 
-def runner_inputs(project, source=None):
+def runner_inputs(project):
     if not project["runners_declared"]:
         return []
     sizes = [size for size in (*DEFAULT_RUNNERS, *OPTIONAL_RUNNERS) if size in project["runners"]]
     profiles = [profile for profile in PROFILE_RUNNERS if profile in project["runners"]]
-    fallback = project["fallback"] if source else {}
-    return [
-        f"      runner_{size}: " + (f"${{{{ needs.{source}.outputs.{size} }}}}" if size in fallback else project["runners"][size])
-        for size in sizes
-    ] + [f"      runner_{profile}: {project['runners'][profile]}" for profile in profiles]
-
-
-def runners_outputs(project):
-    return [f"      {size}: ${{{{ steps.runners.outputs.{size} }}}}" for size in project["fallback"]]
-
-
-def runners_step(project, ref):
-    if not project["fallback"]:
-        return []
-    ns = project["ns"]
-    lines = [
-        "      - name: runners",
-        "        id: runners",
-        f"        uses: {PIPELINES}/actions/runners@{ref}",
-        "        with:",
-        f"          vault: {ns}",
-        f"          key: ${{{{ secrets.{key_name(ns)} }}}}",
-        "          pick: |",
-    ]
-    for size, entry in project["fallback"].items():
-        lines.append(f"            {size} {project['runners'][size]} {entry['runner']} {entry['max']}")
-    return lines
+    return [f"      runner_{size}: {project['runners'][size]}" for size in sizes] + [f"      runner_{profile}: {project['runners'][profile]}" for profile in profiles]
 
 
 def sentry_inputs(project):
@@ -365,7 +305,6 @@ def load_project(root):
             raise RenderError(f"'{key}' was removed in v3: delete it from .github/modules.json")
     sentry = sentry_config(registry)
     runners, runners_declared = runners_config(registry)
-    fallback = fallback_config(registry, runners)
     environments = environments_config(registry)
     promote = promote_config(registry, environments)
     modules = registry.get("modules") or {}
@@ -407,7 +346,6 @@ def load_project(root):
         "sentry": sentry,
         "runners": runners,
         "runners_declared": runners_declared,
-        "fallback": fallback,
         "environments": environments,
     }
 
@@ -452,7 +390,6 @@ def detect_job(project, ref, with_cache=False):
         "    outputs:",
         "      changes: ${{ steps.detect.outputs.changes }}",
     ]
-    lines += runners_outputs(project)
     for module in warmed:
         name = module["name"]
         lines.append(
@@ -461,7 +398,6 @@ def detect_job(project, ref, with_cache=False):
     lines.append("    steps:")
     lines += checkout(["fetch-depth: 0", "fetch-tags: true", "persist-credentials: false"])
     lines += ["      - name: detect", "        id: detect", f"        uses: {PIPELINES}/actions/detect@{ref}"]
-    lines += runners_step(project, ref)
     for module in warmed:
         lines += cache_lookup_steps(module, project, ref)
     return lines
@@ -478,8 +414,6 @@ def services_value(module):
 def lane_job(project, module, side, ref):
     ns, name = project["ns"], module["name"]
     needs = f"{name}-changes" if side == "code" else f"[ {name}-changes, detect ]"
-    if side == "code" and project["fallback"]:
-        needs = f"[ {name}-changes, detect ]"
     lines = [
         f"  {name}-{side}:",
         f"    name: {name} / {side}",
@@ -495,7 +429,7 @@ def lane_job(project, module, side, ref):
         lines.append(f"      services: {services_value(module)}")
         if module["timeout_minutes"] != DEFAULT_TIMEOUT_MINUTES:
             lines.append(f"      timeout_minutes: {module['timeout_minutes']}")
-    lines += runner_inputs(project, source="detect" if side == "code" else None)
+    lines += runner_inputs(project)
     lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}"]
     return lines
 
@@ -609,7 +543,7 @@ def warm_jobs(project, ref):
         ]
         if module["timeout_minutes"] != DEFAULT_TIMEOUT_MINUTES:
             lines.append(f"      timeout_minutes: {module['timeout_minutes']}")
-        lines += runner_inputs(project, source="detect")
+        lines += runner_inputs(project)
         lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}"]
     return lines
 
@@ -650,11 +584,9 @@ def target_job(project, ref):
         "    outputs:",
     ]
     lines += [f"      {key}: ${{{{ steps.target.outputs.{key} }}}}" for key in ("module", "tag", "code_dir", "infra_dir", "services", "code", "infra", "reuse", "base")]
-    lines += runners_outputs(project)
     lines += ["    steps:"]
     lines += checkout(["fetch-depth: 0", "fetch-tags: true", "persist-credentials: false"])
     lines += ["      - name: target", "        id: target", f"        uses: {PIPELINES}/actions/target@{ref}"]
-    lines += runners_step(project, ref)
     return lines
 
 
@@ -692,7 +624,7 @@ def build_job(project, ref):
         table = json.dumps(timeouts, sort_keys=True, separators=(",", ":"))
         lines.append(f"      timeout_minutes: ${{{{ fromJSON('{table}')[{t}.module] || {DEFAULT_TIMEOUT_MINUTES} }}}}")
     lines += sentry_inputs(project)
-    lines += runner_inputs(project, source="target")
+    lines += runner_inputs(project)
     lines += [
         "    secrets:",
         f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}",
@@ -830,7 +762,6 @@ def promote_target_job(project, ref):
         "      code_dir: ${{ steps.target.outputs.code_dir }}",
         "      services: ${{ steps.target.outputs.services }}",
         "      release_url: ${{ steps.target.outputs.release_url }}",
-        *runners_outputs(project),
         "    steps:",
         "      - name: target",
         "        id: target",
@@ -843,7 +774,7 @@ def promote_target_job(project, ref):
         *promote_route_inputs(project, "          ", ("from",)),
         "          token: ${{ github.token }}",
     ]
-    return lines + runners_step(project, ref)
+    return lines
 
 
 def promote_job(project, ref):
@@ -866,7 +797,7 @@ def promote_job(project, ref):
         f"      max_per_day: {project['promote']['max_per_day']}",
         *(["      production: manual"] if project["promote"]["production"] == "manual" else []),
         *promote_route_inputs(project, "      "),
-        *runner_inputs(project, source="target"),
+        *runner_inputs(project),
         "    secrets:",
         f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}",
     ]
