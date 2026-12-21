@@ -1,9 +1,0 @@
-name: ci
-on: pull_request
-jobs:
-  core:
-    name: core
-    runs-on: ${{ inputs.environment }}
-    steps:
-      - name: Test
-        run: make test

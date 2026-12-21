@@ -1068,17 +1068,17 @@ notify_webhook_failure() {
 
 DEPLOY_WORKFLOW="${ROOT}/.github/workflows/deploy.yml"
 
-deploy_runner_production_input() {
+deploy_runners_input() {
   # arrange
-  block="${WORK}/deploy-runner-production-input"
-  awk '/^      runner_production:$/ { found = 1 } found { print } found && /default:/ { exit }' "${DEPLOY_WORKFLOW}" > "${block}"
+  block="${WORK}/deploy-runners-input"
+  awk '/^      runners:$/ { found = 1 } found { print } found && /default:/ { exit }' "${DEPLOY_WORKFLOW}" > "${block}"
   # assert
-  check_has "deploy.yml declares the runner_production input" "${block}" "runner_production:"
-  check_has "deploy.yml runner_production is an optional string" "${block}" "type: string"
-  check_has "deploy.yml runner_production is not required" "${block}" "required: false"
-  check_has "deploy.yml runner_production defaults to ubuntu-24.04" "${block}" "default: 'ubuntu-24.04'"
+  check_has "deploy.yml declares the runners input" "${block}" "runners:"
+  check_has "deploy.yml runners is an optional string" "${block}" "type: string"
+  check_has "deploy.yml runners is not required" "${block}" "required: false"
+  check_has "deploy.yml runners defaults to an empty object" "${block}" "default: '{}'"
 }
-deploy_runner_production_input
+deploy_runners_input
 
 job_block() {
   awk -v job="${2}" '
@@ -1086,13 +1086,6 @@ job_block() {
     /^[^ ]/ { current = "" }
     current == job { print }
   ' "${1}"
-}
-
-deploy_profile_input() {
-  case "${1}" in
-    apply|deployment|migrate|verify) echo runner_deploy ;;
-    *) echo runner_nano ;;
-  esac
 }
 
 deploy_lean_job() {
@@ -1103,7 +1096,7 @@ deploy_lean_job() {
   # assert
   if [ -s "${block}" ]; then ok "deploy.yml declares ${job}"; else ko "deploy.yml declares ${job}"; fi
   check_lacks "deploy ${job} has no services" "${block}" "services:"
-  check_has "deploy ${job} runs on runner_production (default ubuntu-24.04) in production and its profile then runner_small otherwise" "${block}" "runs-on: \${{ inputs.environment == 'production' && (inputs.runner_production || 'ubuntu-24.04') || inputs.$(deploy_profile_input "${job}") || inputs.runner_small }}"
+  check_has "deploy ${job} runs on its own key of runners, then *, then ubuntu-24.04" "${block}" "runs-on: \${{ fromJSON(inputs.runners).${job} || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}"
   check_lacks "deploy ${job} does not run on 4 vCPU" "${block}" "blacksmith-4vcpu-ubuntu-2404"
 }
 
@@ -1335,7 +1328,7 @@ deploy_optional_job() {
   if [ -s "${block}" ]; then ok "deploy.yml declares ${job}"; else ko "deploy.yml declares ${job}"; fi
   check_has "deploy ${job} name" "${block}" "name: ${job}"
   check_has "deploy ${job} environment" "${block}" "environment: \${{ inputs.environment == 'production' && 'production' || 'staging' }}"
-  check_has "deploy ${job} runs on runner_production (default ubuntu-24.04) in production and its profile then runner_small otherwise" "${block}" "runs-on: \${{ inputs.environment == 'production' && (inputs.runner_production || 'ubuntu-24.04') || inputs.$(deploy_profile_input "${job}") || inputs.runner_small }}"
+  check_has "deploy ${job} runs on its own key of runners, then *, then ubuntu-24.04" "${block}" "runs-on: \${{ fromJSON(inputs.runners).${job} || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}"
   check_has "deploy ${job} checks out submodules" "${block}" "submodules: recursive"
   check_has "deploy ${job} checks out the tag" "${block}" "ref: \${{ inputs.tag }}"
   check_has "deploy ${job} uses the step action" "${block}" "uses: br4zz4/pipelines/actions/step@v4"
@@ -3239,7 +3232,7 @@ print("".join(d["jobs"]["e2e"]["runs-on"].split()))'
   # act
   got="$(yaml_eval "${expr}" "${PROMOTE_WORKFLOW}")"
   # assert
-  if [ "${got}" = "\${{inputs.runner_e2e||inputs.runner_large}}" ]; then ok "promote e2e runs on the e2e key, then runner_large"; else ko "promote e2e runs on the e2e key, then runner_large: got '${got}'"; fi
+  if [ "${got}" = "\${{fromJSON(inputs.runners).e2e||fromJSON(inputs.runners)['*']||'ubuntu-24.04'}}" ]; then ok "promote e2e runs on the e2e key of runners, then *, then ubuntu-24.04"; else ko "promote e2e runs on the e2e key of runners, then *, then ubuntu-24.04: got '${got}'"; fi
 }
 
 promote_workflow_from_to() {
