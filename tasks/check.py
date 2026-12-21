@@ -282,7 +282,7 @@ def declared_runners(directory):
     runners = registry.get("runners")
     if not isinstance(runners, dict):
         return set()
-    return {value for key, value in runners.items() if key not in ("production", "fallback") and isinstance(value, str)}
+    return {value for key, value in runners.items() if key != "production" and isinstance(value, str)}
 
 
 def node20_problems(origin, text):
