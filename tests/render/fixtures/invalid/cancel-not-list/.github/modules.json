@@ -1,0 +1,6 @@
+{
+  "modules": {
+    "core": {}
+  },
+  "cancel": "build"
+}
