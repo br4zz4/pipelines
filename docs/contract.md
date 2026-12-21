@@ -155,6 +155,8 @@ The platform offers runners by size (`nano`, `small`, `medium`, `large`, `xlarge
 
 `small`, `mid` and `large` stay as the size defaults that the kinds fall back to. The project owns the Docker rule: a `test`, `build` or `e2e` that needs Docker (`services`, local image build) must point to a runner with dind (`large` or `xlarge` on the platform). The old keys `ruby`, `ruby_test` and `browser` are no longer valid.
 
+The `test` job never uses a browser: unit, integration, view and helper tests only. A test that drives a browser is an e2e test; it runs in the `e2e` job against a deployed environment, not in `test`.
+
 ### pr
 
 ```
