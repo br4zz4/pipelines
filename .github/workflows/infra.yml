@@ -30,7 +30,7 @@ on:
         type: string
         default: 'false'
       runners:
-        description: 'JSON object of runner labels by job (the "*" key covers every job not named); empty keeps ubuntu-24.04'
+        description: 'JSON object of runner labels by job (the "*" key covers every job not named); absent keeps ubuntu-24.04 (do not pass an empty string)'
         required: false
         type: string
         default: '{}'

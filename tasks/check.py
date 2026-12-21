@@ -166,8 +166,12 @@ def check_workflow(path):
     if os.path.basename(path).removesuffix(".yml") not in STANDARD_NAMES:
         problems.extend(contents_write_problems(os.path.basename(path), jobs))
     job_keys = {job_id: set((job.get("outputs") or {}).keys()) for job_id, job in jobs.items()}
-    if os.path.basename(path) in JOB_OF and "runners" not in declared(node, "inputs"):
-        fail(origin, "reusable workflow must declare the `runners` input")
+    if os.path.basename(path) in JOB_OF:
+        spec = declared(node, "inputs").get("runners")
+        if spec is None:
+            fail(origin, "reusable workflow must declare the `runners` input")
+        elif spec.get("type") != "string" or spec.get("required") or spec.get("default") != "{}":
+            fail(origin, "`runners` input must be an optional string defaulting to '{}'")
     for job_id, job in jobs.items():
         where = f"{origin}#{job_id}"
         needs_spec = job.get("needs") or []
