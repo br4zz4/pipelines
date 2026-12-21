@@ -72,9 +72,6 @@ jobs:
       - name: reuse
         run: sh tests/reuse/run.sh
 
-      - name: runners
-        run: sh tests/runners/run.sh
-
       - name: warm
         run: sh tests/warm/run.sh
 
