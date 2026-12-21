@@ -199,6 +199,30 @@ def runners_config(registry):
     return dict(config), True
 
 
+CANCEL_KINDS = ("build", "deploy", "promote")
+
+
+def cancel_config(registry):
+    if "cancel" not in registry:
+        return []
+    config = registry["cancel"]
+    accepted = f"accepted: {', '.join(CANCEL_KINDS)}"
+    if not isinstance(config, list):
+        raise RenderError(f"cancel: must be a list of workflows that cancel the run in progress ({accepted})")
+    for kind in config:
+        if kind not in CANCEL_KINDS:
+            raise RenderError(f"cancel: unknown workflow {json.dumps(kind)} ({accepted})")
+        if config.count(kind) > 1:
+            raise RenderError(f"cancel: duplicate '{kind}' ({accepted})")
+    return list(config)
+
+
+def concurrency_policy(project, kind):
+    if kind in project["cancel"]:
+        return ["      cancel-in-progress: true"]
+    return ["      cancel-in-progress: false", "      queue: max"]
+
+
 def environments_config(registry):
     accepted = "accepted: " + " or ".join(f"[{', '.join(option)}]" for option in ALLOWED_ENVIRONMENTS)
     if "environments" not in registry:
@@ -309,6 +333,7 @@ def load_project(root):
             raise RenderError(f"'{key}' was removed in v3: delete it from .github/modules.json")
     sentry = sentry_config(registry)
     runners, runners_declared = runners_config(registry)
+    cancel = cancel_config(registry)
     environments = environments_config(registry)
     promote = promote_config(registry, environments)
     modules = registry.get("modules") or {}
@@ -350,6 +375,7 @@ def load_project(root):
         "sentry": sentry,
         "runners": runners,
         "runners_declared": runners_declared,
+        "cancel": cancel,
         "environments": environments,
     }
 
@@ -609,7 +635,7 @@ def build_job(project, ref):
         "      pull-requests: read",
         "    concurrency:",
         f"      group: build-${{{{ {t}.module }}}}",
-        "      cancel-in-progress: false",
+        *concurrency_policy(project, "build"),
         f"    uses: {PIPELINES}/.github/workflows/build.yml@{ref}",
         "    with:",
         f"      module: ${{{{ {t}.module }}}}",
@@ -684,7 +710,7 @@ def deploy_job(project, ref):
         f"    if: ${{{{ needs.release-start.outputs.module != '' }}}}",
         "    concurrency:",
         f"      group: deploy-${{{{ {rs}.module }}}}-${{{{ {rs}.environment }}}}",
-        "      cancel-in-progress: false",
+        *concurrency_policy(project, "deploy"),
         f"    uses: {PIPELINES}/.github/workflows/deploy.yml@{ref}",
         "    with:",
         f"      module: ${{{{ {rs}.module }}}}",
@@ -787,7 +813,7 @@ def promote_job(project, ref):
         "    needs: target",
         "    concurrency:",
         "      group: promote-${{ needs.target.outputs.module }}-${{ needs.target.outputs.tag }}",
-        "      cancel-in-progress: false",
+        *concurrency_policy(project, "promote"),
         f"    uses: {PIPELINES}/.github/workflows/promote.yml@{ref}",
         "    with:",
         "      module: ${{ needs.target.outputs.module }}",
