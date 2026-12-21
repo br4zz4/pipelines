@@ -32,17 +32,9 @@ _Avoid_: `PARALLEL_WORKERS`, parallelism, threads, concurrency
 The operating-system packages a hook needs on the runner and the runner image lacks, declared per hook in `.github/modules.json` and installed by the pipeline before the hook runs; never installed by the hook itself.
 _Avoid_: apt packages, dependencies, native libs
 
-**Runner size**:
-The machine class a job asks for, `small`, `mid` or `large`, fixed per job by the pipeline; the project maps each size to a runner label in `.github/modules.json` (`runners`).
-_Avoid_: runner tier, machine type, vcpu label
-
-**Production runner**:
-The runner label every job of a production Deploy uses, set apart from the sizes so production credentials never reach a self-hosted runner; it defaults to a hosted runner.
-_Avoid_: deploy runner, secure runner
-
-**Fallback runner**:
-The hosted runner label a `mid` or `large` size takes for a whole run when, at the start of that run, its self-hosted label already holds as many registered runners as the project declared it can have; the choice is made once per run and never moves a job that is already queued.
-_Avoid_: overflow runner, backup runner, burst runner
+**Job runner**:
+The runner label one job runs on, chosen by the project in `.github/modules.json` (`runners`) by the job's name; the same job takes the same label in every workflow and environment it runs in (a production Deploy included), and the `*` key covers every job the project did not name. The pipeline knows jobs, never machine sizes: the size lives in the label the project picks.
+_Avoid_: runner size, runner profile, production runner, fallback runner, runner tier
 
 ### Workflows
 
