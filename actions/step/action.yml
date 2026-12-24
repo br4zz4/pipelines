@@ -123,6 +123,15 @@ runs:
         MODULE: ${{ inputs.module }}
       run: echo "value=$(python3 "${{ github.action_path }}/cache_env.py" --registry .github/modules.json --module "${MODULE}")" >> "${GITHUB_OUTPUT}"
 
+    - name: rubocop-cache
+      id: rubocop-cache
+      if: inputs.step == 'lint'
+      uses: actions/cache/restore@v5
+      with:
+        path: ~/.cache/rubocop_cache
+        key: rubocop-${{ inputs.module }}-${{ github.sha }}
+        restore-keys: rubocop-${{ inputs.module }}-
+
     - name: hook
       id: hook
       uses: br4zz4/pipelines/actions/hook@v4
@@ -140,6 +149,13 @@ runs:
         dir: ${{ inputs.dir }}
         diff-only: ${{ inputs.diff-only }}
         cache-env: ${{ steps.cache-env.outputs.value }}
+
+    - name: rubocop-cache-save
+      if: success() && inputs.step == 'lint' && github.ref_type != 'tag' && steps.rubocop-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: ~/.cache/rubocop_cache
+        key: ${{ steps.rubocop-cache.outputs.cache-primary-key }}
 
     - name: cache-save
       if: success() && steps.local-cache.outputs.enabled != 'true' && github.ref_type != 'tag' && steps.cache.outputs.cache-hit != 'true'
