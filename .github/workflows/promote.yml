@@ -81,12 +81,12 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports:
           - 5432:5432
-        options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=5
+        options: --health-cmd="pg_isready" --health-interval=2s --health-timeout=5s --health-retries=30
       redis:
         image: ${{ contains(inputs.services, 'redis') && 'redis:7-alpine' || '' }}
         ports:
           - 6379:6379
-        options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=5
+        options: --health-cmd="redis-cli ping" --health-interval=2s --health-timeout=5s --health-retries=30
     steps:
       - name: checkout
         uses: actions/checkout@v7
