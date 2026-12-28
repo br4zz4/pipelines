@@ -1,0 +1,12 @@
+name: code
+on: push
+jobs:
+  lint:
+    name: lint
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    strategy:
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Lint
+        run: make lint

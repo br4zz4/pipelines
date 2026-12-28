@@ -60,6 +60,11 @@ on:
         required: false
         type: number
         default: 5
+      test_shards:
+        description: 'Parallel jobs that split the test hook, passed to code.yml'
+        required: false
+        type: number
+        default: 1
       sentry_org:
         description: Sentry organization; empty leaves Sentry out of the build
         required: false
@@ -158,6 +163,7 @@ jobs:
       skip_audit: ${{ inputs.reuse == 'true' && needs.reuse-code.outputs.audit || 'false' }}
       skip_test: ${{ inputs.reuse == 'true' && needs.reuse-code.outputs.test || 'false' }}
       timeout_minutes: ${{ inputs.timeout_minutes }}
+      test_shards: ${{ inputs.test_shards }}
       runners: ${{ inputs.runners }}
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY }}

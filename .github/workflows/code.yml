@@ -49,6 +49,11 @@ on:
         required: false
         type: number
         default: 5
+      test_shards:
+        description: 'How many parallel jobs split the test hook (1 to 8). Each job gets SHARD_INDEX (1-based) and SHARD_TOTAL; the project script decides which tests a shard runs'
+        required: false
+        type: number
+        default: 1
       runners:
         description: 'JSON object of runner labels by job (the "*" key covers every job not named); absent keeps ubuntu-24.04 (do not pass an empty string)'
         required: false
@@ -104,10 +109,17 @@ jobs:
           vault: ${{ inputs.vault }}
           key: ${{ secrets.WARD_KEY }}
   test:
-    name: test
+    name: ${{ inputs.test_shards > 1 && format('test ({0}/{1})', matrix.shard, inputs.test_shards) || 'test' }}
     if: ${{ inputs.skip_test != 'true' }}
     runs-on: ${{ fromJSON(inputs.runners).test || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON('{"1":[1],"2":[1,2],"3":[1,2,3],"4":[1,2,3,4],"5":[1,2,3,4,5],"6":[1,2,3,4,5,6],"7":[1,2,3,4,5,6,7],"8":[1,2,3,4,5,6,7,8]}')[format('{0}', inputs.test_shards)] }}
+    env:
+      SHARD_INDEX: ${{ matrix.shard }}
+      SHARD_TOTAL: ${{ inputs.test_shards }}
     services:
       postgres:
         image: ${{ contains(inputs.services, 'postgres') && 'postgres:16-alpine' || '' }}

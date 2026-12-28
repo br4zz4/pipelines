@@ -767,6 +767,146 @@ else
   fail "build.yml has input timeout_minutes (number, default 5) forwarded to code.yml"
 fi
 
+echo "# code.test_shards"
+mk_shards() {
+  d="${WORK}/shards-${1}"
+  mkdir -p "${d}/.github"
+  cp -R "${FIXTURES}/single-module/.ward" "${d}/.ward"
+  printf '{"shared": [".github/"], "modules": {"solo": {"code": {"test_shards": %s}}}}\n' "${2}" > "${d}/.github/modules.json"
+}
+for pair in zero:0 nine:9 bool:true string:'"2"' decimal:1.5 negative:-1 null:null; do
+  name="${pair%%:*}"
+  value="${pair#*:}"
+  mk_shards "bad-${name}" "${value}"
+  status=0
+  "${PY}" "${RENDER}" --root "${WORK}/shards-bad-${name}" --out "${WORK}/shards-bad-${name}-out" \
+    >/dev/null 2>"${WORK}/shards-bad-${name}-err" || status=$?
+  want='render: test_shards: modules.solo.code.test_shards must be an integer from 1 to 8'
+  if [ "${status}" -eq 2 ] && [ "$(head -n 1 "${WORK}/shards-bad-${name}-err")" = "${want}" ] && [ ! -e "${WORK}/shards-bad-${name}-out/pr.yml" ]; then
+    pass "test_shards ${value} exits 2 with the exact message"
+  else
+    fail "test_shards ${value} exits 2 with the exact message (status=${status}: $(head -n 1 "${WORK}/shards-bad-${name}-err"))"
+  fi
+done
+for value in 1 2 8; do
+  mk_shards "ok${value}" "${value}"
+  status=0
+  "${PY}" "${RENDER}" --root "${WORK}/shards-ok${value}" --out "${WORK}/shards-ok${value}-out" \
+    >/dev/null 2>&1 || status=$?
+  if [ "${status}" -eq 0 ] && [ -f "${WORK}/shards-ok${value}-out/pr.yml" ]; then
+    pass "test_shards ${value} renders"
+  else
+    fail "test_shards ${value} renders (status=${status})"
+  fi
+done
+
+echo "# test_shards: absent and 1 leave the output untouched"
+"${PY}" "${RENDER}" --root "${FIXTURES}/single-module" --out "${WORK}/shards-base-out" >/dev/null 2>&1 || true
+if [ -f "${WORK}/shards-ok1-out/pr.yml" ] && diff -r "${WORK}/shards-base-out" "${WORK}/shards-ok1-out" >/dev/null; then
+  pass "test_shards 1 renders the same workflows as without the key"
+else
+  fail "test_shards 1 renders the same workflows as without the key"
+fi
+if [ -f "${WORK}/shards-base-out/pr.yml" ] && ! grep -rq 'test_shards' "${WORK}/shards-base-out"; then
+  pass "workflows without the key never mention test_shards"
+else
+  fail "workflows without the key never mention test_shards"
+fi
+for fx in four-modules single-module no-restricted promote sentry; do
+  "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/noshards-${fx}" >/dev/null 2>&1 || true
+  if [ -f "${WORK}/noshards-${fx}/pr.yml" ] && ! grep -rq 'test_shards' "${WORK}/noshards-${fx}"; then
+    pass "${fx} renders no test_shards"
+  else
+    fail "${fx} renders no test_shards"
+  fi
+done
+for fx in four-modules single-module no-restricted; do
+  if (cd "${WORK}/noshards-${fx}" && cksum pr.yml main.yml build.yml deploy.yml) | cmp -s - "${HERE}/golden/${fx}.cksum"; then
+    pass "${fx} without test_shards still matches the golden checksums"
+  else
+    fail "${fx} without test_shards still matches the golden checksums"
+  fi
+done
+
+echo "# test_shards: fixture with 4 shards matches the golden"
+"${PY}" "${RENDER}" --root "${FIXTURES}/test-shards" --out "${WORK}/shards-fx" >/dev/null 2>&1 || true
+if [ -f "${WORK}/shards-fx/pr.yml" ] && (cd "${WORK}/shards-fx" && cksum pr.yml build.yml) | cmp -s - "${HERE}/golden/test-shards.cksum"; then
+  pass "test-shards pr.yml and build.yml match the golden checksums"
+else
+  fail "test-shards pr.yml and build.yml match the golden checksums"
+fi
+if [ -f "${WORK}/shards-fx/pr.yml" ] && [ "$(grep -c 'test_shards' "${WORK}/shards-fx/pr.yml")" -eq 1 ] && grep -qx '      test_shards: 4' "${WORK}/shards-fx/pr.yml"; then
+  pass "pr.yml passes test_shards: 4 only to the module that declares it"
+else
+  fail "pr.yml passes test_shards: 4 only to the module that declares it"
+fi
+if "${PY}" -c '
+import sys
+lines = open(sys.argv[1]).read().split("\n")
+core = next(n for n, l in enumerate(lines) if l == "  core-code:")
+end = next((n for n in range(core + 1, len(lines)) if lines[n].startswith("  ") and not lines[n].startswith("   ")), len(lines))
+sys.exit(0 if "      test_shards: 4" in lines[core:end] else 1)' "${WORK}/shards-fx/pr.yml"; then
+  pass "test_shards: 4 sits in the core-code job of pr.yml"
+else
+  fail "test_shards: 4 sits in the core-code job of pr.yml"
+fi
+want="      test_shards: \${{ fromJSON('{\"core\":4}')[needs.target.outputs.module] || 1 }}"
+if [ -f "${WORK}/shards-fx/build.yml" ] && grep -cxF -- "${want}" "${WORK}/shards-fx/build.yml" | grep -qx 1; then
+  pass "build.yml passes the test_shards map listing only core"
+else
+  fail "build.yml passes the test_shards map listing only core"
+fi
+if [ -f "${WORK}/shards-fx/main.yml" ] && ! grep -q 'test_shards' "${WORK}/shards-fx/main.yml" "${WORK}/shards-fx/deploy.yml"; then
+  pass "main.yml and deploy.yml carry no test_shards"
+else
+  fail "main.yml and deploy.yml carry no test_shards"
+fi
+
+echo "# test_shards: the reusable build.yml and code.yml take it"
+if "${PY}" -c '
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+i = d[True]["workflow_call"]["inputs"]["test_shards"]
+ok = i.get("type") == "number" and i.get("default") == 1 and not i.get("required")
+fwd = [j for j in d["jobs"].values() if str(j.get("uses", "")).endswith("/code.yml@v4") and (j.get("with") or {}).get("test_shards") == "${{ inputs.test_shards }}"]
+sys.exit(0 if ok and fwd else 1)' "${ROOT}/.github/workflows/build.yml"; then
+  pass "build.yml has input test_shards (number, default 1) forwarded to code.yml"
+else
+  fail "build.yml has input test_shards (number, default 1) forwarded to code.yml"
+fi
+if "${PY}" -c '
+import json, sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+i = d[True]["workflow_call"]["inputs"]["test_shards"]
+ok = i.get("type") == "number" and i.get("default") == 1 and not i.get("required")
+j = d["jobs"]["test"]
+name = j["name"]
+table = j["strategy"]["matrix"]["shard"]
+env = j["env"]
+checks = [
+    ok,
+    j["strategy"].get("fail-fast") is False,
+    "inputs.test_shards > 1" in name and "format(" in name and "matrix.shard" in name and "|| '"'"'test'"'"'" in name,
+    table.endswith(")[format('"'"'{0}'"'"', inputs.test_shards)] }}") and "inputs.test_shards - 1" not in table,
+    json.loads(table.split("fromJSON('"'"'", 1)[1].split("'"'"')", 1)[0]) == {str(n): list(range(1, n + 1)) for n in range(1, 9)},
+    env.get("SHARD_INDEX") == "${{ matrix.shard }}",
+    env.get("SHARD_TOTAL") == "${{ inputs.test_shards }}",
+]
+sys.exit(0 if all(checks) else 1)' "${ROOT}/.github/workflows/code.yml"; then
+  pass "code.yml has input test_shards, the shard matrix table, the job name expression and SHARD_INDEX/SHARD_TOTAL"
+else
+  fail "code.yml has input test_shards, the shard matrix table, the job name expression and SHARD_INDEX/SHARD_TOTAL"
+fi
+if "${PY}" -c '
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+others = [k for k, j in d["jobs"].items() if k != "test" and ("strategy" in j or "${{" in str(j.get("name")))]
+sys.exit(0 if not others else 1)' "${ROOT}/.github/workflows/code.yml"; then
+  pass "code.yml keeps strategy and name expressions only in the test job"
+else
+  fail "code.yml keeps strategy and name expressions only in the test job"
+fi
+
 echo "# runners: without the key nothing changes"
 for fx in four-modules single-module no-restricted promote sentry; do
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/norunners-${fx}" >/dev/null 2>&1 || true

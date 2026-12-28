@@ -14,6 +14,7 @@ kind answers `false`, and an error answers `false`, so the steps run.
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 
@@ -75,6 +76,21 @@ def conclusions(head):
     return state
 
 
+def step_green(state, prefix, step):
+    if state.get(f"{prefix} / {step}") == "success":
+        return True
+    shards = {}
+    pattern = re.compile(rf"^{re.escape(prefix)} / {re.escape(step)} \((\d+)/(\d+)\)$")
+    for name, conclusion in state.items():
+        match = pattern.match(name)
+        if match:
+            shards.setdefault(int(match.group(2)), {})[int(match.group(1))] = conclusion
+    return any(
+        len(done) == total and all(conclusion == "success" for conclusion in done.values())
+        for total, done in shards.items()
+    )
+
+
 def commit_blobs(commit):
     files = call(f"/repos/{REPOSITORY}/commits/{commit}").get("files") or []
     return {entry["filename"]: entry.get("sha") for entry in files}
@@ -103,7 +119,7 @@ def prove(sha, landed=None):
             continue
         state = conclusions(head)
         for step in steps:
-            proved[step] = proved[step] or state.get(f"{prefix} / {step}") == "success"
+            proved[step] = proved[step] or step_green(state, prefix, step)
         missing = [step for step in steps if not proved[step]]
         if missing:
             reasons.append(f"PR #{number} is not green on {', '.join(missing)}")

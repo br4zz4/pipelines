@@ -1,0 +1,7 @@
+{
+  "shared": [".github/"],
+  "modules": {
+    "core": {"code": {"test_shards": 4}},
+    "plain": {}
+  }
+}
