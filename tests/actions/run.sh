@@ -1316,7 +1316,10 @@ print("restricted_required=" + str(c["secrets"]["WARD_KEY_RESTRICTED"].get("requ
   uses=$(grep -c "secrets.WARD_KEY_RESTRICTED" "${DEPLOY_WORKFLOW}")
   guarded=$(grep "secrets.WARD_KEY_RESTRICTED" "${DEPLOY_WORKFLOW}" | grep -c "inputs.environment == 'production'")
   if [ "${uses}" -ge 6 ]; then ok "deploy reads WARD_KEY_RESTRICTED in preflight and every job"; else ko "deploy reads WARD_KEY_RESTRICTED in preflight and every job: ${uses}"; fi
-  if [ "${guarded}" -eq $(( uses - 1 )) ]; then ok "every job use is guarded by the production environment"; else ko "every job use is guarded by the production environment: ${guarded}/${uses}"; fi
+  if [ "${guarded}" -eq $(( uses - 2 )) ]; then ok "every job use is guarded by the production environment, except preflight and platform-deploy"; else ko "every job use is guarded by the production environment, except preflight and platform-deploy: ${guarded}/${uses}"; fi
+  unguarded=$(grep "secrets.WARD_KEY_RESTRICTED" "${DEPLOY_WORKFLOW}" | grep -vc "inputs.environment == 'production'")
+  platform_use=$(grep -c "restricted-key: \${{ secrets.WARD_KEY_RESTRICTED }}" "${DEPLOY_WORKFLOW}")
+  if [ "${unguarded}" -eq 2 ] && [ "${platform_use}" -eq 1 ]; then ok "platform-deploy reads the restricted key in every environment"; else ko "platform-deploy reads the restricted key in every environment: unguarded=${unguarded} platform=${platform_use}"; fi
 }
 
 deploy_optional_job() {
@@ -2188,7 +2191,7 @@ deploy_sentry_mark() {
   check_has "deploy declares sentry_org" "${d}" "sentry_org='' string False"
   check_has "deploy declares sentry_project" "${d}" "sentry_project='' string False"
   check_has "deploy declares sentry_url" "${d}" "sentry_url='' string False"
-  check_has "record keeps its steps and adds the sentry ones after" "${d}" "record_steps=record rollback promote checkout secrets sentry-release"
+  check_has "record keeps its steps and adds the sentry ones after" "${d}" "record_steps=record rollback promote checkout shared shared key secrets sentry-release"
   check_has "record step is unchanged" "${d}" "record_uses=br4zz4/pipelines/actions/record@v4"
   check_has "record step has no condition" "${d}" "record_if=None"
   check_has "rollback condition is unchanged" "${d}" "rollback_if=\${{ !cancelled() && inputs.rollback_of == '' && (needs.deployment.result == 'failure' || needs.migrate.result == 'failure' || needs.rollout.result == 'failure' || needs.verify.result == 'failure') }}"
@@ -2988,7 +2991,7 @@ build_workflow_shape() {
   build_dump
   d="${WORK}/build-dump"
   # assert
-  check_has "build declares the literal jobs" "${d}" "jobs=reuse-code reuse-infra code infra image release"
+  check_has "build declares the literal jobs" "${d}" "jobs=reuse-code reuse-infra code infra image platform release"
   check_has "build code needs reuse-code" "${d}" "code_needs=reuse-code"
   check_has "build infra needs reuse-infra" "${d}" "infra_needs=reuse-infra"
   if [ "$(grep '^code_needs=' "${d}" | cut -d= -f2)" != "$(grep '^infra_needs=' "${d}" | cut -d= -f2)" ]; then ok "build code and infra have different needs"; else ko "build code and infra have different needs: $(grep '_needs=' "${d}")"; fi
