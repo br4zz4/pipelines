@@ -299,6 +299,24 @@ def timeout_minutes(module, code_spec):
     return value
 
 
+MAX_TEST_SHARDS = 8
+
+
+def test_shards(module, code_spec):
+    if "test_shards" not in code_spec:
+        return 1
+    value = code_spec["test_shards"]
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_TEST_SHARDS:
+        raise RenderError(
+            f"test_shards: modules.{module}.code.test_shards must be an integer from 1 to {MAX_TEST_SHARDS}"
+        )
+    return value
+
+
+def custom_shards(project):
+    return {m["name"]: m["test_shards"] for m in project["modules"] if m["test_shards"] != 1}
+
+
 def custom_timeouts(project):
     return {m["name"]: m["timeout_minutes"] for m in project["modules"] if m["timeout_minutes"] != DEFAULT_TIMEOUT_MINUTES}
 
@@ -357,13 +375,14 @@ def load_project(root):
                 raise RenderError(f"modules.{name}.code.test_workers: must be an integer >= 1")
         validate_packages(name, code_spec.get("packages"))
         timeout = timeout_minutes(name, code_spec)
+        shards = test_shards(name, code_spec)
         code = code_spec.get("dir") or f"modules/{name}/code"
         infra = (spec.get("infra") or {}).get("dir") or f"modules/{name}/infra"
         cache = spec.get("cache")
         if cache not in (None, "local"):
             raise RenderError(f"modules.{name}.cache: must be omitted or \"local\", got {json.dumps(cache)}")
         result.append(
-            {"name": name, "services": services, "code": code, "infra": infra, "timeout_minutes": timeout, "cache": cache}
+            {"name": name, "services": services, "code": code, "infra": infra, "timeout_minutes": timeout, "test_shards": shards, "cache": cache}
         )
     return {
         "ns": ns,
@@ -459,6 +478,8 @@ def lane_job(project, module, side, ref):
         lines.append(f"      services: {services_value(module)}")
         if module["timeout_minutes"] != DEFAULT_TIMEOUT_MINUTES:
             lines.append(f"      timeout_minutes: {module['timeout_minutes']}")
+        if module["test_shards"] != 1:
+            lines.append(f"      test_shards: {module['test_shards']}")
     lines += runner_inputs(project)
     lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}"]
     return lines
@@ -653,6 +674,10 @@ def build_job(project, ref):
     if timeouts:
         table = json.dumps(timeouts, sort_keys=True, separators=(",", ":"))
         lines.append(f"      timeout_minutes: ${{{{ fromJSON('{table}')[{t}.module] || {DEFAULT_TIMEOUT_MINUTES} }}}}")
+    shards = custom_shards(project)
+    if shards:
+        table = json.dumps(shards, sort_keys=True, separators=(",", ":"))
+        lines.append(f"      test_shards: ${{{{ fromJSON('{table}')[{t}.module] || 1 }}}}")
     lines += sentry_inputs(project)
     lines += runner_inputs(project)
     lines += [

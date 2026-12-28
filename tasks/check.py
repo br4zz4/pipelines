@@ -296,7 +296,7 @@ def standard_problems(path):
         name = job.get("name")
         if not name:
             problems.append(f"{where}: job has no literal name")
-        elif "${{" in str(name):
+        elif "${{" in str(name) and not (origin == "code.yml" and job_id == "test"):
             problems.append(f"{where}: job name `{name}` contains an expression")
         needs_spec = job.get("needs") or []
         needed = {needs_spec} if isinstance(needs_spec, str) else set(needs_spec)
@@ -316,8 +316,8 @@ def standard_problems(path):
             and re.sub(r"\s+", "", str(job["environment"])) == PRODUCTION_ENVIRONMENT
         ):
             problems.append(f"{where}: job-level `environment:` is only allowed in the deploy.yml reusable, as the production-only expression")
-        if "matrix" in (job.get("strategy") or {}):
-            problems.append(f"{where}: `strategy.matrix` is not allowed")
+        if "matrix" in (job.get("strategy") or {}) and not (origin == "code.yml" and job_id == "test"):
+            problems.append(f"{where}: `strategy.matrix` is only allowed in the test job of code.yml")
         for index, step in enumerate(job.get("steps") or [], 1):
             label = step.get("name")
             if not label:
