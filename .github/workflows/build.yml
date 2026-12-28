@@ -80,8 +80,16 @@ on:
         required: false
         type: string
         default: '{}'
+      tenant:
+        description: Platform tenant of the project when `modules/<module>/platform/` exists; empty means the vault
+        required: false
+        type: string
+        default: ''
     secrets:
       WARD_KEY:
+        required: false
+      WARD_KEY_SHARED:
+        description: Key of the `shared` vault of brazza-tech/shared, read only when the repository belongs to the brazza-tech organization
         required: false
 
 permissions:
@@ -185,6 +193,18 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - name: shared
+        if: github.repository_owner == 'brazza-tech'
+        uses: brazza-tech/shared@v1
+      - name: shared key
+        if: github.repository_owner == 'brazza-tech'
+        env:
+          SHARED_KEY: ${{ secrets.WARD_KEY_SHARED }}
+        run: |
+          if [ -n "${SHARED_KEY}" ]; then
+            echo "::add-mask::${SHARED_KEY}"
+            echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
+          fi
       - name: image
         uses: br4zz4/pipelines/actions/step@v4
         with:
@@ -198,10 +218,60 @@ jobs:
           scopes: ${{ inputs.vault }}:secrets.${{ inputs.module }}.infra.staging
           tag: ${{ inputs.tag }}
           sentry-release: ${{ inputs.sentry_org != '' && format('{0}@{1}', inputs.sentry_project, inputs.tag) || '' }}
-  release:
-    name: release
+  platform:
+    name: platform
     needs: image
     if: ${{ !failure() && !cancelled() && needs.image.result == 'success' }}
+    runs-on: ${{ fromJSON(inputs.runners).build || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: present
+        id: present
+        env:
+          MODULE: ${{ inputs.module }}
+        run: |
+          if [ -d "modules/${MODULE}/platform" ]; then
+            echo "value=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "value=false" >> "${GITHUB_OUTPUT}"
+          fi
+      - name: shared
+        if: steps.present.outputs.value == 'true' && github.repository_owner == 'brazza-tech'
+        uses: brazza-tech/shared@v1
+      - name: shared key
+        if: steps.present.outputs.value == 'true' && github.repository_owner == 'brazza-tech'
+        env:
+          SHARED_KEY: ${{ secrets.WARD_KEY_SHARED }}
+        run: |
+          if [ -n "${SHARED_KEY}" ]; then
+            echo "::add-mask::${SHARED_KEY}"
+            echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
+          fi
+      - name: secrets
+        if: steps.present.outputs.value == 'true'
+        uses: br4zz4/setup-ward@v1
+        with:
+          vault: ${{ inputs.vault }}
+          key: ${{ secrets.WARD_KEY }}
+          scopes: ${{ inputs.vault }}:secrets.${{ inputs.module }}.infra.staging
+      - name: publish
+        if: steps.present.outputs.value == 'true'
+        uses: br4zz4/pipelines/actions/platform-publish@v4
+        with:
+          tenant: ${{ inputs.tenant != '' && inputs.tenant || inputs.vault }}
+          module: ${{ inputs.module }}
+          release: ${{ inputs.tag }}
+  release:
+    name: release
+    needs: [ image, platform ]
+    if: ${{ !failure() && !cancelled() && needs.image.result == 'success' && needs.platform.result == 'success' }}
     runs-on: ${{ fromJSON(inputs.runners).release || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
