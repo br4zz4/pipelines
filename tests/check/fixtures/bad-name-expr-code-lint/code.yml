@@ -1,9 +1,0 @@
-name: code
-on: push
-jobs:
-  lint:
-    name: ${{ inputs.x }}
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    steps:
-      - name: Lint
-        run: make lint
