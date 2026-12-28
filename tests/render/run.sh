@@ -875,7 +875,7 @@ else
   fail "build.yml has input test_shards (number, default 1) forwarded to code.yml"
 fi
 if "${PY}" -c '
-import sys, yaml
+import json, sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
 i = d[True]["workflow_call"]["inputs"]["test_shards"]
 ok = i.get("type") == "number" and i.get("default") == 1 and not i.get("required")
@@ -887,8 +887,8 @@ checks = [
     ok,
     j["strategy"].get("fail-fast") is False,
     "inputs.test_shards > 1" in name and "format(" in name and "matrix.shard" in name and "|| '"'"'test'"'"'" in name,
-    "fromJSON(" in table and "[inputs.test_shards - 1]" in table,
-    "[1,2,3,4,5,6,7,8]" in table and table.count("[") >= 9,
+    table.endswith(")[format('"'"'{0}'"'"', inputs.test_shards)] }}") and "inputs.test_shards - 1" not in table,
+    json.loads(table.split("fromJSON('"'"'", 1)[1].split("'"'"')", 1)[0]) == {str(n): list(range(1, n + 1)) for n in range(1, 9)},
     env.get("SHARD_INDEX") == "${{ matrix.shard }}",
     env.get("SHARD_TOTAL") == "${{ inputs.test_shards }}",
 ]
