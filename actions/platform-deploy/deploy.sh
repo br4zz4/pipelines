@@ -8,7 +8,7 @@
 #   wait        Kustomization <module>-<env> in tenant-<tenant> Ready on the digest of the artifact
 #
 # Environment: TENANT, MODULE, RELEASE, ENVIRONMENT, VAULT, IMAGE (optional), REGISTRY,
-# TIMEOUT, POLL_INTERVAL (default 5), REGISTRY_USER and REGISTRY_PASSWORD (optional).
+# TIMEOUT, POLL_INTERVAL (default 5), REGISTRY_USER and REGISTRY_PASSWORD or REGISTRY_TOKEN (optional).
 set -eu
 
 TENANT="${TENANT:?TENANT is not set}"
@@ -53,8 +53,9 @@ esac
 } > "${KUBECONFIG}"
 unset TOKEN CA SERVER
 
-if [ -n "${REGISTRY_USER:-}" ] && [ -n "${REGISTRY_PASSWORD:-}" ]; then
-  printf '%s' "${REGISTRY_PASSWORD}" | crane auth login "${REGISTRY}" -u "${REGISTRY_USER}" --password-stdin
+REGISTRY_SECRET="${REGISTRY_PASSWORD:-${REGISTRY_TOKEN:-}}"
+if [ -n "${REGISTRY_USER:-}" ] && [ -n "${REGISTRY_SECRET}" ]; then
+  printf '%s' "${REGISTRY_SECRET}" | crane auth login "${REGISTRY}" -u "${REGISTRY_USER}" --password-stdin
 fi
 
 TARGET_NS="$(kubectl -n "${TENANT_NS}" get kustomization "${KUSTOMIZATION}" -o jsonpath='{.spec.targetNamespace}')"

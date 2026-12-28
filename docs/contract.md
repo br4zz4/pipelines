@@ -88,7 +88,7 @@ secrets:
 - **Build.** The `platform` job of `build.yml` runs after `image` and before `release`, only when `modules/<m>/platform/` exists:
   `actions/platform-publish` pins the digest of `registry.brazza.tech/<image>:<release>` in every overlay
   (`kustomize edit set image`, on a copy) and pushes `registry.brazza.tech/<tenant>/<m>/manifests:<release>` with `flux push artifact`.
-  Registry credentials (`REGISTRY_USER`, `REGISTRY_PASSWORD`) come from `<ns>:secrets.<m>.infra.staging`.
+  Registry credentials (`REGISTRY_USER` with `REGISTRY_PASSWORD` or `REGISTRY_TOKEN`) come from `<ns>:secrets.<m>.infra.staging`.
 - **Deploy.** The `deployment` job of `deploy.yml` runs `actions/platform-deploy` before the `deployment` hook, in staging and
   in production: it reads `ci.platform.PLATFORM_TOKEN`, `PLATFORM_CA` and `PLATFORM_SERVER` from `<ns>::restricted`, writes a
   `0600` kubeconfig that is removed when the step ends, applies `secrets.yaml`, moves the tag `<environment>` of the images

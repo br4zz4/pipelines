@@ -5,7 +5,7 @@
 # `kustomize edit set image` on a copy, so the working tree stays clean.
 #
 # Environment: TENANT, MODULE, RELEASE, IMAGE (optional), REGISTRY, SOURCE, REVISION,
-# REGISTRY_USER and REGISTRY_PASSWORD (optional, read from the ward scope of the job).
+# REGISTRY_USER and REGISTRY_PASSWORD or REGISTRY_TOKEN (optional, read from the ward scope of the job).
 set -eu
 
 TENANT="${TENANT:?TENANT is not set}"
@@ -21,8 +21,9 @@ ARTIFACT="${REGISTRY}/${TENANT}/${MODULE}/manifests"
 
 [ -d "${PLATFORM_DIR}" ] || { echo "::error::missing ${PLATFORM_DIR}"; exit 1; }
 
-if [ -n "${REGISTRY_USER:-}" ] && [ -n "${REGISTRY_PASSWORD:-}" ]; then
-  printf '%s' "${REGISTRY_PASSWORD}" | crane auth login "${REGISTRY}" -u "${REGISTRY_USER}" --password-stdin
+REGISTRY_SECRET="${REGISTRY_PASSWORD:-${REGISTRY_TOKEN:-}}"
+if [ -n "${REGISTRY_USER:-}" ] && [ -n "${REGISTRY_SECRET}" ]; then
+  printf '%s' "${REGISTRY_SECRET}" | crane auth login "${REGISTRY}" -u "${REGISTRY_USER}" --password-stdin
 fi
 
 WORK="$(mktemp -d)"
