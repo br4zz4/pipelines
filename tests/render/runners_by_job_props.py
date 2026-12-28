@@ -26,7 +26,8 @@ GENERATED = {
     "check-main": "gate",
     "release-start": "release",
 }
-TOKEN = re.compile(r"\s*(fromJSON\(inputs\.[A-Za-z0-9_]+\)|\.[A-Za-z0-9_-]+|\['[^']*'\]|'[^']*'|\|\|)")
+TOKEN = re.compile(r"\s*(fromJSON\(inputs\.[A-Za-z0-9_]+\)|needs\.[A-Za-z0-9_.-]+|\.[A-Za-z0-9_-]+|\['[^']*'\]|'[^']*'|\|\||&&|==|\(|\))")
+PLATFORM_DEFAULT = "brazza-deploy"
 
 
 def load(path):
@@ -39,9 +40,10 @@ def declared(fixture):
         return json.load(handle).get("runners")
 
 
-def resolve(runners, key):
+def resolve(runners, key, platform="false"):
     runners = runners or {}
-    return runners.get(key) or runners.get("*") or DEFAULT_LABEL
+    fallback = PLATFORM_DEFAULT if key == "deployment" and platform == "true" else DEFAULT_LABEL
+    return runners.get(key) or runners.get("*") or fallback
 
 
 def tokens(text):
@@ -68,23 +70,44 @@ def evaluate(text, env):
         state["i"] += 1
         return items[state["i"] - 1]
 
-    def atom():
+    def primary():
         item = take()
+        if item == "(":
+            value = either()
+            take()
+            return value
         if item.startswith("fromJSON("):
             name = item[len("fromJSON(inputs."):-1]
             value = json.loads(env.get(name, "") or "null")
-            if peek() is not None and peek() != "||":
+            if peek() is not None and (peek().startswith(".") or peek().startswith("[")):
                 accessor = take()
                 key = accessor[2:-2] if accessor.startswith("[") else accessor[1:]
                 return (value or {}).get(key)
             return value
+        if item.startswith("needs."):
+            return env.get(item)
         return item[1:-1]
 
+    def equality():
+        value = primary()
+        if peek() == "==":
+            take()
+            return value == primary()
+        return value
+
+    def conjunction():
+        value = equality()
+        while peek() == "&&":
+            take()
+            right = equality()
+            value = right if value else value
+        return value
+
     def either():
-        value = atom()
+        value = conjunction()
         while peek() == "||":
             take()
-            right = atom()
+            right = conjunction()
             value = value if value else right
         return value
 
@@ -99,7 +122,10 @@ def strip(value):
 
 
 def canonical(key):
-    return f"fromJSON(inputs.runners).{key} || fromJSON(inputs.runners)['*'] || '{DEFAULT_LABEL}'"
+    tail = f"'{DEFAULT_LABEL}'"
+    if key == "deployment":
+        tail = f"(needs.preflight.outputs.platform == 'true' && '{PLATFORM_DEFAULT}' || '{DEFAULT_LABEL}')"
+    return f"fromJSON(inputs.runners).{key} || fromJSON(inputs.runners)['*'] || {tail}"
 
 
 def calls(out, fixture):
@@ -182,10 +208,12 @@ def reusables(workflows, fixture):
             if body is None or body != canonical(key):
                 problems.append(f"{name}.yml#{job_id}: runs-on {runs_on!r}, expected '${{{{ {canonical(key)} }}}}'")
                 continue
-            got = evaluate(body, env)
-            want = resolve(runners, key)
-            if got != want:
-                problems.append(f"{name}.yml#{job_id}: evaluates to {got!r}, expected {want!r}")
+            for platform in ("true", "false"):
+                env["needs.preflight.outputs.platform"] = platform
+                got = evaluate(body, env)
+                want = resolve(runners, key, platform)
+                if got != want:
+                    problems.append(f"{name}.yml#{job_id} with platform={platform}: evaluates to {got!r}, expected {want!r}")
     forwarded = [job for job in load(os.path.join(workflows, "build.yml"))["jobs"].values() if re.search(r"/(code|infra)\.yml@", str(job.get("uses", "")))]
     if len(forwarded) != 2 or any((job.get("with") or {}).get("runners") != "${{ inputs.runners }}" for job in forwarded):
         problems.append("build.yml: does not forward runners: ${{ inputs.runners }} to code.yml and infra.yml")
@@ -205,10 +233,12 @@ def production(workflows, fixture):
         env["environment"] = environment
         for job_id in DEPLOY_JOBS:
             body = strip(jobs[job_id]["runs-on"]) or ""
-            got = evaluate(body, env) if body == canonical(job_id) else None
-            want = resolve(runners, job_id)
-            if got != want:
-                problems.append(f"deploy.yml#{job_id} in {environment}: {got!r}, expected {want!r}")
+            for platform in ("true", "false"):
+                env["needs.preflight.outputs.platform"] = platform
+                got = evaluate(body, env) if body == canonical(job_id) else None
+                want = resolve(runners, job_id, platform)
+                if got != want:
+                    problems.append(f"deploy.yml#{job_id} in {environment} with platform={platform}: {got!r}, expected {want!r}")
     print("\n".join(problems))
     return 1 if problems else 0
 

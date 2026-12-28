@@ -36,6 +36,16 @@ _Avoid_: apt packages, dependencies, native libs
 The runner label one job runs on, chosen by the project in `.github/modules.json` (`runners`) by the job's name; the same job takes the same label in every workflow and environment it runs in (a production Deploy included), and the `*` key covers every job the project did not name. The pipeline knows jobs, never machine sizes: the size lives in the label the project picks.
 _Avoid_: runner size, runner profile, production runner, fallback runner, runner tier
 
+### Platform
+
+**Tenant**:
+A project registered in the platform cluster (`gitops/tenants/<tenant>.yaml` of brazza-tech/platform), owner of the namespace `tenant-<tenant>` and of the registry path `registry.brazza.tech/<tenant>/`; the pipeline reaches the cluster only as the tenant's `deployer`, and the tenant defaults to the project's ward namespace.
+_Avoid_: customer, account, project (for the registry entry)
+
+**Platform manifests**:
+The OCI artifact `registry.brazza.tech/<tenant>/<module>/manifests:<release>` that `actions/platform-publish` builds from `modules/<module>/platform/`, with the digest of each image pinned; the cluster reconciles the tag of the environment (`staging`, `production`) and `actions/platform-deploy` moves that tag, together with the image's, to a release.
+_Avoid_: helm chart, bundle, deploy package
+
 ### Workflows
 
 **Check**:

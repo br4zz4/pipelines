@@ -63,6 +63,46 @@ project namespace `<ns>` is read from `.ward/config.yaml`; the GitHub secrets ar
 `WARD_KEY_<NS>` and `WARD_KEY_<NS>_RESTRICTED` with `<NS>` upper-cased the way
 ward derives it (`has_warranty` → `WARD_KEY_HAS_WARRANTY`).
 
+## Platform — v5
+
+A module with `modules/<m>/platform/` is deployed to the platform cluster by the pipeline itself; a module without it
+keeps the v4 track untouched. The tenant is the ward namespace `<ns>`, or the `tenant` input of `build.yml` and `deploy.yml`
+when it differs.
+
+```
+modules/<m>/platform/base/kustomization.yaml          images named registry.brazza.tech/<image>, no tag
+modules/<m>/platform/{staging,production}/kustomization.yaml   one overlay per environment of the project
+modules/<m>/platform/secrets.yaml                     optional
+```
+
+```yaml
+secrets:
+  - name: <secret>
+    keys:
+      <ENV_VAR>: <vault>:<path>
+```
+
+- `<vault>` is `<ns>`, `<ns>::restricted` or `shared`; a reference without a vault uses `<ns>`. `{env}` in the path becomes
+  the environment (`staging`, `production`). The values are read with `ward get` and applied as `Opaque` Secrets in the
+  namespace the Kustomization targets, through the stdin of `kubectl apply`: never in argv or in the log.
+- **Build.** The `platform` job of `build.yml` runs after `image` and before `release`, only when `modules/<m>/platform/` exists:
+  `actions/platform-publish` pins the digest of `registry.brazza.tech/<image>:<release>` in every overlay
+  (`kustomize edit set image`, on a copy) and pushes `registry.brazza.tech/<tenant>/<m>/manifests:<release>` with `flux push artifact`.
+  Registry credentials (`REGISTRY_USER`, `REGISTRY_PASSWORD`) come from `<ns>:secrets.<m>.infra.staging`.
+- **Deploy.** The `deployment` job of `deploy.yml` runs `actions/platform-deploy` before the `deployment` hook, in staging and
+  in production: it reads `ci.platform.PLATFORM_TOKEN`, `PLATFORM_CA` and `PLATFORM_SERVER` from `<ns>::restricted`, writes a
+  `0600` kubeconfig that is removed when the step ends, applies `secrets.yaml`, moves the tag `<environment>` of the images
+  and of the manifests artifact to `<release>` with `crane tag`, and waits (`timeout`, default 600 s) until the Kustomization
+  `<m>-<environment>` of `tenant-<tenant>` is Ready on the digest of that artifact. Because it needs the restricted vault, the
+  caller passes `WARD_KEY_RESTRICTED` in every environment for such a module.
+- **Rollback.** A rollback is the same deploy of the earlier release, so the image tag and the manifests tag move back together.
+- **Runner.** The `deployment` job of a module with `platform/` runs on `brazza-deploy` unless `runners` names `deployment` or `*`.
+- **Shared vault.** When `github.repository_owner == 'brazza-tech'`, the jobs of `build.yml` (`image`, `platform`) and of
+  `deploy.yml` run `brazza-tech/shared@v1` (exports `WARD_SHARED_DIR`) and export `WARD_KEY_SHARED` from the optional secret of the same
+  name, so `.ward/config.yaml` may list the `shared` vault at `$WARD_SHARED_DIR/.ward/vaults/shared`. A repository of another
+  organization runs without it.
+- The tools `flux`, `crane`, `kustomize` and `kubectl` are installed when the runner lacks them.
+
 ## Hooks — a closed vocabulary
 
 | side | hook | job (GitHub UI) | ward environment |
