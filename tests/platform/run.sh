@@ -368,6 +368,62 @@ deploy_explicit_image() {
   check_lacks "explicit images skip the render" "${CALLS}/kustomize" "kustomize build"
 }
 
+registry_login() {
+  # arrange
+  for script in publish deploy; do
+    p="$(mkproject)"
+    newcalls
+    # act
+    run_${script} "${p}" REGISTRY_USER=robot REGISTRY_TOKEN=tok-REGISTRY-0006
+    # assert
+    check_status "${script} with REGISTRY_TOKEN exits 0" "${status}" 0
+    check_has "${script} logs in with the user and the token from stdin" "${CALLS}/crane" "crane auth login registry.brazza.tech -u robot --password-stdin"
+    check_has "${script} sends the token through stdin" "${CALLS}/crane-stdin" "tok-REGISTRY-0006"
+    check_lacks "${script} never puts the token in argv" "${CALLS}/crane" "tok-REGISTRY-0006"
+    check_lacks "${script} never logs the token" "${WORK}/both" "tok-REGISTRY-0006"
+
+    # arrange
+    p="$(mkproject)"
+    newcalls
+    # act
+    run_${script} "${p}" REGISTRY_USER=robot REGISTRY_PASSWORD=pw-REGISTRY-0007
+    # assert
+    check_status "${script} with REGISTRY_PASSWORD exits 0" "${status}" 0
+    check_has "${script} logs in with REGISTRY_PASSWORD" "${CALLS}/crane" "crane auth login registry.brazza.tech -u robot --password-stdin"
+    check_has "${script} sends the password through stdin" "${CALLS}/crane-stdin" "pw-REGISTRY-0007"
+    check_lacks "${script} never puts the password in argv" "${CALLS}/crane" "pw-REGISTRY-0007"
+
+    # arrange
+    p="$(mkproject)"
+    newcalls
+    # act
+    run_${script} "${p}" REGISTRY_USER=robot REGISTRY_PASSWORD=pw-REGISTRY-0007 REGISTRY_TOKEN=tok-REGISTRY-0006
+    # assert
+    check_status "${script} with both credentials exits 0" "${status}" 0
+    check_has "${script} prefers REGISTRY_PASSWORD" "${CALLS}/crane-stdin" "pw-REGISTRY-0007"
+    check_lacks "${script} ignores REGISTRY_TOKEN when REGISTRY_PASSWORD is set" "${CALLS}/crane-stdin" "tok-REGISTRY-0006"
+    check_count "${script} logs in exactly once" "${CALLS}/crane" "crane auth login" 1
+
+    # arrange
+    p="$(mkproject)"
+    newcalls
+    # act
+    run_${script} "${p}"
+    # assert
+    check_status "${script} without credentials exits 0" "${status}" 0
+    check_lacks "${script} without credentials never logs in" "${CALLS}/crane" "crane auth"
+
+    # arrange
+    p="$(mkproject)"
+    newcalls
+    # act
+    run_${script} "${p}" REGISTRY_TOKEN=tok-REGISTRY-0006
+    # assert
+    check_status "${script} with a token and no user exits 0" "${status}" 0
+    check_lacks "${script} with a token and no user never logs in" "${CALLS}/crane" "crane auth"
+  done
+}
+
 workflow_dump() {
   "${PY}" -I -c 'import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
@@ -472,6 +528,7 @@ deploy_timeout
 deploy_incomplete_credentials
 deploy_rollback
 deploy_explicit_image
+registry_login
 workflows_shared
 deployment_runner
 action_wiring
