@@ -117,23 +117,6 @@ elif scenario in ("red", "other"):
     else:
         config["pull_files"]["10"] = [{"filename": "modules/core/code/a.rb", "sha": "blobother"}]
         config["checks"][head10] = green
-elif scenario.startswith("shard"):
-    config["range"] = [sha["pr10"], sha["docs"]]
-    commits[sha["pr10"]] = {"parents": ["p0"], "files": code10, "pulls": pr(10, head10)}
-    commits[sha["docs"]] = {"parents": [sha["pr10"]], "files": docs, "pulls": []}
-    config["pull_files"]["10"] = code10
-    base = {k: v for k, v in green.items() if k != "core / check / test"}
-    shards = {f"core / check / test ({i}/3)": "success" for i in (1, 2, 3)}
-    if scenario == "shard-missing":
-        del shards["core / check / test (2/3)"]
-    elif scenario == "shard-red":
-        shards["core / check / test (2/3)"] = "failure"
-    elif scenario == "shard-mixed":
-        shards = {"core / check / test (1/2)": "success", "core / check / test (2/3)": "success",
-                  "core / check / test (3/3)": "success"}
-    elif scenario == "shard-both":
-        shards["core / check / test"] = "failure"
-    config["checks"][head10] = dict(base, **shards)
 elif scenario == "error":
     config = {"fail": True}
 elif scenario == "infra":
@@ -239,40 +222,6 @@ write_config single
 STEPS="${CODE_STEPS}" SIDE_DIR="modules/core/code" BASE="" SHA="${SHA_PR10}"
 run_reuse
 check_all "empty base" true lint audit test
-
-echo "# sharded test job: every shard green proves the step"
-write_config shard-green
-STEPS="${CODE_STEPS}" SIDE_DIR="modules/core/code" BASE="core.2026-11-01.001" SHA="${SHA_DOCS}"
-run_reuse
-check_all "sharded green" true lint audit test
-
-echo "# sharded test job: a missing shard does not prove the step"
-write_config shard-missing
-run_reuse
-check "missing shard" test false
-check "missing shard" reuse false
-
-echo "# sharded test job: a red shard does not prove the step"
-write_config shard-red
-run_reuse
-check "red shard" test false
-check "red shard" reuse false
-
-echo "# sharded test job: mixed totals do not prove the step"
-write_config shard-mixed
-run_reuse
-check "mixed totals" test false
-check "mixed totals" reuse false
-
-echo "# sharded test job: a red plain name does not hide complete green shards"
-write_config shard-both
-run_reuse
-check "plain red and shards green" test true
-
-echo "# plain test name keeps working"
-write_config docs
-run_reuse
-check_all "plain name" true lint audit test
 
 echo
 echo "passed=${PASSED} failed=${FAILED}"

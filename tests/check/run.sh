@@ -76,15 +76,12 @@ expect_ok green-node24-actions
 expect_ok green-checkout-v4-only
 expect_ok green-node-above-limit
 expect_ok green-contents-write-allowed
-expect_ok green-matrix-code-test
 
 expect_violation bad-name-expr-job ci.yml 'ci.yml#core'
 expect_violation bad-name-expr-step ci.yml 'ci.yml#core'
 expect_violation bad-step-no-name ci.yml 'ci.yml#core'
 expect_violation bad-job-no-name ci.yml 'ci.yml#core'
 expect_violation bad-matrix ci.yml 'ci.yml#core'
-expect_violation bad-matrix-code-lint code.yml 'code.yml#lint.*only allowed in the test job of code.yml'
-expect_violation bad-name-expr-code-lint code.yml 'code.yml#lint'
 expect_violation bad-job-environment ci.yml 'ci.yml#core'
 expect_violation bad-deploy-environment-always deploy.yml 'deploy.yml#deploy'
 expect_violation bad-restricted-other-file ci.yml 'ci.yml'

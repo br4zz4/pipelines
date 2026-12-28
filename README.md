@@ -174,7 +174,6 @@ deploy (staging, tag push) ─► promote: regression ∥ e2e ─┬─► promo
 - **System packages** — `modules.<m>.code.packages` (hook → apt packages): installed with cache by the `packages` step before the hook; the cache is saved right after the install, before any project code runs.
 
 - **`TEST_WORKERS`** — every hook receives it (default 4, `modules.<m>.code.test_workers` in the registry; `1` = serial).
-- **`test_shards`** — `modules.<m>.code.test_shards` (1 to 8, default 1) runs the `test` job as parallel shards; each gets `SHARD_INDEX` and `SHARD_TOTAL`. The only `strategy.matrix` the pipelines allow, and only in the `test` job of `code.yml`.
 - **Timeout of the checks** — `lint`, `audit` and `test` of a module are cancelled after 5 minutes; `modules.<m>.code.timeout_minutes` (1 to 60) raises it, in the pull request and in the Build.
 
 - **`e2e`** — hook `run/e2e` (or `ci/checks/e2e.sh`): real tests against the Release URL, with the
