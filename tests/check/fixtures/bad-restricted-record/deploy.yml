@@ -1,0 +1,19 @@
+name: deploy
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+    secrets:
+      WARD_KEY_RESTRICTED:
+        required: false
+jobs:
+  record:
+    name: record
+    runs-on: ubuntu-24.04
+    env:
+      WARD_KEY_RESTRICTED: ${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}
+    steps:
+      - name: notify
+        run: make notify

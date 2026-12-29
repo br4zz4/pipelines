@@ -26,6 +26,6 @@
   },
   "runners": {
     "*": "brazza-nano",
-    "apply": "brazza-small"
+    "ship": "brazza-small"
   }
 }

@@ -31,6 +31,9 @@ inputs:
   diff-only:
     description: "'true' makes the test step run run/test.diff (mandatory, fails when missing) instead of run/test; other steps ignore it"
     default: 'false'
+  scrub-token:
+    description: "'true' drops the token the toolchain step leaves in the job environment, for a job whose token can write"
+    default: 'false'
   target-url:
     description: URL the e2e hook tests, exported to the hook as TARGET_URL
     default: ''
@@ -85,6 +88,13 @@ runs:
         working_directory: ${{ inputs.dir }}
         cache: ${{ steps.local-cache.outputs.enabled != 'true' && steps.missing.outputs.any == 'true' }}
         cache_save: ${{ github.ref_type != 'tag' }}
+
+    - name: scrub
+      if: steps.present.outputs.present == 'true' && inputs.scrub-token == 'true'
+      shell: bash
+      env:
+        TOKEN: ${{ github.token }}
+      run: sh "${{ github.action_path }}/scrub.sh"
 
     - name: cache
       id: cache

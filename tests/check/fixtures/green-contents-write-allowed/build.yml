@@ -17,6 +17,9 @@ jobs:
         run: echo ok
   image:
     name: image
+    permissions:
+      contents: write
+      actions: write
     needs: [ reuse ]
     if: ${{ !failure() && !cancelled() && needs.reuse.result == 'success' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -25,9 +28,6 @@ jobs:
         run: echo ok
   release:
     name: release
-    permissions:
-      contents: write
-      actions: write
     needs: image
     if: ${{ !failure() && !cancelled() && needs.image.result == 'success' }}
     runs-on: blacksmith-2vcpu-ubuntu-2404

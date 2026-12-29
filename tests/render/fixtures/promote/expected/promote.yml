@@ -15,22 +15,8 @@ permissions:
   deployments: write
   pull-requests: read
 jobs:
-  conform:
-    name: conform
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: conform
-        uses: br4zz4/pipelines/actions/conform@v6
-        with:
-          mode: check
-  target:
-    name: target
-    needs: conform
+  prepare:
+    name: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -41,6 +27,14 @@ jobs:
       services: ${{ steps.target.outputs.services }}
       release_url: ${{ steps.target.outputs.release_url }}
     steps:
+      - name: checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: conform
+        uses: br4zz4/pipelines/actions/conform@v6
+        with:
+          mode: check
       - name: target
         id: target
         uses: br4zz4/pipelines/actions/promote@v6
@@ -52,19 +46,19 @@ jobs:
           token: ${{ github.token }}
   promote:
     name: promote
-    needs: target
+    needs: prepare
     concurrency:
-      group: promote-${{ needs.target.outputs.module }}-${{ needs.target.outputs.tag }}
+      group: promote-${{ needs.prepare.outputs.module }}-${{ needs.prepare.outputs.tag }}
       cancel-in-progress: false
       queue: max
     uses: br4zz4/pipelines/.github/workflows/promote.yml@v6
     with:
-      module: ${{ needs.target.outputs.module }}
-      tag: ${{ needs.target.outputs.tag }}
-      code_dir: ${{ needs.target.outputs.code_dir }}
-      infra_dir: ${{ needs.target.outputs.infra_dir }}
-      services: ${{ needs.target.outputs.services }}
-      release_url: ${{ needs.target.outputs.release_url }}
+      module: ${{ needs.prepare.outputs.module }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      code_dir: ${{ needs.prepare.outputs.code_dir }}
+      infra_dir: ${{ needs.prepare.outputs.infra_dir }}
+      services: ${{ needs.prepare.outputs.services }}
+      release_url: ${{ needs.prepare.outputs.release_url }}
       max_per_day: 10
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}

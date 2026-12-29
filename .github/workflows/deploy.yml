@@ -303,5 +303,6 @@ jobs:
           dir: ${{ needs.prepare.outputs.infra_dir }}
           step: notify
           environment: ${{ inputs.environment }}
+          scrub-token: 'true'
           tag: ${{ needs.prepare.outputs.tag }}
           previous-tag: ${{ needs.prepare.outputs.previous }}

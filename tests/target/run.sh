@@ -160,6 +160,25 @@ check "custom dir" module events
 check "custom dir" code_dir modules/events/app
 check "custom dir" infra_dir modules/events/infra
 
+echo "# commit and timeout_minutes"
+new_repo
+run_target build/core.2026-11-21.001
+check "head commit" commit "$(git rev-parse HEAD)"
+check "default timeout" timeout_minutes 5
+python3 - <<'PY'
+import json
+
+with open(".github/modules.json", encoding="utf-8") as handle:
+    reg = json.load(handle)
+reg["modules"]["core"]["code"] = {"timeout_minutes": 30}
+with open(".github/modules.json", "w", encoding="utf-8") as handle:
+    json.dump(reg, handle)
+PY
+commit "timeout"
+run_target build/core.2026-11-21.001
+check "declared timeout" timeout_minutes 30
+check "declared timeout" commit "$(git rev-parse HEAD)"
+
 echo "# no release"
 new_repo
 touch_code one

@@ -171,7 +171,7 @@ jobs:
     name: notify
     needs: [ regression, e2e, promote ]
     if: ${{ always() }}
-    runs-on: ${{ fromJSON(inputs.runners).notify || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
+    runs-on: ${{ fromJSON(inputs.runners).record || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 5
     env:
       WARD_KEY: ${{ secrets.WARD_KEY }}

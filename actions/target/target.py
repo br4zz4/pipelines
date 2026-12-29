@@ -23,6 +23,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DETECT = os.path.join(os.path.dirname(HERE), "detect", "detect.py")
+DEFAULT_TIMEOUT_MINUTES = 5
 BUILD_TAG = re.compile(r"^build/([a-z][a-z0-9_]*)\.(\d{4}-\d{2}-\d{2})\.(\d{3,})$")
 RELEASE_TAG = re.compile(r"^([a-z][a-z0-9_]*)\.(\d{4}-\d{2}-\d{2})\.(\d{3,})$")
 
@@ -117,6 +118,10 @@ def main():
             code = infra = True
             reuse = False
     flag = lambda value: "true" if value else "false"
+    head = git("rev-parse", "HEAD")
+    if head.returncode != 0:
+        print(f"::error::could not read the commit of the build: {head.stderr.strip()}")
+        return 1
     summary(f"last release: {release or 'none'}; code={flag(code)} infra={flag(infra)}")
     emit(
         {
@@ -129,6 +134,8 @@ def main():
             "infra": flag(infra),
             "reuse": flag(reuse),
             "base": release,
+            "commit": head.stdout.strip(),
+            "timeout_minutes": (spec.get("code") or {}).get("timeout_minutes", DEFAULT_TIMEOUT_MINUTES),
         }
     )
     return 0

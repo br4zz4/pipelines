@@ -8,7 +8,7 @@ jobs:
     steps:
       - name: Conform
         run: make conform
-  gate:
+  check:
     name: gate
     if: ${{ !cancelled() }}
     needs: [conform]

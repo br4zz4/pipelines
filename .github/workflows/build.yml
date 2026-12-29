@@ -1,61 +1,13 @@
-# build — one release of one module: the checks of the sides changed since its last
-# release (minus what the merged pull request proved), the image, and the release
-# tag. Started by a build tag `build/<release tag>` pushed by the Split of main;
-# the release tag it publishes starts the staging deploy.
+# build — one release of one module: the checks the merged pull request did not prove, then
+# the image and the release tag. Started by a build tag `build/<release tag>` pushed by the
+# split of main; the release tag it publishes starts the staging deploy.
 #
-#   reuse / code  ─► code  : lint ∥ audit ∥ test ─┬─► image ─► release
-#   reuse / infra ─► infra : validate ∥ plan     ┘
+#   prepare ─► checks : lint ∥ audit ∥ test ∥ plan (only without proof) ─► image
 name: build
 
 on:
   workflow_call:
     inputs:
-      module:
-        description: Module name
-        required: true
-        type: string
-      tag:
-        description: Release tag the build publishes, `<module>.YYYY-MM-DD.NNN`
-        required: true
-        type: string
-      code_dir:
-        description: Directory of the code side
-        required: true
-        type: string
-      infra_dir:
-        description: Directory of the infra side
-        required: true
-        type: string
-      services:
-        description: Comma list of services the tests need (postgres, redis)
-        required: false
-        type: string
-        default: ''
-      code:
-        description: 'true runs the checks of the code side'
-        required: false
-        type: string
-        default: 'true'
-      infra:
-        description: 'true runs the checks of the infra side'
-        required: false
-        type: string
-        default: 'true'
-      reuse:
-        description: 'true lets the checks the merged pull request proved be skipped; false runs them all'
-        required: false
-        type: string
-        default: 'false'
-      base:
-        description: 'Last release tag of the module, the start of the range the reuse reads; empty reads only the commit of the run'
-        required: false
-        type: string
-        default: ''
-      timeout_minutes:
-        description: 'Minutes each of lint, audit and test may run before the job is cancelled, passed to code.yml'
-        required: false
-        type: number
-        default: 5
       runners:
         description: 'JSON object of runner labels by job (the "*" key covers every job not named); absent keeps ubuntu-24.04 (do not pass an empty string)'
         required: false
@@ -69,94 +21,98 @@ permissions:
   contents: read
 
 jobs:
-  reuse-code:
-    name: reuse / code
-    runs-on: ${{ fromJSON(inputs.runners).reuse || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
-    timeout-minutes: 5
+  prepare:
+    name: prepare
+    runs-on: ${{ fromJSON(inputs.runners).prepare || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
+    timeout-minutes: 10
     permissions:
       contents: read
       checks: read
       pull-requests: read
     outputs:
-      lint: ${{ steps.reuse.outputs.lint }}
-      audit: ${{ steps.reuse.outputs.audit }}
-      test: ${{ steps.reuse.outputs.test }}
+      module: ${{ steps.target.outputs.module }}
+      tag: ${{ steps.target.outputs.tag }}
+      code_dir: ${{ steps.target.outputs.code_dir }}
+      infra_dir: ${{ steps.target.outputs.infra_dir }}
+      services: ${{ steps.target.outputs.services }}
+      code: ${{ steps.target.outputs.code }}
+      infra: ${{ steps.target.outputs.infra }}
+      base: ${{ steps.target.outputs.base }}
+      commit: ${{ steps.target.outputs.commit }}
+      timeout_minutes: ${{ steps.target.outputs.timeout_minutes }}
+      skip_lint: ${{ steps.code.outputs.lint || 'false' }}
+      skip_audit: ${{ steps.code.outputs.audit || 'false' }}
+      skip_test: ${{ steps.code.outputs.test || 'false' }}
+      skip_plan: ${{ steps.infra.outputs.plan || 'false' }}
+      checks: ${{ (steps.target.outputs.code == 'true' && steps.code.outputs.reuse != 'true') || (steps.target.outputs.infra == 'true' && steps.infra.outputs.reuse != 'true') }}
     steps:
-      - name: reuse
-        id: reuse
+      - name: checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: conform
+        uses: br4zz4/pipelines/actions/conform@v6
+        with:
+          mode: check
+      - name: target
+        id: target
+        uses: br4zz4/pipelines/actions/target@v6
+      - name: code
+        id: code
+        if: steps.target.outputs.reuse == 'true' && steps.target.outputs.code == 'true'
         uses: br4zz4/pipelines/actions/reuse@v6
         with:
-          module: ${{ inputs.module }}
+          module: ${{ steps.target.outputs.module }}
           steps: lint,audit,test
-          check_prefix: ${{ inputs.module }} / code
-          base: ${{ inputs.base }}
-          side_dir: ${{ inputs.code_dir }}
+          check_prefix: ${{ steps.target.outputs.module }}
+          base: ${{ steps.target.outputs.base }}
+          side_dir: ${{ steps.target.outputs.code_dir }}
           token: ${{ github.token }}
-  reuse-infra:
-    name: reuse / infra
-    runs-on: ${{ fromJSON(inputs.runners).reuse || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      checks: read
-      pull-requests: read
-    outputs:
-      validate: ${{ steps.reuse.outputs.validate }}
-      plan: ${{ steps.reuse.outputs.plan }}
-    steps:
-      - name: reuse
-        id: reuse
+      - name: infra
+        id: infra
+        if: steps.target.outputs.reuse == 'true' && steps.target.outputs.infra == 'true'
         uses: br4zz4/pipelines/actions/reuse@v6
         with:
-          module: ${{ inputs.module }}
-          steps: validate,plan
-          check_prefix: ${{ inputs.module }} / infra
-          base: ${{ inputs.base }}
-          side_dir: ${{ inputs.infra_dir }}
+          module: ${{ steps.target.outputs.module }}
+          steps: plan
+          check_prefix: ${{ steps.target.outputs.module }}
+          base: ${{ steps.target.outputs.base }}
+          side_dir: ${{ steps.target.outputs.infra_dir }}
           token: ${{ github.token }}
-  code:
-    name: code
-    needs: reuse-code
-    if: ${{ inputs.code == 'true' }}
+  checks:
+    name: checks
+    needs: prepare
+    if: ${{ needs.prepare.outputs.checks == 'true' }}
     permissions:
       contents: read
       id-token: write
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v6
+    uses: br4zz4/pipelines/.github/workflows/checks.yml@v6
     with:
-      module: ${{ inputs.module }}
-      code_dir: ${{ inputs.code_dir }}
-      services: ${{ inputs.services }}
-      skip_lint: ${{ inputs.reuse == 'true' && needs.reuse-code.outputs.lint || 'false' }}
-      skip_audit: ${{ inputs.reuse == 'true' && needs.reuse-code.outputs.audit || 'false' }}
-      skip_test: ${{ inputs.reuse == 'true' && needs.reuse-code.outputs.test || 'false' }}
-      timeout_minutes: ${{ inputs.timeout_minutes }}
-      runners: ${{ inputs.runners }}
-    secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY }}
-  infra:
-    name: infra
-    needs: reuse-infra
-    if: ${{ inputs.infra == 'true' }}
-    permissions:
-      contents: read
-      id-token: write
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v6
-    with:
-      module: ${{ inputs.module }}
-      infra_dir: ${{ inputs.infra_dir }}
-      skip_validate: ${{ inputs.reuse == 'true' && needs.reuse-infra.outputs.validate || 'false' }}
-      skip_plan: ${{ inputs.reuse == 'true' && needs.reuse-infra.outputs.plan || 'false' }}
+      module: ${{ needs.prepare.outputs.module }}
+      code_dir: ${{ needs.prepare.outputs.code_dir }}
+      infra_dir: ${{ needs.prepare.outputs.infra_dir }}
+      services: ${{ needs.prepare.outputs.services }}
+      code: ${{ needs.prepare.outputs.code }}
+      infra: ${{ needs.prepare.outputs.infra }}
+      skip_lint: ${{ needs.prepare.outputs.skip_lint }}
+      skip_audit: ${{ needs.prepare.outputs.skip_audit }}
+      skip_test: ${{ needs.prepare.outputs.skip_test }}
+      skip_plan: ${{ needs.prepare.outputs.skip_plan }}
+      timeout_minutes: ${{ fromJSON(needs.prepare.outputs.timeout_minutes) }}
       runners: ${{ inputs.runners }}
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY }}
   image:
     name: image
-    needs: [ reuse-code, reuse-infra, code, infra ]
-    if: ${{ !failure() && !cancelled() && needs.reuse-code.result == 'success' && needs.reuse-infra.result == 'success' }}
-    runs-on: ${{ fromJSON(inputs.runners).build || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    needs: [ prepare, checks ]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.checks.result == 'success' || needs.checks.result == 'skipped') }}
+    runs-on: ${{ fromJSON(inputs.runners).image || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
+    timeout-minutes: 40
     permissions:
-      contents: read
+      contents: write
+      actions: write
       id-token: write
     env:
       WARD_KEY: ${{ secrets.WARD_KEY }}
@@ -164,38 +120,25 @@ jobs:
       - name: checkout
         uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           submodules: recursive
           persist-credentials: false
       - name: image
         uses: br4zz4/pipelines/actions/step@v6
+        timeout-minutes: 30
         with:
-          module: ${{ inputs.module }}
+          module: ${{ needs.prepare.outputs.module }}
           side: code
-          dir: ${{ inputs.code_dir }}
+          dir: ${{ needs.prepare.outputs.code_dir }}
           step: build
           environment: staging
-          tag: ${{ inputs.tag }}
-  release:
-    name: release
-    needs: image
-    if: ${{ !failure() && !cancelled() && needs.image.result == 'success' }}
-    runs-on: ${{ fromJSON(inputs.runners).release || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
-    timeout-minutes: 5
-    permissions:
-      contents: write
-      actions: write
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          submodules: recursive
-          persist-credentials: false
-      - name: stamp
-        id: stamp
+          tag: ${{ needs.prepare.outputs.tag }}
+          scrub-token: 'true'
+      - name: release
         uses: br4zz4/pipelines/actions/stamp@v6
         with:
-          tag: ${{ inputs.tag }}
-          build_tag: build/${{ inputs.tag }}
+          tag: ${{ needs.prepare.outputs.tag }}
+          build_tag: build/${{ needs.prepare.outputs.tag }}
           token: ${{ github.token }}
-          base: ${{ inputs.base }}
+          base: ${{ needs.prepare.outputs.base }}
+          commit: ${{ needs.prepare.outputs.commit }}

@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       timeout_minutes:
-        description: Minutes the deps job may run before it is cancelled
+        description: Minutes the warm job may run before it is cancelled
         required: false
         type: number
         default: 5
@@ -33,8 +33,8 @@ permissions:
   id-token: write
 
 jobs:
-  deps:
-    name: deps
+  warm:
+    name: warm
     runs-on: ${{ fromJSON(inputs.runners).warm || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     env:

@@ -1062,6 +1062,7 @@ deploy_record_job() {
   deploy_has "record checkout keeps no credential" "record.checkout.with.persist-credentials=False"
   deploy_has "notify runs actions/step" "record.notify.uses=br4zz4/pipelines/actions/step@v6"
   deploy_has "notify hook" "record.notify.with.step=notify"
+  deploy_has "notify scrubs the toolchain token of a job that can write" "record.notify.with.scrub-token=true"
   deploy_has "notify side" "record.notify.with.side=infra"
   deploy_has "notify dir" "record.notify.with.dir=\${{ needs.prepare.outputs.infra_dir }}"
   deploy_has "notify environment" "record.notify.with.environment=\${{ inputs.environment }}"
@@ -1879,9 +1880,9 @@ on = d.get(True, d.get("on"))
 i = on["workflow_call"]["inputs"].get("diff_only")
 print("MISSING" if i is None else str(i.get("type")) + " " + repr(i.get("default")) + " " + str(i.get("required", False)))'
   # act
-  got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/code.yml")"
+  got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/checks.yml")"
   # assert
-  if [ "${got}" = "string 'true' False" ]; then ok "code workflow declares diff_only default true"; else ko "code workflow declares diff_only default true: got '${got}'"; fi
+  if [ "${got}" = "string 'true' False" ]; then ok "checks workflow declares diff_only default true"; else ko "checks workflow declares diff_only default true: got '${got}'"; fi
 }
 
 code_workflow_test_step_passes_diff_only() {
@@ -1896,9 +1897,9 @@ for j in d["jobs"].values():
             out[w.get("step")] = w["diff-only"]
 print(repr(sorted(out.items())))'
   # act
-  got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/code.yml")"
+  got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/checks.yml")"
   # assert
-  if [ "${got}" = "[('test', '\${{ inputs.diff_only }}')]" ]; then ok "code workflow passes diff-only only to the test step"; else ko "code workflow passes diff-only only to the test step: got '${got}'"; fi
+  if [ "${got}" = "[('test', '\${{ inputs.diff_only }}')]" ]; then ok "checks workflow passes diff-only only to the test step"; else ko "checks workflow passes diff-only only to the test step: got '${got}'"; fi
 }
 
 hook_verify_writes_release_url() {
@@ -2287,7 +2288,7 @@ HOOK
 
 stamp_run() {
   stamp_status=0
-  (cd "${1}/work" && env PATH="${1}/bin:${PATH}" FAKE_DIR="${1}" GITHUB_OUTPUT="${1}/gh" TAG_INPUT="core.2026-01-01.001" GH_TOKEN="${STAMP_TOKEN-tok}" HEAL_BASE="${STAMP_BASE-}" GITHUB_REPOSITORY="${STAMP_REPO}" ${2:+BUILD_TAG="${2}"} sh "${STAMP}") >"${1}/out" 2>"${1}/err" || stamp_status=$?
+  (cd "${1}/work" && env PATH="${1}/bin:${PATH}" FAKE_DIR="${1}" GITHUB_OUTPUT="${1}/gh" TAG_INPUT="core.2026-01-01.001" GH_TOKEN="${STAMP_TOKEN-tok}" HEAL_BASE="${STAMP_BASE-}" GITHUB_REPOSITORY="${STAMP_REPO}" COMMIT="${STAMP_COMMIT-$(git rev-parse HEAD)}" ${2:+BUILD_TAG="${2}"} sh "${STAMP}") >"${1}/out" 2>"${1}/err" || stamp_status=$?
 }
 
 stamp_remote_has() {
@@ -2322,7 +2323,7 @@ stamp_empty_build_tag_keeps_it() {
   t="$(stamp_repo empty)"
   # act
   stamp_status=0
-  (cd "${t}/work" && env PATH="${t}/bin:${PATH}" FAKE_DIR="${t}" GITHUB_OUTPUT="${t}/gh" TAG_INPUT="core.2026-01-01.001" GH_TOKEN=tok BUILD_TAG="" GITHUB_REPOSITORY="${STAMP_REPO}" sh "${STAMP}") >"${t}/out" 2>"${t}/err" || stamp_status=$?
+  (cd "${t}/work" && env PATH="${t}/bin:${PATH}" FAKE_DIR="${t}" GITHUB_OUTPUT="${t}/gh" TAG_INPUT="core.2026-01-01.001" GH_TOKEN=tok BUILD_TAG="" GITHUB_REPOSITORY="${STAMP_REPO}" COMMIT="$(git rev-parse HEAD)" sh "${STAMP}") >"${t}/out" 2>"${t}/err" || stamp_status=$?
   # assert
   check_status "stamp with empty BUILD_TAG exits 0" "${stamp_status}" 0
   if stamp_remote_has "${t}" "build/core.2026-01-01.001"; then ok "stamp with empty BUILD_TAG leaves the build tag"; else ko "stamp with empty BUILD_TAG leaves the build tag"; fi
@@ -2339,6 +2340,74 @@ stamp_delete_failure_warns() {
   check_has "stamp warns when the build tag cannot be deleted" "${t}/out" "::warning::could not delete build/core.2026-01-01.001"
   if stamp_remote_has "${t}" "core.2026-01-01.001"; then ok "stamp keeps the release tag when the delete fails"; else ko "stamp keeps the release tag when the delete fails"; fi
   check_lacks "stamp delete failure is not an error" "${t}/out" "::error::"
+}
+
+stamp_publishes_the_commit_not_head() {
+  # arrange
+  t="$(stamp_repo commit)"
+  want="$(git -C "${t}/work" rev-parse HEAD)"
+  git -C "${t}/work" commit -q --allow-empty -m "made by the build hook"
+  STAMP_COMMIT="${want}"
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  unset STAMP_COMMIT
+  # assert
+  check_status "stamp with HEAD past COMMIT exits 0" "${stamp_status}" 0
+  got="$(git -C "${t}/origin.git" rev-parse "refs/tags/core.2026-01-01.001^{commit}" 2>/dev/null || true)"
+  if [ "${got}" = "${want}" ]; then ok "stamp publishes COMMIT, not HEAD"; else ko "stamp publishes COMMIT, not HEAD: '${got}' != '${want}'"; fi
+}
+
+stamp_refuses_a_bad_commit() {
+  # arrange
+  t="$(stamp_repo badcommit)"
+  for bad in "" HEAD abc123; do
+    STAMP_COMMIT="${bad}"
+    # act
+    stamp_run "${t}" "build/core.2026-01-01.001"
+    unset STAMP_COMMIT
+    # assert
+    check_status "stamp with COMMIT '${bad}' exits 1" "${stamp_status}" 1
+    check_has "stamp with COMMIT '${bad}' names COMMIT" "${t}/out" "::error::COMMIT"
+  done
+  if stamp_remote_has "${t}" "core.2026-01-01.001"; then ko "stamp publishes nothing without a commit"; else ok "stamp publishes nothing without a commit"; fi
+}
+
+stamp_runs_no_local_hook() {
+  # arrange
+  t="$(stamp_repo hooks)"
+  for hook in pre-push reference-transaction; do
+    printf '#!/bin/sh\ntouch "%s/ran-%s"\n' "${t}" "${hook}" > "${t}/work/.git/hooks/${hook}"
+    chmod +x "${t}/work/.git/hooks/${hook}"
+  done
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  # assert
+  check_status "stamp with planted git hooks exits 0" "${stamp_status}" 0
+  for hook in pre-push reference-transaction; do
+    if [ -e "${t}/ran-${hook}" ]; then ko "stamp does not run a planted ${hook}"; else ok "stamp does not run a planted ${hook}"; fi
+  done
+}
+
+stamp_writes_no_token_to_the_config() {
+  # arrange
+  t="$(stamp_repo config)"
+  want="$(git -C "${t}/work" config --get remote.origin.url)"
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  # assert
+  check_status "stamp leaves the origin url alone" "${stamp_status}" 0
+  got="$(git -C "${t}/work" config --get remote.origin.url)"
+  if [ "${got}" = "${want}" ]; then ok "stamp writes no token to .git/config"; else ko "stamp writes no token to .git/config: ${got}"; fi
+}
+
+stamp_action_requires_commit() {
+  # arrange
+  got="$(python3 -I -c 'import sys, yaml
+a = yaml.safe_load(open(sys.argv[1]))
+print("required=" + str(a["inputs"].get("commit", {}).get("required")))
+print("env=" + str(a["runs"]["steps"][0]["env"].get("COMMIT")))' "${STAMP_ACTION}" 2>/dev/null)"
+  # assert
+  case "${got}" in *"required=True"*'env=${{ inputs.commit }}'*) ok "stamp action requires commit";; *) ko "stamp action requires commit: '${got}'";; esac
 }
 
 stamp_action_declares_build_tag() {
@@ -2495,125 +2564,113 @@ build_dump() {
 d = yaml.safe_load(open(sys.argv[1]))
 j = d["jobs"]
 print("jobs=" + " ".join(j))
-for n in ("code", "infra", "image", "release"):
-    v = j.get(n, {})
+print("inputs=" + " ".join(sorted(d.get("on", d.get(True))["workflow_call"]["inputs"])))
+for n, v in j.items():
     needs = v.get("needs")
     needs = [needs] if isinstance(needs, str) else sorted(needs or [])
+    print(n + "_name=" + str(v.get("name")))
     print(n + "_needs=" + " ".join(needs))
     print(n + "_if=" + str(v.get("if")))
-for n, v in j.items():
+    print(n + "_timeout=" + str(v.get("timeout-minutes")))
+    p = v.get("permissions")
+    print(n + "_perms=" + ("MISSING" if p is None else " ".join(k + "=" + str(x) for k, x in sorted(p.items()))))
     print(n + "_environment=" + str("environment" in v))
     print(n + "_matrix=" + str("matrix" in (v.get("strategy") or {})))
-for k, v in sorted((j["code"].get("with") or {}).items()):
-    print("code_with_" + k + "=" + str(v))
-print("input_reuse_default=" + repr(d.get("on", d.get(True))["workflow_call"]["inputs"].get("reuse", {}).get("default")))
-print("image_persist=" + str(next((s.get("with") or {} for s in j["image"]["steps"] if s.get("uses", "").startswith("actions/checkout")), {}).get("persist-credentials")))
-for k, v in sorted((j["infra"].get("with") or {}).items()):
-    print("infra_with_" + k + "=" + str(v))
-for n in ("reuse-code", "reuse-infra"):
-    print(n + "_name=" + str(j.get(n, {}).get("name")))
-    print(n + "_steps=" + " ".join(str(s.get("id")) for s in j.get(n, {}).get("steps", [])))
-    print(n + "_outputs=" + " ".join(sorted(j.get(n, {}).get("outputs") or {})))
-    for s in j.get(n, {}).get("steps", []):
-        print(n + "_" + str(s.get("id")) + "_prefix=" + str((s.get("with") or {}).get("check_prefix")))
-st = next((s for s in j["release"]["steps"] if s.get("name") == "stamp"), {})
-print("stamp_build_tag=" + str((st.get("with") or {}).get("build_tag")))
-print("stamp_tag=" + str((st.get("with") or {}).get("tag")))' "${BUILD_WORKFLOW}" > "${WORK}/build-dump" 2>/dev/null || true
+    print(n + "_steps=" + " ".join(str(s.get("name")) for s in v.get("steps", [])))
+    for s in v.get("steps", []):
+        key = n + "_" + str(s.get("name"))
+        print(key + "_if=" + str(s.get("if")))
+        print(key + "_step_timeout=" + str(s.get("timeout-minutes")))
+        for k, x in sorted((s.get("with") or {}).items()):
+            print(key + "_with_" + k + "=" + str(x))
+    for k, x in sorted((v.get("with") or {}).items()):
+        print(n + "_with_" + k + "=" + str(x))
+for k, x in sorted(j["prepare"]["outputs"].items()):
+    print("output_" + k + "=" + str(x))' "${BUILD_WORKFLOW}" > "${WORK}/build-dump" 2>/dev/null || true
 }
 
-build_workflow_shape() {
+build_has() {
+  if grep -qxF -- "${2}" "${WORK}/build-dump"; then ok "build ${1}"; else ko "build ${1}: '${2}' not in: $(grep -- "^${2%%=*}=" "${WORK}/build-dump")"; fi
+}
+
+build_three_jobs() {
   # arrange
   build_dump
-  d="${WORK}/build-dump"
   # assert
-  check_has "build declares the literal jobs" "${d}" "jobs=reuse-code reuse-infra code infra image release"
-  check_lacks "build has no platform job" "${d}" " platform "
-  check_lacks "build declares no tenant input" "${d}" "tenant"
-  check_lacks "build workflow never mentions platform-publish" "${BUILD_WORKFLOW}" "platform-publish"
-  check_lacks "build workflow never mentions tenant" "${BUILD_WORKFLOW}" "tenant"
+  build_has "has prepare, checks and image" "jobs=prepare checks image"
+  build_has "takes only runners" "inputs=runners"
+  build_has "prepare has no needs" "prepare_needs="
+  build_has "checks needs prepare" "checks_needs=prepare"
+  build_has "checks runs only without proof" "checks_if=\${{ needs.prepare.outputs.checks == 'true' }}"
+  build_has "image needs prepare and checks" "image_needs=checks prepare"
+  build_has "image runs after green or skipped checks" "image_if=\${{ !cancelled() && needs.prepare.result == 'success' && (needs.checks.result == 'success' || needs.checks.result == 'skipped') }}"
+  build_has "prepare timeout" "prepare_timeout=10"
+  build_has "image timeout" "image_timeout=40"
+  for j in prepare checks image; do
+    build_has "${j} has no environment" "${j}_environment=False"
+    build_has "${j} has no matrix" "${j}_matrix=False"
+  done
   if [ ! -e "${ROOT}/actions/platform-publish" ] && [ ! -e "${ROOT}/actions/platform-deploy" ]; then ok "platform-publish and platform-deploy actions are gone"; else ko "platform-publish and platform-deploy actions are gone"; fi
-  check_has "build code needs reuse-code" "${d}" "code_needs=reuse-code"
-  check_has "build infra needs reuse-infra" "${d}" "infra_needs=reuse-infra"
-  if [ "$(grep '^code_needs=' "${d}" | cut -d= -f2)" != "$(grep '^infra_needs=' "${d}" | cut -d= -f2)" ]; then ok "build code and infra have different needs"; else ko "build code and infra have different needs: $(grep '_needs=' "${d}")"; fi
-  check_has "build reuse-code name" "${d}" "reuse-code_name=reuse / code"
-  check_has "build reuse-infra name" "${d}" "reuse-infra_name=reuse / infra"
-  check_has "build reuse-code steps" "${d}" "reuse-code_steps=reuse"
-  check_has "build reuse-infra steps" "${d}" "reuse-infra_steps=reuse"
-  check_has "build reuse-code outputs" "${d}" "reuse-code_outputs=audit lint test"
-  check_has "build reuse-infra outputs" "${d}" "reuse-infra_outputs=plan validate"
-  check_has "build code runs on inputs.code" "${d}" "code_if=\${{ inputs.code == 'true' }}"
-  check_has "build infra runs on inputs.infra" "${d}" "infra_if=\${{ inputs.infra == 'true' }}"
-  check_has "build code skips lint" "${d}" "code_with_skip_lint=\${{ inputs.reuse == 'true' && needs.reuse-code.outputs.lint || 'false' }}"
-  check_has "build code skips audit" "${d}" "code_with_skip_audit=\${{ inputs.reuse == 'true' && needs.reuse-code.outputs.audit || 'false' }}"
-  check_has "build code skips test" "${d}" "code_with_skip_test=\${{ inputs.reuse == 'true' && needs.reuse-code.outputs.test || 'false' }}"
-  check_has "build infra skips validate" "${d}" "infra_with_skip_validate=\${{ inputs.reuse == 'true' && needs.reuse-infra.outputs.validate || 'false' }}"
-  check_has "build infra skips plan" "${d}" "infra_with_skip_plan=\${{ inputs.reuse == 'true' && needs.reuse-infra.outputs.plan || 'false' }}"
-  check_has "build declares reuse input defaulting to false" "${d}" "input_reuse_default='false'"
-  check_has "build image checkout does not persist credentials" "${d}" "image_persist=False"
-  check_has "build image needs reuse-code, reuse-infra, code and infra" "${d}" "image_needs=code infra reuse-code reuse-infra"
-  check_has "build image survives skipped sides" "${d}" "!failure()"
-  check_has "build image survives cancelled sides" "${d}" "!cancelled()"
-  check_has "build image requires reuse-code success" "${d}" "needs.reuse-code.result == 'success'"
-  check_has "build image requires reuse-infra success" "${d}" "needs.reuse-infra.result == 'success'"
-  check_has "build release needs image" "${d}" "release_needs=image"
-  check_has "build release requires image success" "${d}" "needs.image.result == 'success'"
-  check_has "build release stamps with the build tag" "${d}" "stamp_build_tag=build/\${{ inputs.tag }}"
-  check_has "build release stamps the release tag" "${d}" "stamp_tag=\${{ inputs.tag }}"
-  check_has "build reuse-code prefix" "${d}" "reuse-code_reuse_prefix=\${{ inputs.module }} / code"
-  check_has "build reuse-infra prefix" "${d}" "reuse-infra_reuse_prefix=\${{ inputs.module }} / infra"
-  for j in reuse-code reuse-infra code infra image release; do
-    check_has "build ${j} has no environment" "${d}" "${j}_environment=False"
-    check_has "build ${j} has no matrix" "${d}" "${j}_matrix=False"
-  done
 }
 
-build_release_dump() {
-  python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-j = d["jobs"]
-print("base_input=" + str("base" in d.get("on", d.get(True))["workflow_call"]["inputs"]))
-for n in ("reuse-code", "reuse-infra", "code", "infra", "image", "release"):
-    p = j.get(n, {}).get("permissions")
-    print(n + "_perms=" + ("MISSING" if p is None else " ".join(k + "=" + str(v) for k, v in sorted(p.items()))))
-steps = j["release"]["steps"]
-sec = next((s for s in steps if s.get("name") == "secrets"), {})
-print("secrets_if=" + str(sec.get("if")))
-st = next((s for s in steps if s.get("name") == "stamp"), {})
-print("stamp_id=" + str(st.get("id")))
-print("stamp_token=" + str((st.get("with") or {}).get("token")))
-print("stamp_base=" + str((st.get("with") or {}).get("base")))
-print("steps=" + " ".join(str(x.get("name")) for x in steps))' "${BUILD_WORKFLOW}" > "${WORK}/build-release" 2>/dev/null || true
-  python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-print(yaml.dump(d["jobs"]["release"]))' "${BUILD_WORKFLOW}" > "${WORK}/build-release-job" 2>/dev/null || true
-}
-
-build_release_permissions_and_token() {
-  # arrange
-  build_release_dump
-  d="${WORK}/build-release"
-  # assert
-  for j in reuse-code reuse-infra code infra image; do
-    line="$(grep "^${j}_perms=" "${d}" || true)"
-    case " ${line#*=} " in *" contents=read "*) ok "build ${j} reads contents";; *) ko "build ${j} reads contents: '${line}'";; esac
-    case "${line}" in *"contents=write"*) ko "build ${j} has no contents write: '${line}'";; *) ok "build ${j} has no contents write";; esac
-  done
-  check_has "build release has only contents and actions write" "${d}" "release_perms=actions=write contents=write"
-  check_has "build declares the base input" "${d}" "base_input=True"
-  check_has "build stamp step has id stamp" "${d}" "stamp_id=stamp"
-  check_has "build stamp uses the github token" "${d}" "stamp_token=\${{ github.token }}"
-  check_has "build stamp passes the base input" "${d}" "stamp_base=\${{ inputs.base }}"
-  check_lacks "build release job has no GH_PIPELINES_TOKEN" "${WORK}/build-release-job" "GH_PIPELINES_TOKEN"
-}
-
-build_image_if_has_all() {
+build_prepare_job() {
   # arrange
   build_dump
-  cond="$(grep '^image_if=' "${WORK}/build-dump")"
   # assert
-  for part in '!failure()' '!cancelled()' "needs.reuse-code.result == 'success'" "needs.reuse-infra.result == 'success'"; do
-    case "${cond}" in *"${part}"*) ok "build image if has ${part}";; *) ko "build image if has ${part}: '${cond}'";; esac
+  build_has "prepare steps" "prepare_steps=checkout conform target code infra"
+  build_has "prepare only reads" "prepare_perms=checks=read contents=read pull-requests=read"
+  build_has "prepare checkout keeps no credential" "prepare_checkout_with_persist-credentials=False"
+  build_has "prepare checkout has the history" "prepare_checkout_with_fetch-depth=0"
+  build_has "code reuse condition" "prepare_code_if=steps.target.outputs.reuse == 'true' && steps.target.outputs.code == 'true'"
+  build_has "infra reuse condition" "prepare_infra_if=steps.target.outputs.reuse == 'true' && steps.target.outputs.infra == 'true'"
+  build_has "code reuse asks lint, audit and test" "prepare_code_with_steps=lint,audit,test"
+  build_has "infra reuse asks plan" "prepare_infra_with_steps=plan"
+  for side in code infra; do
+    build_has "${side} reuse prefix is the module" "prepare_${side}_with_check_prefix=\${{ steps.target.outputs.module }}"
+    build_has "${side} reuse reads from the last release" "prepare_${side}_with_base=\${{ steps.target.outputs.base }}"
+    build_has "${side} reuse looks at its side" "prepare_${side}_with_side_dir=\${{ steps.target.outputs.${side}_dir }}"
   done
+  for check in lint audit test; do
+    build_has "skip_${check} is the proof or false" "output_skip_${check}=\${{ steps.code.outputs.${check} || 'false' }}"
+    build_has "checks skips ${check}" "checks_with_skip_${check}=\${{ needs.prepare.outputs.skip_${check} }}"
+  done
+  build_has "skip_plan is the proof or false" "output_skip_plan=\${{ steps.infra.outputs.plan || 'false' }}"
+  build_has "checks are needed when a changed side has no proof" "output_checks=\${{ (steps.target.outputs.code == 'true' && steps.code.outputs.reuse != 'true') || (steps.target.outputs.infra == 'true' && steps.infra.outputs.reuse != 'true') }}"
+  build_has "commit comes from target" "output_commit=\${{ steps.target.outputs.commit }}"
+}
+
+build_image_job() {
+  # arrange
+  build_dump
+  # assert
+  build_has "image steps" "image_steps=checkout image release"
+  build_has "image permissions" "image_perms=actions=write contents=write id-token=write"
+  build_has "image checkout keeps no credential" "image_checkout_with_persist-credentials=False"
+  build_has "image hook is build" "image_image_with_step=build"
+  build_has "image hook runs the code side" "image_image_with_side=code"
+  build_has "image hook timeout" "image_image_step_timeout=30"
+  build_has "image hook scrubs the toolchain token" "image_image_with_scrub-token=true"
+  build_has "release publishes the commit of prepare" "image_release_with_commit=\${{ needs.prepare.outputs.commit }}"
+  build_has "release tag" "image_release_with_tag=\${{ needs.prepare.outputs.tag }}"
+  build_has "release drops the build tag" "image_release_with_build_tag=build/\${{ needs.prepare.outputs.tag }}"
+  build_has "release base" "image_release_with_base=\${{ needs.prepare.outputs.base }}"
+  build_has "release gets the token" "image_release_with_token=\${{ github.token }}"
+  if [ "$(grep -c '^image_.*github\.token' "${WORK}/build-dump")" -eq 1 ]; then ok "only the release step of image gets the token"; else ko "only the release step of image gets the token"; fi
+}
+
+step_scrubs_the_toolchain_token() {
+  scrub="${ROOT}/actions/step/scrub.sh"
+  env_file="${WORK}/scrub-env"
+  # act and assert: the run token is dropped, a token of the project is kept
+  : > "${env_file}"
+  TOKEN=run MISE_GITHUB_TOKEN=run GITHUB_ENV="${env_file}" sh "${scrub}"
+  if grep -qxF 'MISE_GITHUB_TOKEN=' "${env_file}"; then ok "scrub empties the run token"; else ko "scrub empties the run token: $(cat "${env_file}")"; fi
+  : > "${env_file}"
+  TOKEN=run MISE_GITHUB_TOKEN=own GITHUB_ENV="${env_file}" sh "${scrub}"
+  if [ ! -s "${env_file}" ]; then ok "scrub keeps a token the project set"; else ko "scrub keeps a token the project set: $(cat "${env_file}")"; fi
+  : > "${env_file}"
+  env -u MISE_GITHUB_TOKEN TOKEN=run GITHUB_ENV="${env_file}" sh "${scrub}"
+  if [ ! -s "${env_file}" ]; then ok "scrub does nothing without a toolchain token"; else ko "scrub does nothing without a toolchain token"; fi
 }
 
 WORKERS="${ROOT}/actions/step/workers.py"
@@ -3200,6 +3257,11 @@ tag_remote_invalid_fails
 target_declares_reuse_output
 resolve_paginates
 resolve_first_page_wins
+stamp_publishes_the_commit_not_head
+stamp_refuses_a_bad_commit
+stamp_runs_no_local_hook
+stamp_writes_no_token_to_the_config
+stamp_action_requires_commit
 stamp_deletes_build_tag
 stamp_without_build_tag_keeps_it
 stamp_empty_build_tag_keeps_it
@@ -3215,9 +3277,10 @@ stamp_deploy_dispatch_failure_fails
 stamp_missing_token_fails
 stamp_action_reads_github_token
 stamp_action_declares_build_tag
-build_workflow_shape
-build_release_permissions_and_token
-build_image_if_has_all
+build_three_jobs
+build_prepare_job
+build_image_job
+step_scrubs_the_toolchain_token
 hook_declares_url_outputs
 hook_declares_every_output_step_forwards
 hook_test_diff_only_runs_test_diff
@@ -3342,8 +3405,7 @@ workflow_ward_shape() {
 
 workflows_have_no_ward() {
   workflow_ward_shape build none
-  workflow_ward_shape code none
-  workflow_ward_shape infra none
+  workflow_ward_shape checks none
   workflow_ward_shape warm none
   workflow_ward_shape deploy every
   workflow_ward_shape promote guarded
@@ -3416,7 +3478,7 @@ callers_pass_only_known_step_inputs() {
   # arrange
   expr='import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
-allowed = {"mode", "module", "side", "dir", "step", "environment", "tag", "previous-tag", "base-sha", "diff-only", "target-url"}
+allowed = {"mode", "module", "side", "dir", "step", "environment", "tag", "previous-tag", "base-sha", "diff-only", "target-url", "scrub-token"}
 bad = []
 for jid, j in d["jobs"].items():
     for s in j.get("steps", []):
@@ -3425,7 +3487,7 @@ for jid, j in d["jobs"].items():
             if extra:
                 bad.append(jid + ":" + ",".join(extra))
 print("bad=" + ";".join(bad))'
-  for name in build code infra warm deploy promote; do
+  for name in build checks warm deploy promote; do
     # act
     got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/${name}.yml")"
     # assert

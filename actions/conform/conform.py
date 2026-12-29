@@ -79,6 +79,43 @@ def check_workflows(root, project):
     return problems
 
 
+def job_names(text):
+    """(id, name) of every job of a workflow, read by indentation; name is None without `name:`."""
+    jobs, indent, inner, inside = [], 0, 0, False
+    for line in text.splitlines():
+        content = line.strip()
+        if not content or content.startswith("#"):
+            continue
+        depth = len(line) - len(line.lstrip(" "))
+        if depth == 0:
+            inside = re.match(r"jobs:\s*(#.*)?$", line) is not None
+            indent = inner = 0
+            continue
+        if not inside:
+            continue
+        indent = indent or depth
+        if depth == indent:
+            jobs.append([content.split(":", 1)[0].strip("'\""), None])
+            inner = 0
+            continue
+        inner = inner or depth
+        if depth == inner and jobs and content.startswith("name:"):
+            value = content[len("name:"):].strip()
+            quoted = re.match(r"(['\"])(.*?)\1", value)
+            jobs[-1][1] = quoted.group(2) if quoted else value.split(" #", 1)[0].strip()
+    return [tuple(job) for job in jobs]
+
+
+def check_reserved_job(root, project):
+    """The ruleset matches the required check by name: no extra workflow may publish it."""
+    problems = []
+    for name in project["extra"]:
+        text = read(os.path.join(workflow_dir(root), name)) or ""
+        if any(label == "check" or (job_id == "check" and label is None) for job_id, label in job_names(text)):
+            problems.append(f".github/workflows/{name}: job name 'check' is reserved for the pr workflow")
+    return problems
+
+
 RUN_HOOKS = ("lint", "audit", "test", "regression", "e2e")
 
 SEED_PATTERN = re.compile(r"db[:.](seed|setup|reset)\b|seed:replant")
@@ -189,6 +226,7 @@ def main(argv=None):
     hint = f"regenerate with: python3 conform.py --root . --mode write (conform.py and render.py of br4zz4/pipelines@{args.ref})"
     problems = [f"{problem}; {hint}" for problem in problems]
     problems += check_workflows(root, project)
+    problems += check_reserved_job(root, project)
     problems += check_modules(root, project)
     problems += check_no_seed(root, project)
     for problem in problems:

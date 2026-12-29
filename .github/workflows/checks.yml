@@ -1,8 +1,7 @@
-# code — the code side of one module: lint, audit and test, in parallel. Called by
-# the project's generated pr.yml and main.yml, one job per module, so the graph
-# draws one box per module and side (`core / code / lint`). On main a check that
-# the pull request already proved is skipped through `skip_<check>`.
-name: code
+# checks — the checks of one module: lint, audit and test of the code side and plan of the
+# infra side, all in parallel. Called by the project's generated pr.yml, one caller per module
+# (`core / lint`, `core / plan`), and by build.yml when something has no proof from a pull request.
+name: checks
 
 on:
   workflow_call:
@@ -15,11 +14,23 @@ on:
         description: Directory of the code side
         required: true
         type: string
+      infra_dir:
+        description: Directory of the infra side
+        required: true
+        type: string
       services:
         description: Comma list of services the tests need (postgres, redis)
         required: false
         type: string
         default: ''
+      code:
+        description: 'true runs lint, audit and test'
+        required: true
+        type: string
+      infra:
+        description: 'true runs validate and plan'
+        required: true
+        type: string
       skip_lint:
         description: 'true skips lint (already proved by the pull request)'
         required: false
@@ -32,6 +43,11 @@ on:
         default: 'false'
       skip_test:
         description: 'true skips test (already proved by the pull request)'
+        required: false
+        type: string
+        default: 'false'
+      skip_plan:
+        description: 'true skips plan (already proved by the pull request)'
         required: false
         type: string
         default: 'false'
@@ -61,7 +77,7 @@ permissions:
 jobs:
   lint:
     name: lint
-    if: ${{ inputs.skip_lint != 'true' }}
+    if: ${{ inputs.code == 'true' && inputs.skip_lint != 'true' }}
     runs-on: ${{ fromJSON(inputs.runners).lint || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     env:
@@ -81,7 +97,7 @@ jobs:
           environment: test
   audit:
     name: audit
-    if: ${{ inputs.skip_audit != 'true' }}
+    if: ${{ inputs.code == 'true' && inputs.skip_audit != 'true' }}
     runs-on: ${{ fromJSON(inputs.runners).audit || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     env:
@@ -101,7 +117,7 @@ jobs:
           environment: test
   test:
     name: test
-    if: ${{ inputs.skip_test != 'true' }}
+    if: ${{ inputs.code == 'true' && inputs.skip_test != 'true' }}
     runs-on: ${{ fromJSON(inputs.runners).test || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     services:
@@ -147,3 +163,34 @@ jobs:
           environment: test
           base-sha: ${{ steps.base.outputs.sha }}
           diff-only: ${{ inputs.diff_only }}
+  plan:
+    name: plan
+    if: ${{ inputs.infra == 'true' && inputs.skip_plan != 'true' }}
+    runs-on: ${{ fromJSON(inputs.runners).plan || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
+    timeout-minutes: 50
+    env:
+      WARD_KEY: ${{ secrets.WARD_KEY }}
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: validate
+        uses: br4zz4/pipelines/actions/step@v6
+        timeout-minutes: 25
+        with:
+          module: ${{ inputs.module }}
+          side: infra
+          dir: ${{ inputs.infra_dir }}
+          step: validate
+          environment: test
+      - name: plan
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: br4zz4/pipelines/actions/step@v6
+        timeout-minutes: 25
+        with:
+          module: ${{ inputs.module }}
+          side: infra
+          dir: ${{ inputs.infra_dir }}
+          step: plan
+          environment: staging
