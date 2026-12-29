@@ -13,8 +13,8 @@ Cloud Run, Kubernetes and ECS Fargate all fit the same hook vocabulary
 
 ```
 modules/core/
-  code/   mise.toml · ci/{lint,audit,test,build}.sh
-  infra/  mise.toml · ci/{validate,plan,apply,deployment,verify}.sh
+  code/   mise.toml · ci/checks/{lint,audit,test,build}.sh
+  infra/  mise.toml · ci/checks/{validate,plan}.sh · ci/deploy/{apply,deployment,verify}.sh
 ```
 
 ## What runs when
@@ -24,42 +24,38 @@ A project has four workflows, plus `promote.yml` when the registry asks for it, 
 
 | event | workflow | what happens |
 |---|---|---|
-| pull request | `pr.yml` | `conform` → `detect` → per changed module and side: `code` (`lint · audit · test`) and `infra` (`validate · plan`) → `check/pr` |
-| push main | `main.yml` | `conform ∥ detect` → `warm / <module>` (only when the cache key is missing) → `build / split` (and `check/main` sums everything up): one **build tag** `build/<module>.YYYY-MM-DD.NNN` per changed module, each starting `build.yml` by dispatch |
-| dispatch on a build tag | `build.yml` | one run per module: `conform ∥ target` → `build`: `reuse / code` → `code` and `reuse / infra` → `infra` (the sides changed since the last release, minus what the pull request proved) → `image` → `release` (publishes the release tag, starts the staging deploy by dispatch, deletes the build tag) |
-| dispatch on a release tag | `deploy.yml` | staging (production with `"environments": ["production"]`): `preflight → apply (only when infra changed) → deployment ∥ migrate → rollout → verify → record → notify` (`migrate`, `rollout` and `notify` are optional hooks) |
+| pull request | `pr.yml` | `prepare` (conform, detect) → per changed module `<module> / lint · audit · test · plan`, all in parallel → `check` |
+| push main | `main.yml` | `split` (conform, detect, one **build tag** `build/<module>.YYYY-MM-DD.NNN` per changed module, each starting `build.yml` by dispatch) → `<module> / warm` (only when the cache key is missing) |
+| dispatch on a build tag | `build.yml` | one run per module: `build / prepare` → `build / checks` (only what the pull request did not prove) → `build / image` (builds, publishes the release tag, starts the staging deploy by dispatch, deletes the build tag) |
+| dispatch on a release tag | `deploy.yml` | staging (production with `"environments": ["production"]`): `deploy / prepare` → `deploy / ship` (`apply` only when it matters → `deployment` ∥ `migrate` → `rollout` → `verify`) → `deploy / record` (`migrate`, `rollout` and `notify` are optional hooks) |
 | dispatch | `deploy.yml` | production: the same track, on the ref; **never builds** |
-| failed deploy | `deploy.yml` | a **rollback**: the deploy dispatches this workflow on its own ref with `rollback_to=<last release recorded green>`, and the same track raises that release |
+| dispatch on an older release | `deploy.yml` | going back: the same track without `apply`; the database is not reverted and the run says so |
 
-Every module is a **track**: a group of parallel, independent jobs in the `pr` run, and a run of its own
-in build and deploy. A failing module never stops another one. No job fans out through a strategy: every module
-and every step is a literal job. The `pr` graph reads `<module> / <side> / <job>` (`core / code / test`); a build
-run reads `build / code / test` and `build / image`, named by its build tag.
+Every module is a **track**: a job of its own in the `pr` run, and a run of its own in build and deploy. A failing
+module never stops another one. No job fans out through a strategy: every module and every job is literal.
 
 ```mermaid
 flowchart LR
-  pr[PR] --> lanes["core / code · core / infra"] --> gate["check/pr"]
+  pr[PR] --> prepare[prepare] --> checks["core: lint · audit · test · plan"] --> gate[check]
   main[push main] --> split["split: one build tag per changed module"]
-  split -->|dispatch on the build tag| build["build: reuse → code · infra → image → release"]
-  build -->|dispatch on the release tag| staging["staging: preflight → apply → deployment → verify → record → notify"]
+  split -->|dispatch on the build tag| build["build: prepare → checks → image"]
+  build -->|dispatch on the release tag| staging["staging: prepare → ship → record"]
   staging -->|dispatch| production["production: same track, restricted secret"]
-  staging -.->|failure: dispatch with rollback_to| rb["deploy of the last green release"]
 ```
 
 - **The tag exists only if the image does.** `split` names the release and pushes the build tag
   `build/<module>.YYYY-MM-DD.NNN`; the build runs the `build` hook under that name (the hook
-  receives it as `TAG`) and `release` publishes the release tag only after the image was built,
+  receives it as `TAG`) and the `release` step publishes the release tag only after the image was built,
   then deletes the build tag. Pushing the release tag is the order to deploy staging. A build tag
   left behind marks a build that did not succeed; builds of the same module queue and run in order; `"cancel": ["build"]` in the registry makes the newer one cancel the older one.
-- **A rollback is a deploy.** There is no rollback hook: a failed deploy dispatches a deploy of the
-  last release recorded green in the environment, which runs `apply`, `deployment`, `verify` and the rest
-  like any other. It never chains, and it is skipped when a newer release is already queued.
+- **There is no automatic rollback.** A failed deploy stays as it failed and shows the command that deploys the last
+  green release. Deploying a release older than the newest one recorded in the environment skips `apply` and warns.
 - **Staging and production are the same track.** Only `environment` differs, and
   the event decides it. Production never builds: it raises what staging recorded
   green (`record`).
 - **The build reuses what the pull request proved.** A check is skipped only when
   the merged pull request was green on it and tested exactly the content that  was merged.
-- **`check/pr` is the only check a ruleset needs.** It always runs and sums up
+- **`check` is the only check a ruleset needs.** It always runs and sums up
   every other job; a pull request that touches no module still reports it.
 
 ## Adopting it
@@ -90,26 +86,25 @@ flowchart LR
 5. Generate the workflows once, by hand, and commit them with the rest:
    `python3 actions/conform/render.py --root .` (a pull request runs the workflows
    of its own branch, so the first ones must come with it). From then on
-   `conform` keeps them in sync: when the registry changes it regenerates and
-   commits them to the branch (`ci: render workflows`) and the next run is the
-   real one.
-6. Protect `main` with a ruleset that requires one status check: `check/pr`
+   `conform` fails when they drift: when the registry changes, regenerate
+   them with the same command and commit.
+6. Protect `main` with a ruleset that requires one status check: `check`
    (GitHub Actions integration, id `15368`; `strict: true`, branch up to date). Create it **after** the first
    generated `pr.yml` is on `main`, or every pull request waits for a check that
    never reports.
 
 Run the generator by hand with
-`python3 actions/conform/conform.py --root <project> --mode write [--ref v5]` (or `render.py --root <project> --out <dir>`): `--ref` is the tag of this
+`python3 actions/conform/conform.py --root <project> --mode write [--ref v6]` (or `render.py --root <project> --out <dir>`): `--ref` is the tag of this
 repository the workflows call, and `conform` passes the tag it was itself called with. There is no automatic fix: a pull request with outdated workflows fails `conform`, and
 you regenerate with that command and commit.
 
 A pre-release tag is cut with `sh tasks/release.sh <name> --push`: it is a
 commit with every internal reference rewritten to the tag, so a consumer on the pre-release
-never reaches code of `v5`.
+never reaches code of `v6`.
 
 ## Runners
 
-A project chooses where each job runs with `runners` in `.github/modules.json`: a map of job name to runner label (the job names are listed in `docs/contract.md`). The key `*` covers every job not named, and without `*` those jobs run on `ubuntu-24.04`. The platform offers runners by size, so the label is the size the project wants for that job (for example the test on the biggest one):
+A project chooses where each job runs with `runners` in `.github/modules.json`: a map of job name to runner label (the job names are listed in `docs/contract.md`; `ship` runs every deploy hook, so a runner with access to the deploy environment goes there). The key `*` covers every job not named, and without `*` those jobs run on `ubuntu-24.04`. The platform offers runners by size, so the label is the size the project wants for that job (for example the test on the biggest one):
 
 ```json
 "runners": {
@@ -117,11 +112,12 @@ A project chooses where each job runs with `runners` in `.github/modules.json`: 
   "lint": "ci-small",
   "audit": "ci-small",
   "test": "ci-xlarge",
-  "build": "ci-large"
+  "image": "ci-large",
+  "ship": "ci-deploy"
 }
 ```
 
-The same job uses the same label in every workflow and environment, a production Deploy included. Each call to a reusable workflow receives the map as one `runners: '<json>'` input, and every job of the reusable picks its own key, then `*`, then `ubuntu-24.04`. Without `runners` nothing changes and every job runs on `ubuntu-24.04`. The old keys `small`, `mid`, `large`, `nano`, `production` and `fallback` are a render error.
+The same job uses the same label in every workflow and environment, a production Deploy included. Each call to a reusable workflow receives the map as one `runners: '<json>'` input, and every job of the reusable picks its own key, then `*`, then `ubuntu-24.04`. Without `runners` nothing changes and every job runs on `ubuntu-24.04`. The old keys `small`, `mid`, `large`, `nano`, `production` and `fallback`, and the job keys of `v5`, are a render error that says what to use.
 
 ## Tool caches
 
@@ -152,8 +148,8 @@ See `docs/contract.md`.
 
 A release goes to staging and, from there, to production. A project without staging declares
 `"environments": ["production"]` in `.github/modules.json`: the release tag then deploys production directly
-(environment `production`, restricted secret, `production` runner), with no staging deploy and no wait for a
-staging record; `record`, `verify` and the rollback (the last release recorded green in production) work as
+(environment `production`, restricted secret), with no staging deploy and no wait for a
+staging record; `record`, `verify` and going back to an older release work as
 before. The first environment of the list is the one the release tag deploys. Only `["staging", "production"]`
 (the default) and `["production"]` are accepted, and `promote` needs staging. See `docs/contract.md`.
 
@@ -189,13 +185,13 @@ deploy (staging, tag push) ─► promote: regression ∥ e2e ─┬─► promo
   environments of the project and `from` must come before `to`; anything else is a render error starting
   with `promote:`. The render passes `from`/`to` to the workflow only when they differ from the defaults, so
   `["staging", "production"]` renders the same bytes with or without the keys.
-- **Production** — with `promote` on, the production `preflight` requires the `promoted` record;
+- **Production** — with `promote` on, the production `prepare` requires the `promoted` record;
   a manual dispatch needs `force: true`. The GitHub environment `production` must not require
   reviewers, or the automatic dispatch waits for an approval.
 
 ## Enforcement
 
-`conform` is the first job of every run. It regenerates the workflows from the
+`conform` runs first in every run. It regenerates the workflows from the
 registry and fails when:
 
 - a generated workflow differs from the render;
@@ -207,21 +203,20 @@ registry and fails when:
 - `.github/actions/setup/action.yml` is missing;
 - a module asks for a service outside `postgres` and `redis`.
 
-On a pull request from the same repository it fixes the workflows and commits;
-everywhere else it only reports.
+It only reports: regenerate with `conform.py --mode write` and commit.
 
 ## Workflows of this repository
 
 | file | level | role |
 |---|---|---|
-| `code.yml` | reusable | `lint`, `audit` and `test` of one module's code side, in parallel |
-| `infra.yml` | reusable | `validate` and `plan` of one module's infra side, in parallel |
-| `build.yml` | reusable | the checks, image and release tag of one module, started by a build tag |
+| `checks.yml` | reusable | `lint`, `audit`, `test` and `plan` (with `validate`) of one module, in parallel |
+| `build.yml` | reusable | the missing checks, image and release tag of one module, started by a build tag |
+| `warm.yml` | reusable | the dependencies of one module into the cache of the default branch |
 | `deploy.yml` | reusable | the deploy track of one release in one environment |
 | `promote.yml` | reusable | `regression` and `e2e` of a staging release, then `promote` |
 | `self.yml` | — | this repository checks itself |
 
-Actions: `conform` (and `render.py`), `detect`, `split`, `target`, `releases`, `rollback`, `reuse`, `step`
+Actions: `conform` (and `render.py`), `detect`, `split`, `target`, `releases`, `apply-needed`, `together` (deployment with migrate), `reuse`, `step`
 (toolchain → cache → packages → setup → hook), `hook`, `tag` (next name), `stamp` (publish the release tag),
 `requirements`, `resolve`, `record`, `gate`, `promote`.
 

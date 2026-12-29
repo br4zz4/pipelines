@@ -27,9 +27,8 @@ use the same vocabulary of hooks; only what the scripts call differs.
 `services` is optional and a subset of `postgres` and `redis`. The default
 directories are `modules/<module>/code` and `modules/<module>/infra`; a module
 that keeps them elsewhere declares `code.dir` / `infra.dir`. Module names match
-`[a-z][a-z0-9_]*`. The workflows are **not** copied: the conform job of the
-first pull request generates `pr.yml`, `main.yml` and `deploy.yml` from this
-file.
+`[a-z][a-z0-9_]*`; `prepare`, `check` and `split` are reserved. The workflows are **not** copied: generate them from
+this file with `python3 conform.py --root . --mode write`.
 
 2. `code/ci/checks/*.sh` into `modules/<module>/code/ci/checks/`,
    `infra/ci/checks/*.sh` into `modules/<module>/infra/ci/checks/`, and
@@ -39,16 +38,16 @@ file.
 
 | side | context | hook | job (GitHub UI) | what it does |
 |---|---|---|---|---|
-| code | `checks` | `lint`, `audit`, `test` | `<module> / code / lint`, `… / audit`, `… / test` | read-only gates; run in the `test` environment |
-| code | `checks` | `build` | `<module> / code / build` | the image of the release; only `main` builds |
-| infra | `checks` | `validate` | `<module> / infra / validate` | format and validate, no credentials |
-| infra | `checks` | `plan` | `<module> / infra / plan` | what the release would change in the real environment; read-only |
-| infra | `deploy` | `apply` | `deploy / apply` | make the infrastructure match the release; "nothing to apply" is valid |
-| infra | `deploy` | `deployment` | `deploy / deployment` | release the image; never touches infrastructure |
-| infra | `deploy` | `verify` | `deploy / verify` | check the environment as it runs; writes `url=<url>` |
-| infra | `deploy` | `migrate` | `deploy / migrate` | optional; run migrations, `skipping` without the script |
-| infra | `deploy` | `rollout` | `deploy / rollout` | optional; shift traffic, `skipping` without the script |
-| infra | `deploy` | `notify` | `deploy / notify` | optional; tell whoever must know, `skipping` without the script |
+| code | `checks` | `lint`, `audit`, `test` | `<module> / lint`, `… / audit`, `… / test` | read-only gates; run in the `test` environment |
+| code | `checks` | `build` | `build / image` | the image of the release; only a release builds, and it must accept running again with the same `TAG` |
+| infra | `checks` | `validate` | step of `<module> / plan` | format and validate, no credentials |
+| infra | `checks` | `plan` | step of `<module> / plan` | what the release would change in the real environment; read-only |
+| infra | `deploy` | `apply` | step of `deploy / ship` | make the infrastructure match the release; "nothing to apply" is valid |
+| infra | `deploy` | `deployment` | step of `deploy / ship` | release the image; never touches infrastructure |
+| infra | `deploy` | `verify` | step of `deploy / ship` | check the environment as it runs; writes `url=<url>` |
+| infra | `deploy` | `migrate` | step of `deploy / ship` | optional; run migrations alongside `deployment`, `skipping` without the script |
+| infra | `deploy` | `rollout` | step of `deploy / ship` | optional; shift traffic, `skipping` without the script |
+| infra | `deploy` | `notify` | step of `deploy / record` | optional; tell whoever must know, `skipping` without the script |
 
    These examples cover the platform side (infra hooks and `build`). The language
    hooks (`lint`, `audit`, `test`) live with the language: see `examples/polyglot` in
@@ -125,9 +124,9 @@ just the final stage. `--mount=type=cache` in the Dockerfile is a local daemon
 cache: effective on a laptop, useless on ephemeral GitHub Actions runners.
 
 One output crosses the pipeline boundary through `$GITHUB_OUTPUT`: `verify` writes
-`url=<url>`; `record` stores it and the optional `notify` hook receives `DEPLOY_RESULT` (`success` or `failure`) and `NOTIFY_STATUS` (`ok`, `rolled back` or `failed`). There is no rollback hook: a
-failed deploy dispatches a deploy of the last release recorded green, which runs the
-same hooks, so `deployment` only has to be able to raise any release.
+`url=<url>`; `record` stores it and the optional `notify` hook receives `DEPLOY_RESULT` (`success` or `failure`) and `NOTIFY_STATUS` (`ok` or `failed`). There is no rollback hook and no automatic
+rollback: going back is deploying an older release by hand, which runs the same hooks except `apply`, so `deployment`
+has to be able to raise any release and migrations must stay compatible with the previous one.
 
 `apply` may print "nothing to apply" and exit 0. `plan` never mutates: it only
 shows what the deploy would change, and it is a pull-request gate.

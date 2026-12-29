@@ -21,7 +21,7 @@ The independent line of one module: a group of jobs inside the `pr` run, and a r
 _Avoid_: lane, subtrack, leg
 
 **Step**:
-One job of a track, named by a fixed word from the closed vocabulary and backed by one script.
+One unit of work of a track, named by a fixed word from the closed vocabulary and backed by one script; some are a job of their own, others share a job.
 _Avoid_: stage, task
 
 **Hook**:
@@ -51,11 +51,11 @@ A built image of one module identified by its release tag; it exists only after 
 _Avoid_: version, build
 
 **Release tag**:
-`<module>.YYYY-MM-DD.NNN`, named by the Split of `main` and published by the `release` job of the Build after the image was built; pushing it deploys to staging.
+`<module>.YYYY-MM-DD.NNN`, named by the Split of `main` and published by the `release` step of the Build after the image was built; pushing it deploys to staging.
 _Avoid_: version tag, `v...` tag
 
 **Split**:
-The job of `main` that turns every module the push changed into a Build tag; `main` has no track of its own.
+The only job `main` runs before warming caches; it turns every module the push changed into a Build tag; `main` has no track of its own.
 _Avoid_: build (the job), fan-out, dispatch
 
 **Build tag**:
@@ -63,20 +63,20 @@ _Avoid_: build (the job), fan-out, dispatch
 _Avoid_: pre-release tag, `build.` prefix
 
 **Build**:
-The run, one per module, started by a Build tag: it runs the checks of the sides changed since the module's last release (minus what the merged pull request proved), builds the image and publishes the release tag.
+The run, one per module, started by a Build tag: `prepare`, then the checks of the sides changed since the module's last release that the merged pull request did not prove, then `image`, which builds the image and publishes the release tag.
 _Avoid_: CI, main track, pipeline
 
 **Deploy**:
-The same track for staging and production — `preflight`, `apply`, `deployment`, `migrate`, `rollout`, `verify`, `record`, `notify`; a failure dispatches a Rollback; staging is triggered by the tag push, production by a dispatch on a release tag (default `staging`, choosable `production`).
-_Avoid_: ship, promote
+The same track for staging and production: `prepare`, `ship` (`apply`, `deployment` with `migrate`, `rollout`, `verify`) and `record` (which also notifies). A failure dispatches nothing; staging is triggered by the tag push, production by a dispatch on a release tag (default `staging`, choosable `production`).
+_Avoid_: promote
 
 **Deployment**:
-The Deploy step that points an environment to the release `TAG` (in a Rollback, to the last release recorded green), so that from then on the environment serves it; the hook decides how (moving an OCI tag, a new Cloud Run revision, an ECS service update), the pipeline only that it happened before `verify`.
-_Avoid_: rollout (a later, optional step), publish, ship
+The Deploy step that points an environment to the release `TAG`, so that from then on the environment serves it; the hook decides how (moving an image tag, a new revision, a service update), the pipeline only that it happened before `verify`.
+_Avoid_: rollout (a later, optional step), publish, ship (the job)
 
-**Rollback**:
-A Deploy of the last release recorded green in the environment, dispatched by the Deploy that failed and running the same track; a Rollback that fails never dispatches another.
-_Avoid_: revert, rollback point, rollback hook
+**Older release**:
+A release with a greater release of the same module recorded, green or failed, in the environment. Deploying it, which is how one goes back, never runs `apply` and never reverts the database.
+_Avoid_: rollback, revert, rollback hook
 
 **Record**:
 Marking a release green in an environment (GitHub Deployments); production only deploys what staging recorded.
@@ -89,7 +89,7 @@ The opaque `WARD_KEY` the pipeline passes as env to every job that runs a hook (
 _Avoid_: default vault, shared key, open key
 
 **Restricted secret**:
-The opaque `WARD_KEY_RESTRICTED` the pipeline passes as env only to the jobs of `deploy.yml` and only in production; empty everywhere else, and what it unlocks is the project's business, handled in its `./.github/actions/setup`.
+The opaque `WARD_KEY_RESTRICTED` the pipeline passes as env only to the `ship` job of `deploy.yml` and only in production; empty everywhere else, and what it unlocks is the project's business, handled in its `./.github/actions/setup`.
 _Avoid_: restricted vault, production key, sealed key
 
 **Ward scope**:
@@ -103,11 +103,11 @@ Generating a project's `pr`, `main`, `build` and `deploy` workflows from its `mo
 _Avoid_: scaffold, template copy
 
 **Gate**:
-The always-running job `check/pr` of the `pr` workflow that sums up every other job; it is the only status check a project's `main` ruleset requires.
+The always-running job `check` of the `pr` workflow that sums up every other job; it is the only status check a project's `main` ruleset requires.
 _Avoid_: required check, status job
 
 **Conform**:
-The first job of every run, which fails when a project's workflows differ from the render or its modules miss a hook.
+The first check of every run, which fails when a project's workflows differ from the render or its modules miss a hook.
 _Avoid_: lint, policy check
 
 ### Commons
@@ -144,7 +144,7 @@ _Avoid_: secrets sync, upload, `app_secrets_push`
 
 **Promote**:
 The run that follows a green staging deploy of one release tag: it runs the module's `regression` and `e2e` hooks and, when both pass, deploys that same release to production; otherwise the failed run is the signal.
-_Avoid_: gate (reserved for `check/pr`), release, ship
+_Avoid_: gate (reserved for `check`), release, ship
 
 **Regression**:
 The module's whole test suite plus its slow tests, run on a CI runner against the commit of a release tag; the pull request runs only the tests the change touches, so regression is what proves everything before production.

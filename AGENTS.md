@@ -15,6 +15,6 @@ O pipeline só conhece jobs, ordem, ambientes, cache, runners e o vocabulário f
 
 O `tasks/check.py` aplica a regra (`neutrality`): `uses:` só de `br4zz4/*`, `actions/*`, a `setup` do projeto e `ALLOWED_VENDOR_ACTIONS`; sem `github.repository_owner`; só hosts do GitHub; sem ferramenta de stack. `examples/` é conteúdo de hook e fica de fora. Não afrouxe o lint para fazer algo passar: mova o conteúdo para o hook do projeto.
 
-Contrato: `docs/contract.md` (seção `Skeleton: flow, not content`). Spec: `docs/specs/20261228213000_generic_skeleton_v5.md`.
+Contrato: `docs/contract.md` (seção `Skeleton: flow, not content`). Specs: `docs/specs/20261228213000_generic_skeleton_v5.md` e `docs/specs/20261229170000_flat_jobs_v6.md`.
 
 Skill: `br4zz4:ci`.
