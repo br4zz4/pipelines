@@ -1,6 +1,0 @@
-{
-  "modules": {
-    "core": {}
-  },
-  "sentry": {"org": "brazza-tech", "project": "has_warranty", "url": "http://sentry.example.com"}
-}
