@@ -4,7 +4,7 @@
 Catches the failures that only show up at run time:
   - a `with:`/`secrets:` key the called workflow or action does not declare
   - a required input/secret the caller forgets
-  - a `uses:` target that does not exist, or an internal one that is not `@v4`
+  - a `uses:` target that does not exist, or an internal one that is not `@v5`
   - a relative `uses:` (resolves against the caller's repository, never ours)
   - a job-level `if` reading `matrix`
   - a `steps.<id>.outputs.*` / `needs.<job>.outputs.*` that does not exist
@@ -47,7 +47,6 @@ PLATFORM = re.compile(
     re.IGNORECASE,
 )
 PLATFORM_ROOTS = (".github/workflows", "actions")
-PLATFORM_EXEMPT = ("actions/platform-publish/", "actions/platform-deploy/")
 PLATFORM_SUFFIXES = (".yml", ".yaml", ".sh", ".py")
 OUTPUT_REF = re.compile(r"(steps|needs)\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+)")
 NEEDS_REF = re.compile(r"needs\.([A-Za-z0-9_-]+)\.")
@@ -140,8 +139,8 @@ def check_uses(origin, uses, with_keys, secret_keys=None):
         return fail(origin, f"relative `uses: {uses}` resolves against the caller's repository")
     if not uses.startswith(INTERNAL):
         return
-    if not uses.endswith("@v4"):
-        fail(origin, f"internal `uses: {uses}` must reference @v4")
+    if not uses.endswith("@v5"):
+        fail(origin, f"internal `uses: {uses}` must reference @v5")
     if "/.github/workflows/" in uses:
         check_reusable(origin, uses, with_keys, secret_keys or set())
     elif "/actions/" in uses:
@@ -214,19 +213,16 @@ JOB_OF = {
     "code.yml": {"lint": "lint", "audit": "audit", "test": "test"},
     "infra.yml": {"validate": "validate", "plan": "plan"},
     "warm.yml": {"deps": "warm"},
-    "build.yml": {"reuse-code": "reuse", "reuse-infra": "reuse", "image": "build", "platform": "build", "release": "release"},
+    "build.yml": {"reuse-code": "reuse", "reuse-infra": "reuse", "image": "build", "release": "release"},
     "deploy.yml": {job: job for job in ("preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify")},
     "promote.yml": {job: job for job in ("regression", "e2e", "promote", "notify")},
 }
 CANONICAL_RUNNER = "${{{{fromJSON(inputs.runners).{key}||fromJSON(inputs.runners)['*']||'ubuntu-24.04'}}}}"
 
 
-DEPLOY_RUNNER = "${{fromJSON(inputs.runners).deployment||fromJSON(inputs.runners)['*']||(needs.preflight.outputs.platform=='true'&&'brazza-deploy'||'ubuntu-24.04')}}"
-
-
 def canonical_runner(value, key):
     squeezed = re.sub(r"\s+", "", str(value))
-    return key is not None and (squeezed == CANONICAL_RUNNER.format(key=key) or (key == "deployment" and squeezed == DEPLOY_RUNNER))
+    return key is not None and squeezed == CANONICAL_RUNNER.format(key=key)
 
 
 def allowed_runner(value, declared, key=None):
@@ -381,8 +377,6 @@ def check_platforms():
             if not os.path.isfile(path) or not path.endswith(PLATFORM_SUFFIXES):
                 continue
             origin = os.path.relpath(path, ROOT)
-            if os.path.relpath(path, ROOT).startswith(PLATFORM_EXEMPT):
-                continue
             with open(path, encoding="utf-8") as handle:
                 for number, line in enumerate(handle, 1):
                     if PLATFORM.search(line):

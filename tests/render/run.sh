@@ -66,7 +66,7 @@ if grep -q '^  warm-events:$' "${WORK}/four/main.yml" && grep -q '^      code_di
 else
   fail "custom code.dir reaches the warm job and the cache lookup of main.yml"
 fi
-if [ "$(grep -c 'uses: br4zz4/pipelines/.github/workflows/warm.yml@v4' "${WORK}/four/main.yml")" -eq 4 ] && ! grep -q '^  warm:$' "${WORK}/four/main.yml"; then
+if [ "$(grep -c 'uses: br4zz4/pipelines/.github/workflows/warm.yml@v5' "${WORK}/four/main.yml")" -eq 4 ] && ! grep -q '^  warm:$' "${WORK}/four/main.yml"; then
   pass "main.yml has one warm-<module> job per module and no single warm job"
 else
   fail "main.yml has one warm-<module> job per module and no single warm job"
@@ -186,10 +186,10 @@ for part in actions/conform actions/detect actions/split actions/target actions/
     fail "--ref v1-beta reaches ${part}"
   fi
 done
-if [ -s "${WORK}/v4-refs" ] && ! grep -v '@v4$' "${WORK}/v4-refs" | grep -q . ; then
-  pass "default ref is v4"
+if [ -s "${WORK}/v4-refs" ] && ! grep -v '@v5$' "${WORK}/v4-refs" | grep -q . ; then
+  pass "default ref is v5"
 else
-  fail "default ref is v4"
+  fail "default ref is v5"
 fi
 if ! grep -rEq 'br4zz4/pipelines/[A-Za-z0-9_./-]*@v3' "${ROOT}/.github" "${ROOT}/actions"; then
   pass "no internal br4zz4/pipelines reference stays @v3"
@@ -760,7 +760,7 @@ import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
 i = d[True]["workflow_call"]["inputs"]["timeout_minutes"]
 ok = i.get("type") == "number" and i.get("default") == 5 and not i.get("required")
-fwd = [j for j in d["jobs"].values() if str(j.get("uses", "")).endswith("/code.yml@v4") and (j.get("with") or {}).get("timeout_minutes") == "${{ inputs.timeout_minutes }}"]
+fwd = [j for j in d["jobs"].values() if str(j.get("uses", "")).endswith("/code.yml@v5") and (j.get("with") or {}).get("timeout_minutes") == "${{ inputs.timeout_minutes }}"]
 sys.exit(0 if ok and fwd else 1)' "${ROOT}/.github/workflows/build.yml"; then
   pass "build.yml has input timeout_minutes (number, default 5) forwarded to code.yml"
 else
@@ -1125,7 +1125,7 @@ for case in cancel-not-list cancel-unknown cancel-duplicate; do
   fi
 done
 
-echo "# tenant: forwarded only to build and deploy"
+echo "# tenant: key removed"
 mk_tenant() {
   src="${1}"
   dest="${2}"
@@ -1139,67 +1139,36 @@ registry["tenant"] = json.loads(sys.argv[3])
 json.dump(registry, open(sys.argv[2], "w"), indent=2)
 PY
 }
-mk_tenant "${FIXTURES}/four-modules" "${WORK}/tenant-root" '"has-warranty"'
-status=0
-"${PY}" "${RENDER}" --root "${WORK}/tenant-root" --out "${WORK}/tenant" >/dev/null 2>&1 || status=$?
-check "tenant renders the four workflows with exit 0" \
-  sh -c '[ "$1" -eq 0 ] && [ -f "$2/pr.yml" ] && [ -f "$2/main.yml" ] && [ -f "$2/build.yml" ] && [ -f "$2/deploy.yml" ]' sh "${status}" "${WORK}/tenant"
-for f in build.yml deploy.yml; do
-  check "${f} carries tenant: has-warranty right after vault:" \
-    sh -c '[ "$(grep -c "^      tenant: has-warranty$" "$1")" -eq 1 ] && grep -A1 "^      vault: " "$1" | grep -qx "      tenant: has-warranty"' sh "${WORK}/tenant/${f}"
+n=0
+for literal in '"has-warranty"' '""' 'null' '123'; do
+  n=$(( n + 1 ))
+  mk_tenant "${FIXTURES}/single-module" "${WORK}/tenant-removed-${n}-root" "${literal}"
+  status=0
+  "${PY}" "${RENDER}" --root "${WORK}/tenant-removed-${n}-root" --out "${WORK}/tenant-removed-${n}" >/dev/null 2>"${WORK}/err-tenant-removed-${n}" || status=$?
+  check "tenant ${literal} exits 2 with the removed-in-v3 message and writes nothing" \
+    sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: '"'"'tenant'"'"' was removed in v3: delete it from .github/modules.json" ] && [ ! -e "$3/pr.yml" ] && [ ! -e "$3/build.yml" ]' sh "${status}" "${WORK}/err-tenant-removed-${n}" "${WORK}/tenant-removed-${n}"
 done
-check "no other generated workflow or reusable call carries tenant:" \
-  sh -c '! grep -q "tenant" "$1/pr.yml" "$1/main.yml" && [ "$(grep -rc "tenant:" "$1" | awk -F: "{s+=\$NF} END{print s}")" -eq 2 ]' sh "${WORK}/tenant"
-check "every reusable call besides build and deploy is untouched by tenant" \
-  sh -c 'for f in pr.yml main.yml; do cmp -s "$1/$f" "$2/$f" || exit 1; done' sh "${WORK}/tenant" "${WORK}/four"
-check "build.yml and deploy.yml differ from the render without tenant only by the tenant line" \
-  sh -c 'for f in build.yml deploy.yml; do [ "$(grep -v "^      tenant: " "$1/$f" | cksum)" = "$(cksum < "$2/$f")" ] || exit 1; done' sh "${WORK}/tenant" "${WORK}/four"
-"${PY}" "${RENDER}" --root "${WORK}/tenant-root" --out "${WORK}/tenant2" >/dev/null 2>&1 || true
-check "tenant render is deterministic" sh -c '[ -f "$1/build.yml" ] && diff -r "$1" "$2" >/dev/null' sh "${WORK}/tenant" "${WORK}/tenant2"
 
-echo "# tenant: absent means no tenant line"
+echo "# tenant: no generated file carries it"
 check "without tenant no generated file mentions tenant" \
   sh -c '! grep -rq "tenant" "$1"' sh "${WORK}/four"
 for fx in four-modules no-restricted single-module; do
   snapshot="${HERE}/golden/${fx}.cksum"
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/notenant-${fx}" >/dev/null 2>&1 || true
-  check "${fx} without tenant has no tenant line and matches the golden checksums" \
+  check "${fx} has no tenant line and matches the golden checksums" \
     sh -c '! grep -rq "tenant" "$1" && cd "$1" && cksum pr.yml main.yml build.yml deploy.yml | cmp -s - "$2"' sh "${WORK}/notenant-${fx}" "${snapshot}"
 done
-check "promote render without tenant has no tenant line" \
+check "promote render has no tenant line" \
   sh -c '! grep -rq "tenant" "$1"' sh "${WORK}/norunners-promote"
 
-echo "# tenant: invalid values"
-n=0
-for literal in '"Has_W"' '"1abc"' '""' '"a_b"' '123' 'null' '["has-warranty"]'; do
-  n=$(( n + 1 ))
-  mk_tenant "${FIXTURES}/single-module" "${WORK}/tenant-bad-${n}-root" "${literal}"
-  status=0
-  "${PY}" "${RENDER}" --root "${WORK}/tenant-bad-${n}-root" --out "${WORK}/tenant-bad-${n}" >/dev/null 2>"${WORK}/err-tenant-bad-${n}" || status=$?
-  check "tenant ${literal} exits 2 with 'render: tenant:' and writes nothing" \
-    sh -c '[ "$1" -eq 2 ] && head -n 1 "$2" | grep -q "^render: tenant:" && [ ! -e "$3/pr.yml" ] && [ ! -e "$3/build.yml" ]' sh "${status}" "${WORK}/err-tenant-bad-${n}" "${WORK}/tenant-bad-${n}"
+echo "# deploy without knowing the stack"
+for fx in four-modules no-restricted single-module; do
+  check "${fx} deploy.yml has no platform-deploy, brazza-deploy, registry.brazza.tech or platform output" \
+    sh -c '! grep -qE "platform-deploy|platform-publish|brazza-deploy|registry\.brazza\.tech|outputs\.platform|inputs\.tenant" "$1/deploy.yml"' sh "${WORK}/notenant-${fx}"
+  check "${fx} build.yml has no platform job, platform action or tenant input" \
+    sh -c '! grep -qE "^  platform:|platform-publish|platform-deploy|tenant" "$1/build.yml"' sh "${WORK}/notenant-${fx}"
 done
 
-echo "# tenant: order against runners and cancel"
-mk_tenant "${RBJ}" "${WORK}/tenant-rbj-root" '"has-warranty"'
-"${PY}" - "${WORK}/tenant-rbj-root/.github/modules.json" <<'PY'
-import json, sys
-registry = json.load(open(sys.argv[1]))
-registry["cancel"] = ["build"]
-json.dump(registry, open(sys.argv[1], "w"), indent=2)
-PY
-status=0
-"${PY}" "${RENDER}" --root "${WORK}/tenant-rbj-root" --out "${WORK}/tenant-rbj" >/dev/null 2>&1 || status=$?
-check "tenant with runners and cancel renders with exit 0" sh -c '[ "$1" -eq 0 ] && [ -f "$2/build.yml" ]' sh "${status}" "${WORK}/tenant-rbj"
-for f in build.yml deploy.yml; do
-  check "${f} orders vault, tenant, then the rest of with: ending in runners" \
-    sh -c 'awk "/^    with:\$/{w=1;n=0;next} w{n++; if (n==2 && \$1!=\"vault:\") bad=1; if (n==3 && \$0!=\"      tenant: has-warranty\") bad=1; if (\$0 ~ /^      runners: /) {seen=1; w=0}} END{exit (bad || !seen)}" "$1"' sh "${WORK}/tenant-rbj/${f}"
-done
-check "tenant never reaches pr.yml, main.yml or promote.yml" \
-  sh -c '[ -f "$1/promote.yml" ] && ! grep -q "tenant" "$1/pr.yml" "$1/main.yml" "$1/promote.yml"' sh "${WORK}/tenant-rbj"
-check "cancel build still queues only the non-listed jobs with tenant" \
-  sh -c 'awk "/^  build:\$/{b=1} b&&/cancel-in-progress:/{print \$2; exit}" "$1/build.yml" | grep -qx true' sh "${WORK}/tenant-rbj"
 
-echo
 echo "passed=${PASSED} failed=${FAILED}"
 [ "${FAILED}" -eq 0 ] || exit 1

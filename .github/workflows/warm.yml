@@ -47,7 +47,7 @@ jobs:
         with:
           submodules: recursive
       - name: deps
-        uses: br4zz4/pipelines/actions/step@v4
+        uses: br4zz4/pipelines/actions/step@v5
         with:
           module: ${{ inputs.module }}
           side: code

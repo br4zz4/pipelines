@@ -25,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v4
+        uses: br4zz4/pipelines/actions/conform@v5
         with:
           mode: check
           vault: has_warranty
@@ -43,7 +43,7 @@ jobs:
     steps:
       - name: target
         id: target
-        uses: br4zz4/pipelines/actions/promote@v4
+        uses: br4zz4/pipelines/actions/promote@v5
         with:
           command: target
           tag: ${{ inputs.tag }}
@@ -57,7 +57,7 @@ jobs:
       group: promote-${{ needs.target.outputs.module }}-${{ needs.target.outputs.tag }}
       cancel-in-progress: false
       queue: max
-    uses: br4zz4/pipelines/.github/workflows/promote.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/promote.yml@v5
     with:
       module: ${{ needs.target.outputs.module }}
       vault: has_warranty

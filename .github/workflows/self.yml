@@ -53,9 +53,6 @@ jobs:
       - name: actions
         run: sh tests/actions/run.sh
 
-      - name: platform
-        run: sh tests/platform/run.sh
-
       - name: resolve
         run: sh tests/resolve/run.sh
 
