@@ -488,7 +488,7 @@ else
   fail "promote.yml with the key is not an undeclared extra workflow: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
 fi
 
-echo "# sentry: key was removed in v3"
+echo "# sentry: key was removed"
 CASE="${WORK}/removed-sentry"
 cp -R "${WORK}/good" "${CASE}"
 python3 - "${CASE}/.github/modules.json" <<'PY2'
@@ -501,7 +501,7 @@ data["sentry"] = {"org": "brazza-tech", "project": "has_warranty"}
 with open(sys.argv[1], "w", encoding="utf-8") as handle:
     json.dump(data, handle)
 PY2
-expect_violation "sentry key is reported as removed in v3" "${CASE}" "'sentry' was removed in v3"
+expect_violation "sentry key is reported as removed" "${CASE}" "'sentry' was removed: delete it from .github/modules.json"
 
 new_case sn
 conform check "${CASE}"
@@ -511,7 +511,7 @@ else
   fail "without the sentry key nothing changes: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
 fi
 
-echo "# autofix and fix keys were removed in v3"
+echo "# autofix and fix keys were removed"
 for key in autofix fix; do
   CASE="${WORK}/removed-${key}"
   cp -R "${WORK}/good" "${CASE}"
@@ -525,7 +525,7 @@ data[sys.argv[2]] = {}
 with open(sys.argv[1], "w", encoding="utf-8") as handle:
     json.dump(data, handle)
 PY3
-  expect_violation "${key} key is reported as removed in v3" "${CASE}" "'${key}' was removed in v3"
+  expect_violation "${key} key is reported as removed" "${CASE}" "'${key}' was removed: delete it from .github/modules.json"
 done
 
 for wf in autofix.yml fix.yml sentry-intake.yml; do
