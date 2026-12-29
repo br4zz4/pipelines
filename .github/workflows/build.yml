@@ -170,7 +170,7 @@ jobs:
         uses: br4zz4/pipelines/actions/step@v5
         with:
           module: ${{ inputs.module }}
-          side: infra
+          side: code
           dir: ${{ inputs.code_dir }}
           step: build
           environment: staging

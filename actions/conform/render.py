@@ -266,7 +266,7 @@ def load_project(root):
     secrets = secret_names(registry)
     for key in REMOVED_KEYS:
         if key in registry:
-            raise RenderError(f"'{key}' was removed in v3: delete it from .github/modules.json")
+            raise RenderError(f"'{key}' was removed: delete it from .github/modules.json")
     runners, runners_declared = runners_config(registry)
     cancel = cancel_config(registry)
     environments = environments_config(registry)
@@ -304,7 +304,6 @@ def load_project(root):
         "secrets": secrets,
         "modules": result,
         "extra": list(registry.get("extra_workflows") or []),
-        "shared": list(registry.get("shared") or []),
         "promote": promote,
         "runners": runners,
         "runners_declared": runners_declared,

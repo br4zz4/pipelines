@@ -1369,6 +1369,38 @@ deploy_optional_job() {
   check_has "deploy ${job} tag" "${block}" "tag: \${{ inputs.tag }}"
 }
 
+deploy_restricted_only_where_environment() {
+  # arrange
+  prod_env="environment: \${{ inputs.environment == 'production' && 'production' || 'staging' }}"
+  restricted="WARD_KEY_RESTRICTED: \${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}"
+  # act / assert
+  for job in apply deployment migrate rollout verify notify; do
+    block="${WORK}/restricted-${job}"
+    job_block "${DEPLOY_WORKFLOW}" "${job}" > "${block}"
+    check_has "deploy ${job} declares the production environment expression" "${block}" "${prod_env}"
+    check_has "deploy ${job} reads the restricted key behind the production guard" "${block}" "${restricted}"
+  done
+  for job in preflight record; do
+    block="${WORK}/restricted-${job}"
+    job_block "${DEPLOY_WORKFLOW}" "${job}" > "${block}"
+    check_lacks "deploy ${job} has no WARD_KEY_RESTRICTED" "${block}" "WARD_KEY_RESTRICTED"
+    check_lacks "deploy ${job} has no WARD_KEY" "${block}" "WARD_KEY:"
+  done
+  count="$(job_block "${DEPLOY_WORKFLOW}" "preflight" | grep -c WARD_KEY || true)"
+  total="$(grep -c "WARD_KEY_RESTRICTED: \${{" "${DEPLOY_WORKFLOW}" || true)"
+  check_status "deploy reads the restricted key in exactly 6 jobs" "${total}" 6
+  check_status "deploy preflight mentions no WARD_KEY" "${count}" 0
+}
+
+build_image_hook_runs_the_code_side() {
+  # arrange
+  block="${WORK}/build-image"
+  job_block "${BUILD_WORKFLOW}" image > "${block}"
+  # assert
+  check_has "build image hook step passes side code" "${block}" "side: code"
+  check_lacks "build image hook step no longer passes side infra" "${block}" "side: infra"
+}
+
 deploy_job_attr() {
   PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
@@ -1449,7 +1481,7 @@ for n, job in d["jobs"].items():
         print("job_output_rollback=" + n)' "${DEPLOY_WORKFLOW}" > "${WORK}/rollback-job" 2>/dev/null || true
   # assert
   check_has "deploy record has no environment" "${WORK}/rollback-job" "record_environment=False"
-  check_has "deploy notify has no environment" "${WORK}/rollback-job" "notify_environment=False"
+  check_has "deploy notify declares environment" "${WORK}/rollback-job" "notify_environment=True"
   check_has "deploy record permissions" "${WORK}/rollback-job" "record_permissions=actions:write,contents:read,deployments:write"
   check_has "deploy record has actions write" "${WORK}/rollback-job" "job_record_actions_write=True"
   check_lacks "deploy notify has no actions write" "${WORK}/rollback-job" "job_notify_actions_write=True"
@@ -3301,6 +3333,8 @@ deploy_services_input_only
 deploy_restricted_key_comes_from_caller
 deploy_optional_job migrate
 deploy_optional_job rollout
+deploy_restricted_only_where_environment
+build_image_hook_runs_the_code_side
 deploy_graph
 deploy_rollback_condition
 deploy_rollback_job
@@ -3463,7 +3497,9 @@ workflow_ward_shape() {
     every)
       check_has "${name}.yml declares the optional WARD_KEY_RESTRICTED secret" "${out}" "secret_restricted_required=False"
       guarded="$(grep -cF "restricted=${RESTRICTED_EXPR}" "${out}" || true)"
-      if [ "${guarded}" -eq "${jobs_seen}" ]; then ok "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in every job"; else ko "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in every job: ${guarded}/${jobs_seen}"; fi
+      if [ "${guarded}" -eq 6 ]; then ok "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in the 6 jobs with an environment"; else ko "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in the 6 jobs with an environment: ${guarded}/6"; fi
+      unguarded="$(grep -c 'restricted=None$' "${out}" || true)"
+      if [ "${unguarded}" -eq $(( jobs_seen - 6 )) ]; then ok "${name}.yml keeps WARD_KEY_RESTRICTED out of the jobs without an environment"; else ko "${name}.yml keeps WARD_KEY_RESTRICTED out of the jobs without an environment: ${unguarded}/$(( jobs_seen - 6 ))"; fi
       ;;
     none)
       none="$(grep -c 'restricted=None$' "${out}" || true)"

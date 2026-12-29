@@ -102,9 +102,6 @@ jobs:
     outputs:
       apply: ${{ steps.apply.outputs.needed }}
       previous: ${{ steps.apply.outputs.previous }}
-    env:
-      WARD_KEY: ${{ secrets.WARD_KEY }}
-      WARD_KEY_RESTRICTED: ${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -299,9 +296,6 @@ jobs:
       status: ${{ steps.rollback.outputs.status }}
       target: ${{ steps.rollback.outputs.target }}
       detail: ${{ steps.rollback.outputs.detail }}
-    env:
-      WARD_KEY: ${{ secrets.WARD_KEY }}
-      WARD_KEY_RESTRICTED: ${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}
     steps:
       - name: record
         uses: br4zz4/pipelines/actions/record@v5
@@ -336,6 +330,7 @@ jobs:
           done
   notify:
     name: notify
+    environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: [ preflight, apply, deployment, migrate, rollout, verify, record ]
     if: ${{ always() }}
     runs-on: ${{ fromJSON(inputs.runners).notify || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
