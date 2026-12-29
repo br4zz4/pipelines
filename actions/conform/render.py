@@ -376,14 +376,24 @@ def services_value(module):
     return ",".join(module["services"]) or "''"
 
 
-def module_job(project, module, ref):
+def module_job(project, module, ref, boxes):
     name = module["name"]
     changed = f"fromJSON(needs.prepare.outputs.changes).{name}"
+    # A matrix of one value makes GitHub draw one box per module. The job has no `if`: an unchanged
+    # module gets code and infra 'false', and each job of checks.yml skips itself without a runner.
+    head = [
+        "    name: ${{ matrix.module }}",
+        "    needs: prepare",
+        "    strategy:",
+        "      fail-fast: false",
+        "      matrix:",
+        f"        module: [ {name} ]",
+    ]
+    if not boxes:
+        head = [f"    name: {name}", "    needs: prepare", f"    if: ${{{{ {changed}.any }}}}"]
     lines = [
         f"  module-{name}:",
-        f"    name: {name}",
-        "    needs: prepare",
-        f"    if: ${{{{ {changed}.any }}}}",
+        *head,
         f"    uses: {PIPELINES}/.github/workflows/checks.yml@{ref}",
         "    with:",
         f"      module: {name}",
@@ -415,12 +425,12 @@ def check_job(project, ref):
     ]
 
 
-def render_pr(project, ref):
+def render_pr(project, ref, boxes=True):
     lines = [HEADER, "name: pr", "on:", "  pull_request:", "permissions:", "  contents: read", "  id-token: write"]
     lines += ["concurrency:", "  group: pr-${{ github.ref }}", "  cancel-in-progress: true", "jobs:"]
     lines += prepare_job(project, ref)
     for module in project["modules"]:
-        lines += module_job(project, module, ref)
+        lines += module_job(project, module, ref, boxes)
     return lines + check_job(project, ref)
 
 
@@ -682,6 +692,12 @@ def generated_files(project):
     if project["promote"] is not None:
         extra += (PROMOTE_FILE,)
     return FILES + extra
+
+
+def previous_formats(project, ref=DEFAULT_REF):
+    """Files as an earlier render of the same ref wrote them. conform accepts them, so moving the tag
+    does not turn a project red before it regenerates. They work with the current reusables."""
+    return {"pr.yml": "\n".join(render_pr(project, ref, boxes=False)) + "\n"}
 
 
 def render(project, ref=DEFAULT_REF):

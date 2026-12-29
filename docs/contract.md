@@ -182,7 +182,7 @@ prepare ─► core / lint ∥ core / audit ∥ core / test ∥ core / plan ─�
 
 `prepare` runs `conform` and `detect`. Each module is one job named after it that calls `checks.yml`, so the checks
 read `core / lint`, `core / plan`; `lint`, `audit` and `test` run when the code side changed, `plan` when the infra
-side did, all of them at once. A module that did not change is skipped and uses no runner. The `plan` job runs the
+side did, all of them at once. The jobs of a module that did not change are skipped and use no runner. The `plan` job runs the
 `validate` hook and then the `plan` hook; on a pull request from a fork only `validate` runs (`plan` needs credentials).
 
 ### main
@@ -535,8 +535,9 @@ the registry, read as `fromJSON(needs.prepare.outputs.changes).core.any`.
   `tasks/check.py` enforces it, together with the naming rules, the closed workflow
   set and the retired names.
 - `examples/` is static documentation; a project copies and owns what it needs.
-- **Versioning:** the published tag is `v6`. The format of the generated workflows does not change inside `v6`; a
-  change to it is a new major version. `v5`, `v4`, `v3` and `v2` are frozen at their last commit with no maintenance
+- **Versioning:** the published tag is `v6`. Inside `v6` a change to the generated workflows must keep the previous
+  format valid: `conform` accepts it with a warning (`render.previous_formats`), so moving the tag breaks no project.
+  A change that cannot do that is a new major version. `v5`, `v4`, `v3` and `v2` are frozen at their last commit with no maintenance
   branch. A dispatch on a release tag runs the `deploy.yml` of that tag, so a release of an older version runs that
   version's pipeline.
 
@@ -566,3 +567,11 @@ The first Build after the migration may run the checks once more: the pull reque
 `<module> / code / lint` and `v6` looks for `<module> / lint`.
 
 Older migrations (`v4` and before) are in the contract of those tags.
+
+## Graph of the `pr` workflow
+
+GitHub draws jobs with the same `needs` in one box. So each `module-<module>` job of `pr.yml` is a matrix of one value
+(`module: [ <module> ]`), named `${{ matrix.module }}`: one box per module, and the checks keep `<module> / <step>`.
+The job has no `if`. An unchanged module runs no runner: `code` and `infra` arrive as `false` and each job of
+`checks.yml` skips itself, so it shows `<module> / <step>` as skipped. This is the only matrix and the only job name with
+an expression the pipeline allows (`tasks/check.py`).

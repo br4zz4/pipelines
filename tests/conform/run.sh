@@ -834,6 +834,30 @@ else
   fail "seeds in run/db.seed and bin/setup are not reported: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
 fi
 
+echo "# the previous format of pr.yml passes with a warning, so moving the tag breaks no project"
+new_case previous
+(cd "${ROOT}/actions/conform" && python3 -c '
+import sys, render
+project = render.load_project(sys.argv[1])
+open(sys.argv[1] + "/.github/workflows/pr.yml", "w", newline="\n").write(render.previous_formats(project)["pr.yml"])
+' "${CASE}")
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ] && grep -q '^::warning::.github/workflows/pr.yml is in the previous format' "${OUT}" \
+  && grep -q '^    if: \${{ fromJSON(needs.prepare.outputs.changes).core.any }}$' "${CASE}/.github/workflows/pr.yml"; then
+  pass "the previous pr.yml passes with a warning"
+else
+  fail "the previous pr.yml passes with a warning: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+printf '# drift\n' >> "${CASE}/.github/workflows/pr.yml"
+expect_violation "an edited previous pr.yml is still drift" "${CASE}" "pr.yml"
+conform write "${CASE}"
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ] && ! grep -q '^::warning::' "${OUT}" && grep -q 'module: \[ core \]' "${CASE}/.github/workflows/pr.yml"; then
+  pass "write moves the previous pr.yml to the current format"
+else
+  fail "write moves the previous pr.yml to the current format: status=${STATUS}"
+fi
+
 echo
 echo "passed=${PASSED} failed=${FAILED}"
 [ "${FAILED}" -eq 0 ] || exit 1

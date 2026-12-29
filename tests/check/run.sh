@@ -63,6 +63,7 @@ expect_violation() {
 }
 
 expect_ok green-pr
+expect_ok green-module-box
 expect_ok green-deploy-reusable
 expect_ok green-consumer-deploy
 expect_ok green-reusable-pr-no-gate
@@ -83,6 +84,7 @@ expect_violation bad-name-expr-step ci.yml 'ci.yml#core'
 expect_violation bad-step-no-name ci.yml 'ci.yml#core'
 expect_violation bad-job-no-name ci.yml 'ci.yml#core'
 expect_violation bad-matrix ci.yml 'ci.yml#core'
+expect_violation bad-module-box pr.yml 'pr.yml#module-'
 expect_violation bad-job-environment ci.yml 'ci.yml#core'
 expect_violation bad-deploy-environment-always deploy.yml 'deploy.yml#deploy'
 expect_violation bad-restricted-other-file ci.yml 'ci.yml'
