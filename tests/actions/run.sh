@@ -3623,7 +3623,8 @@ for jid, j in d["jobs"].items():
     if "steps" not in j:
         continue
     env = j.get("env") or {}
-    print("job=" + jid + " key=" + str(env.get("WARD_KEY")) + " restricted=" + str(env.get("WARD_KEY_RESTRICTED")))'
+    runs_step = any(str(x.get("uses", "")).startswith("br4zz4/pipelines/actions/step@") for x in j["steps"])
+    print("job=" + jid + " step=" + str(runs_step) + " key=" + str(env.get("WARD_KEY")) + " restricted=" + str(env.get("WARD_KEY_RESTRICTED")))'
 
 RESTRICTED_EXPR="\${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}"
 
@@ -3643,8 +3644,13 @@ workflow_ward_shape() {
   check_lacks "${name}.yml has no inputs.vault" "${f}" "inputs.vault"
   jobs_seen="$(grep -c '^job=' "${out}" || true)"
   if [ "${jobs_seen}" -gt 0 ]; then ok "${name}.yml has jobs with steps to inspect"; else ko "${name}.yml has jobs with steps to inspect"; fi
-  keyed="$(grep -c '^job=.* key=\${{ secrets.WARD_KEY }} ' "${out}" || true)"
-  if [ "${keyed}" -eq "${jobs_seen}" ]; then ok "${name}.yml exposes WARD_KEY as env in every job"; else ko "${name}.yml exposes WARD_KEY as env in every job: ${keyed}/${jobs_seen}"; fi
+  step_jobs="$(grep -c '^job=[^ ]* step=True ' "${out}" || true)"
+  keyed="$(grep -c '^job=[^ ]* step=True key=\${{ secrets.WARD_KEY }} ' "${out}" || true)"
+  if [ "${keyed}" -eq "${step_jobs}" ]; then ok "${name}.yml exposes WARD_KEY as env in every job that runs actions/step"; else ko "${name}.yml exposes WARD_KEY as env in every job that runs actions/step: ${keyed}/${step_jobs}"; fi
+  if [ "${restricted}" = none ]; then
+    leaked="$(grep '^job=[^ ]* step=False ' "${out}" | grep -vc 'key=None ' || true)"
+    if [ "${leaked}" -eq 0 ]; then ok "${name}.yml keeps WARD_KEY out of jobs that do not run actions/step"; else ko "${name}.yml keeps WARD_KEY out of jobs that do not run actions/step: ${leaked}"; fi
+  fi
   case "${restricted}" in
     every)
       check_has "${name}.yml declares the optional WARD_KEY_RESTRICTED secret" "${out}" "secret_restricted_required=False"
