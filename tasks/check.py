@@ -10,6 +10,12 @@ Catches the failures that only show up at run time:
   - a `steps.<id>.outputs.*` / `needs.<job>.outputs.*` that does not exist
   - a shell script that is missing, not executable or fails `sh -n`
   - a platform-specific token inside the workflows or actions (examples are free)
+  - neutrality (.github/workflows/*.yml and actions/** .yml/.sh/.py only), reported as
+    `<file>:<line>: neutrality: <rule>`:
+      * `github.repository_owner` anywhere (a consumer condition)
+      * a `uses:` target outside br4zz4/*, actions/*, ./.github/actions/setup,
+        ./.github/workflows/* and ALLOWED_VENDOR_ACTIONS (compared without `@ref`)
+      * a literal URL whose host is not in ALLOWED_HOSTS (GitHub only)
   - an obsolete workflow, or the retired `infra-prepare` name, still in the tree
   - the restricted key outside deploy.yml or without the production-only guard, or a
     workflow that hands out every secret (toJSON(secrets), secrets[...], secrets: inherit)
@@ -61,7 +67,56 @@ NODE20_ACTIONS = {
 }
 ACTION_USE = re.compile(r"uses:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)@v(\d+)")
 
+ALLOWED_VENDOR_ACTIONS = ("jdx/mise-action",)
+ALLOWED_HOSTS = ("github.com", "api.github.com", "raw.githubusercontent.com", "docs.github.com")
+
 problems = []
+
+
+USES_LINE = re.compile(r"\buses:\s*['\"]?([^\s'\"#]+)")
+URL_HOST = re.compile(r"https?://(?:[^/\s@]*@)?([^/\s\"'`)>\]:?#]+)")
+NEUTRALITY_SUFFIXES = (".yml", ".sh", ".py")
+
+
+def allowed_use(target):
+    name = target.split("@")[0]
+    if any(mark in name for mark in "${}"):
+        return True
+    if name == PROJECT_SETUP or name.startswith("./.github/workflows/"):
+        return True
+    if name.startswith(("br4zz4/", "actions/")):
+        return True
+    return name in ALLOWED_VENDOR_ACTIONS
+
+
+def neutrality(path):
+    origin = os.path.relpath(path, ROOT)
+    found = []
+    with open(path, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    for number, line in enumerate(lines, 1):
+        if "github.repository_owner" in line:
+            found.append(f"{origin}:{number}: neutrality: repository_owner is a consumer condition")
+        match = USES_LINE.search(line)
+        if match and not allowed_use(match.group(1)):
+            found.append(f"{origin}:{number}: neutrality: uses {match.group(1).split('@')[0]} is not on the allowlist")
+        for host in URL_HOST.findall(line):
+            if any(mark in host for mark in "${}<>") or host in ALLOWED_HOSTS:
+                continue
+            found.append(f"{origin}:{number}: neutrality: host {host} is not github")
+    return found
+
+
+def neutrality_paths():
+    for root in (".github/workflows", "actions"):
+        for path in sorted(glob.glob(f"{ROOT}/{root}/**/*", recursive=True)):
+            if os.path.isfile(path) and path.endswith(NEUTRALITY_SUFFIXES) and "__pycache__" not in path:
+                yield path
+
+
+def check_neutrality():
+    for path in neutrality_paths():
+        problems.extend(neutrality(path))
 
 
 def fail(origin, message):
@@ -424,7 +479,7 @@ def check_platforms():
             with open(path, encoding="utf-8") as handle:
                 for number, line in enumerate(handle, 1):
                     if PLATFORM.search(line):
-                        fail(origin, f"platform-specific token on line {number}: {line.strip()}")
+                        problems.append(f"{origin}:{number}: neutrality: platform-specific token: {line.strip()}")
 
 
 def check_workflow_set():
@@ -542,6 +597,7 @@ def main():
     for path in WORKFLOWS:
         check_workflow(path)
     check_platforms()
+    check_neutrality()
     check_obsolete_tokens()
     check_removed_token()
     check_secret_scope()
