@@ -220,12 +220,9 @@ JOB_OF = {
 CANONICAL_RUNNER = "${{{{fromJSON(inputs.runners).{key}||fromJSON(inputs.runners)['*']||'ubuntu-24.04'}}}}"
 
 
-DEPLOY_RUNNER = "${{fromJSON(inputs.runners).deployment||fromJSON(inputs.runners)['*']||'ubuntu-24.04'}}"
-
-
 def canonical_runner(value, key):
     squeezed = re.sub(r"\s+", "", str(value))
-    return key is not None and (squeezed == CANONICAL_RUNNER.format(key=key) or (key == "deployment" and squeezed == DEPLOY_RUNNER))
+    return key is not None and squeezed == CANONICAL_RUNNER.format(key=key)
 
 
 def allowed_runner(value, declared, key=None):
