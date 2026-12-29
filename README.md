@@ -74,6 +74,7 @@ flowchart LR
    ```
 
 2. Per module and per side: the `mise.toml` and the hooks of the vocabulary.
+   How to write each one is in [docs/jobs.md](docs/jobs.md#filling-the-hooks).
    **Every hook is mandatory**; a module with nothing to do keeps a script that
    prints why and exits 0. The hook is the implementation; `make core.test` from `br4zz4/commons` runs the same hook locally.
 3. `.github/actions/setup/action.yml` — the project's one extension point: it runs before every hook and
@@ -217,8 +218,10 @@ It only reports: regenerate with `conform.py --mode write` and commit.
 | `self.yml` | — | this repository checks itself |
 
 Actions: `conform` (and `render.py`), `detect`, `split`, `target`, `releases`, `apply-needed`, `together` (deployment with migrate), `reuse`, `step`
-(toolchain → cache → packages → setup → hook), `hook`, `tag` (next name), `stamp` (publish the release tag),
+(toolchain → cache → packages → setup → hook), `hook`, `packages`, `tag` (next name), `stamp` (publish the release tag),
 `requirements`, `resolve`, `record`, `gate`, `promote`.
+
+What each job and action does, and how to fill each hook: [docs/jobs.md](docs/jobs.md).
 
 ## Requirements
 
@@ -227,6 +230,6 @@ needs, plus `mise` for the toolchain.
 Anything else — a language, a cloud CLI, docker — belongs to the module's
 `mise.toml` and scripts.
 
-See [docs/contract.md](docs/contract.md) for the registry, the vocabulary, the
+See [docs/jobs.md](docs/jobs.md) for the jobs, actions and hooks, [docs/contract.md](docs/contract.md) for the registry, the vocabulary, the
 secrets, the tags and the edge cases, and [docs/CONTEXT.md](docs/CONTEXT.md) for
 the glossary.
