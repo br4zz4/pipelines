@@ -1481,7 +1481,7 @@ for n, job in d["jobs"].items():
         print("job_output_rollback=" + n)' "${DEPLOY_WORKFLOW}" > "${WORK}/rollback-job" 2>/dev/null || true
   # assert
   check_has "deploy record has no environment" "${WORK}/rollback-job" "record_environment=False"
-  check_has "deploy notify has no environment" "${WORK}/rollback-job" "notify_environment=False"
+  check_has "deploy notify declares environment" "${WORK}/rollback-job" "notify_environment=True"
   check_has "deploy record permissions" "${WORK}/rollback-job" "record_permissions=actions:write,contents:read,deployments:write"
   check_has "deploy record has actions write" "${WORK}/rollback-job" "job_record_actions_write=True"
   check_lacks "deploy notify has no actions write" "${WORK}/rollback-job" "job_notify_actions_write=True"
@@ -3497,7 +3497,9 @@ workflow_ward_shape() {
     every)
       check_has "${name}.yml declares the optional WARD_KEY_RESTRICTED secret" "${out}" "secret_restricted_required=False"
       guarded="$(grep -cF "restricted=${RESTRICTED_EXPR}" "${out}" || true)"
-      if [ "${guarded}" -eq "${jobs_seen}" ]; then ok "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in every job"; else ko "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in every job: ${guarded}/${jobs_seen}"; fi
+      if [ "${guarded}" -eq 6 ]; then ok "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in the 6 jobs with an environment"; else ko "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in the 6 jobs with an environment: ${guarded}/6"; fi
+      unguarded="$(grep -c 'restricted=None$' "${out}" || true)"
+      if [ "${unguarded}" -eq $(( jobs_seen - 6 )) ]; then ok "${name}.yml keeps WARD_KEY_RESTRICTED out of the jobs without an environment"; else ko "${name}.yml keeps WARD_KEY_RESTRICTED out of the jobs without an environment: ${unguarded}/$(( jobs_seen - 6 ))"; fi
       ;;
     none)
       none="$(grep -c 'restricted=None$' "${out}" || true)"
