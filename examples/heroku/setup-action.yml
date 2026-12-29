@@ -1,24 +1,41 @@
 # setup-action.yml — copy to .github/actions/setup/action.yml. The project owns
-# the authentication; the pipeline calls it after the ward secrets and the
-# toolchain (mise, which installs the Heroku CLI) are in place.
+# the Heroku credentials; the pipeline calls this action before every hook, after the
+# toolchain (mise, which installs the Heroku CLI) is in place, with `dir`, `module`,
+# `side`, `environment` and `step`.
 #
-# The ward scope secrets.ci.<environment> exports HEROKU_API_KEY.
+# The job env carries WARD_KEY and, only in production, WARD_KEY_RESTRICTED (the two
+# GitHub secrets the registry's `secrets` key names). The pipeline reads neither:
+# this action turns them into HEROKU_API_KEY and authenticates to the provider.
 name: setup
 description: Heroku credentials for one module side
 inputs:
   dir:
     description: Module side directory, relative to the workspace
     required: true
+  module:
+    description: Module name
+    required: false
+    default: ''
+  side:
+    description: code | infra
+    required: false
+    default: ''
   environment:
     description: test | staging | production
     required: true
   step:
-    description: Hook being run (lint, audit, test, build, validate, plan, apply, deployment, verify)
+    description: Hook being run (lint, audit, test, build, validate, plan, apply, deployment, verify, notify)
     required: false
     default: ''
 runs:
   using: composite
   steps:
+    - name: secrets
+      if: env.WARD_KEY != ''
+      uses: br4zz4/setup-ward@v1
+      with:
+        key: ${{ env.WARD_KEY_RESTRICTED || env.WARD_KEY }}
+
     - name: heroku login
       if: env.HEROKU_API_KEY != ''
       shell: bash

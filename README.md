@@ -7,7 +7,7 @@ workflows so no project can drift from the standard.
 
 Nothing here knows a language or a provider: that is data from
 `.github/modules.json`, the toolchain a module's `mise.toml` declares, the
-scripts of its `ci/` directories and the secrets of its ward vaults. Heroku,
+scripts of its `ci/` directories and its own `setup` action. Heroku,
 Cloud Run, Kubernetes and ECS Fargate all fit the same hook vocabulary
 ([examples/](examples/README.md)).
 
@@ -27,7 +27,7 @@ A project has four workflows, plus `promote.yml` when the registry asks for it, 
 | pull request | `pr.yml` | `conform` → `detect` → per changed module and side: `code` (`lint · audit · test`) and `infra` (`validate · plan`) → `check/pr` |
 | push main | `main.yml` | `conform ∥ detect` → `warm / <module>` (only when the cache key is missing) → `build / split` (and `check/main` sums everything up): one **build tag** `build/<module>.YYYY-MM-DD.NNN` per changed module, each starting `build.yml` by dispatch |
 | dispatch on a build tag | `build.yml` | one run per module: `conform ∥ target` → `build`: `reuse / code` → `code` and `reuse / infra` → `infra` (the sides changed since the last release, minus what the pull request proved) → `image` → `release` (publishes the release tag, starts the staging deploy by dispatch, deletes the build tag) |
-| dispatch on a release tag | `deploy.yml` | staging (production with `"environments": ["production"]`): `preflight → apply (only when infra changed) → deployment ∥ migrate → rollout → verify → record → notify` (`migrate` and `rollout` are optional hooks) |
+| dispatch on a release tag | `deploy.yml` | staging (production with `"environments": ["production"]`): `preflight → apply (only when infra changed) → deployment ∥ migrate → rollout → verify → record → notify` (`migrate`, `rollout` and `notify` are optional hooks) |
 | dispatch | `deploy.yml` | production: the same track, on the ref; **never builds** |
 | failed deploy | `deploy.yml` | a **rollback**: the deploy dispatches this workflow on its own ref with `rollback_to=<last release recorded green>`, and the same track raises that release |
 
@@ -42,7 +42,7 @@ flowchart LR
   main[push main] --> split["split: one build tag per changed module"]
   split -->|dispatch on the build tag| build["build: reuse → code · infra → image → release"]
   build -->|dispatch on the release tag| staging["staging: preflight → apply → deployment → verify → record → notify"]
-  staging -->|dispatch| production["production: same track, restricted vault"]
+  staging -->|dispatch| production["production: same track, restricted secret"]
   staging -.->|failure: dispatch with rollback_to| rb["deploy of the last green release"]
 ```
 
@@ -68,7 +68,7 @@ flowchart LR
 
    ```json
    {
-     "shared": [".github/", ".ward/", "Makefile"],
+     "shared": [".github/", "Makefile"],
      "extra_workflows": [],
      "modules": {
        "core":    { "services": ["postgres"] },
@@ -80,11 +80,13 @@ flowchart LR
 2. Per module and per side: the `mise.toml` and the hooks of the vocabulary.
    **Every hook is mandatory**; a module with nothing to do keeps a script that
    prints why and exits 0. The hook is the implementation; `make core.test` from `br4zz4/commons` runs the same hook locally.
-3. `.github/actions/setup/action.yml` — authentication only (see
-   [examples/](examples/README.md)).
-4. Ward: the vaults `<project>` (test, staging and the pipeline's own
-   `secrets.ci`) and `<project>::restricted` (production), committed encrypted.
-   GitHub holds only `WARD_KEY_<PROJECT>` and `WARD_KEY_<PROJECT>_RESTRICTED`.
+3. `.github/actions/setup/action.yml` — the project's one extension point: it runs before every hook and
+   does what the project needs (authentication, a secret client, variables for the hook); see
+   [examples/](examples/README.md).
+4. Secrets: two opaque GitHub secrets, `WARD_KEY_DEFAULT` and `WARD_KEY_RESTRICTED` (rename them with the
+   `secrets` key of the registry: `{"secrets": {"default": "<NAME>", "restricted": "<NAME>"}}`). Every hook job
+   receives them as the env `WARD_KEY` and `WARD_KEY_RESTRICTED`; the restricted one only in production.
+   The pipeline never reads them: the `setup` action does.
 5. Generate the workflows once, by hand, and commit them with the rest:
    `python3 actions/conform/render.py --root .` (a pull request runs the workflows
    of its own branch, so the first ones must come with it). From then on
@@ -97,15 +99,13 @@ flowchart LR
    never reports.
 
 Run the generator by hand with
-`python3 actions/conform/conform.py --root <project> --mode write [--ref v4]` (or `render.py --root <project> --out <dir>`): `--ref` is the tag of this
+`python3 actions/conform/conform.py --root <project> --mode write [--ref v5]` (or `render.py --root <project> --out <dir>`): `--ref` is the tag of this
 repository the workflows call, and `conform` passes the tag it was itself called with. There is no automatic fix: a pull request with outdated workflows fails `conform`, and
 you regenerate with that command and commit.
-The `::restricted` vault is optional until a project has production secrets; without it a
-production dispatch stops in `preflight` asking for the restricted key.
 
 A pre-release tag is cut with `sh tasks/release.sh <name> --push`: it is a
 commit with every internal reference rewritten to the tag, so a consumer on the pre-release
-never reaches code of `v4`.
+never reaches code of `v5`.
 
 ## Runners
 
@@ -113,11 +113,11 @@ A project chooses where each job runs with `runners` in `.github/modules.json`: 
 
 ```json
 "runners": {
-  "*": "brazza-nano",
-  "lint": "brazza-small",
-  "audit": "brazza-small",
-  "test": "brazza-xlarge",
-  "build": "brazza-large"
+  "*": "ci-small",
+  "lint": "ci-small",
+  "audit": "ci-small",
+  "test": "ci-xlarge",
+  "build": "ci-large"
 }
 ```
 
@@ -142,7 +142,7 @@ runner's `CI_LOCAL_CACHE`). The deploy hooks get none of them. The table lives i
 | `CARGO_HOME` | `$CI_CACHE_DIR/cargo` |
 
 The project's scripts do not change: `run/test` keeps running `bundle install && bundle exec rails test`, and bundler
-finds the gems of the last run in `BUNDLE_PATH`. A variable already defined (ward, the `setup` action, the job) wins;
+finds the gems of the last run in `BUNDLE_PATH`. A variable already defined (the `setup` action, the job) wins;
 then `modules.<m>.cache_env` in the registry, which adds (`{"MIX_HOME": "mix"}`), moves (`{"BUNDLE_PATH": "gems"}`)
 or turns off (`{"CARGO_HOME": null}`) a variable; then the table. GitHub keeps at most 10 GB of cache per repository
 and evicts the least recently used entries beyond it, so a cold cache now and then is expected in a big monorepo.
@@ -152,7 +152,7 @@ See `docs/contract.md`.
 
 A release goes to staging and, from there, to production. A project without staging declares
 `"environments": ["production"]` in `.github/modules.json`: the release tag then deploys production directly
-(environment `production`, restricted vault, `production` runner), with no staging deploy and no wait for a
+(environment `production`, restricted secret, `production` runner), with no staging deploy and no wait for a
 staging record; `record`, `verify` and the rollback (the last release recorded green in production) work as
 before. The first environment of the list is the one the release tag deploys. Only `["staging", "production"]`
 (the default) and `["production"]` are accepted, and `promote` needs staging. See `docs/contract.md`.
@@ -168,16 +168,16 @@ deploy (staging, tag push) ─► promote: regression ∥ e2e ─┬─► promo
 ```
 
 - **`regression`** — hook `run/regression` (or `ci/checks/regression.sh`): the whole suite and the
-  slow tests, on a runner with the module's `services`, on the commit of the tag, with the `test`
-  ward scopes. A pull request only runs the tests its change touches: the `test` hook receives
+  slow tests, on a runner with the module's `services`, on the commit of the tag, in the `test`
+  environment. A pull request only runs the tests its change touches: the `test` hook receives
   `BASE_SHA` (the merge-base, empty on main) and decides what is impacted.
 - **System packages** — `modules.<m>.code.packages` (hook → apt packages): installed with cache by the `packages` step before the hook; the cache is saved right after the install, before any project code runs.
 
 - **`TEST_WORKERS`** — every hook receives it (default 4, `modules.<m>.code.test_workers` in the registry; `1` = serial).
 - **Timeout of the checks** — `lint`, `audit` and `test` of a module are cancelled after 5 minutes; `modules.<m>.code.timeout_minutes` (1 to 60) raises it, in the pull request and in the Build.
 
-- **`e2e`** — hook `run/e2e` (or `ci/checks/e2e.sh`): real tests against the Release URL, with the
-  `staging` ward scopes and `TARGET_URL`. The tests live in `<code_dir>/e2e/`, never in `test/`.
+- **`e2e`** — hook `run/e2e` (or `ci/checks/e2e.sh`): real tests against the Release URL, in the
+  `staging` environment, with `TARGET_URL`. The tests live in `<code_dir>/e2e/`, never in `test/`.
 - **Release URL** — the `verify` hook writes `release_url=<url>` next to `url=`; it is required in
   staging and is kept in the deployment record. A provider without a URL tied to the release writes
   its default environment URL.
@@ -193,32 +193,6 @@ deploy (staging, tag push) ─► promote: regression ∥ e2e ─┬─► promo
   a manual dispatch needs `force: true`. The GitHub environment `production` must not require
   reviewers, or the automatic dispatch waits for an approval.
 
-## Sentry releases
-
-A project that adds a `sentry` key to `.github/modules.json` gets a Sentry release for every Build and a deploy mark for
-every Deploy that records green (a Rollback included), with no manual step:
-
-```json
-{ "sentry": { "org": "brazza-tech", "project": "has_warranty" } }
-```
-
-- The release is named `<project>@<release tag>` (`has_warranty@core.2026-11-21.001`), created with the commits since the
-  previous release and finalized by the `release` job of the Build; every Deploy that records green marks the environment.
-- `SENTRY_AUTH_TOKEN` goes in `<ns>:secrets.ci.common` (an Internal Integration token with `project:releases` and
-  `org:read`). Install the GitHub integration of the organization in Sentry with access to the repository to get the commits;
-  without it the release is created with a warning. Without the token nothing is sent and the run only warns.
-- The `build` hook receives `SENTRY_RELEASE` (empty without the key). Pass it to the image and to the SDK:
-
-```sh
-docker build --build-arg SENTRY_RELEASE="$SENTRY_RELEASE" …
-```
-
-```ruby
-Sentry.init { |config| config.release = ENV["SENTRY_RELEASE"] }
-```
-
-A Sentry failure never fails a Build or a Deploy. Without the key, the workflows are generated exactly as before.
-
 ## Enforcement
 
 `conform` is the first job of every run. It regenerates the workflows from the
@@ -227,12 +201,11 @@ registry and fails when:
 - a generated workflow differs from the render;
 - `.github/workflows/` holds a file that is not `pr`, `main`, `build` or `deploy` (or `promote`
   when the registry has the `promote` key) and is not listed in `extra_workflows`;
-- a restricted ward key is mentioned anywhere but `deploy.yml`;
+- the restricted secret is mentioned anywhere but `deploy.yml`;
 - a module lacks a hook of the vocabulary, has a script outside it, or has no
   `mise.toml`;
 - `.github/actions/setup/action.yml` is missing;
-- the ward config lacks a default vault and its `::restricted` pair, or a module
-  asks for a service outside `postgres` and `redis`.
+- a module asks for a service outside `postgres` and `redis`.
 
 On a pull request from the same repository it fixes the workflows and commits;
 everywhere else it only reports.
@@ -249,13 +222,13 @@ everywhere else it only reports.
 | `self.yml` | — | this repository checks itself |
 
 Actions: `conform` (and `render.py`), `detect`, `split`, `target`, `releases`, `rollback`, `reuse`, `step`
-(secrets → toolchain → cache → setup → hook), `hook`, `tag` (next name), `stamp` (publish the release tag),
+(toolchain → cache → packages → setup → hook), `hook`, `tag` (next name), `stamp` (publish the release tag),
 `requirements`, `resolve`, `record`, `notify`, `gate`, `promote`.
 
 ## Requirements
 
-`blacksmith-*` runners, `python3`, `git` and `gh` are all the pipeline itself
-needs, plus `br4zz4/setup-ward` for the secrets and `mise` for the toolchain.
+Runners, `python3`, `git` and `gh` are all the pipeline itself
+needs, plus `mise` for the toolchain.
 Anything else — a language, a cloud CLI, docker — belongs to the module's
 `mise.toml` and scripts.
 
