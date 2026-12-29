@@ -202,7 +202,7 @@ else
   cat "${WORK}/out" "${WORK}/err"
 fi
 
-echo "# internal references must be @v4 when check.py scans this repository"
+echo "# internal references must be @v5 when check.py scans this repository"
 fresh_repo
 status=0
 "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
@@ -215,15 +215,15 @@ fi
 "${PY}" -I -c 'import re, sys
 p = sys.argv[1]
 t = open(p).read()
-t, n = re.subn(r"(br4zz4/pipelines/[A-Za-z0-9_./-]*)@v4", r"\1@v3", t, count=1)
+t, n = re.subn(r"(br4zz4/pipelines/[A-Za-z0-9_./-]*)@v5", r"\1@v3", t, count=1)
 assert n == 1
 open(p, "w").write(t)' "${REPO}/.github/workflows/code.yml"
 status=0
 "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*must reference @v4' "${WORK}/out"; then
-  pass "a @v3 internal reference fails check.py with must reference @v4"
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*must reference @v5' "${WORK}/out"; then
+  pass "a @v3 internal reference fails check.py with must reference @v5"
 else
-  fail "a @v3 internal reference fails check.py with must reference @v4, got ${status}"
+  fail "a @v3 internal reference fails check.py with must reference @v5, got ${status}"
   cat "${WORK}/out" "${WORK}/err"
 fi
 

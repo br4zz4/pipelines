@@ -17,7 +17,7 @@ jobs:
   deploy:
     name: deploy
     needs: [conform, release-start]
-    uses: br4zz4/pipelines/.github/workflows/deploy.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/deploy.yml@v5
     with:
       environment: production
       module: core
