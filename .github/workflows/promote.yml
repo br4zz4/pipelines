@@ -95,7 +95,7 @@ jobs:
           ref: ${{ inputs.tag }}
           persist-credentials: false
       - name: regression
-        uses: br4zz4/pipelines/actions/step@v4
+        uses: br4zz4/pipelines/actions/step@v5-beta
         with:
           module: ${{ inputs.module }}
           side: code
@@ -125,7 +125,7 @@ jobs:
           ref: ${{ inputs.tag }}
           persist-credentials: false
       - name: e2e
-        uses: br4zz4/pipelines/actions/step@v4
+        uses: br4zz4/pipelines/actions/step@v5-beta
         with:
           module: ${{ inputs.module }}
           side: code
@@ -161,7 +161,7 @@ jobs:
     steps:
       - name: promote
         id: promote
-        uses: br4zz4/pipelines/actions/promote@v4
+        uses: br4zz4/pipelines/actions/promote@v5-beta
         with:
           command: decide
           tag: ${{ inputs.tag }}
@@ -190,7 +190,7 @@ jobs:
           key: ${{ secrets.WARD_KEY }}
           scopes: ${{ inputs.vault }}:secrets.ci.common
       - name: notify
-        uses: br4zz4/pipelines/actions/notify@v4
+        uses: br4zz4/pipelines/actions/notify@v5-beta
         with:
           environment: ${{ inputs.from }}
           module: ${{ inputs.module }}
