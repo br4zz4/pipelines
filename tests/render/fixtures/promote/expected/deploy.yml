@@ -38,10 +38,9 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v4
+        uses: br4zz4/pipelines/actions/conform@v5
         with:
           mode: check
-          vault: has_warranty
   release-start:
     name: release / start
     runs-on: ubuntu-24.04
@@ -64,7 +63,7 @@ jobs:
           persist-credentials: false
       - name: releases
         id: releases
-        uses: br4zz4/pipelines/actions/releases@v4
+        uses: br4zz4/pipelines/actions/releases@v5
         with:
           environment: ${{ inputs.environment }}
           rollback_to: ${{ inputs.rollback_to }}
@@ -76,10 +75,9 @@ jobs:
       group: deploy-${{ needs.release-start.outputs.module }}-${{ needs.release-start.outputs.environment }}
       cancel-in-progress: false
       queue: max
-    uses: br4zz4/pipelines/.github/workflows/deploy.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/deploy.yml@v5
     with:
       module: ${{ needs.release-start.outputs.module }}
-      vault: has_warranty
       tag: ${{ fromJSON(needs.release-start.outputs.releases)[needs.release-start.outputs.module] }}
       environment: ${{ needs.release-start.outputs.environment }}
       code_dir: ${{ needs.release-start.outputs.code_dir }}
@@ -88,5 +86,5 @@ jobs:
       require_promoted: ${{ !inputs.force }}
       promote_enabled: true
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
-      WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_HAS_WARRANTY_RESTRICTED }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
+      WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_RESTRICTED }}

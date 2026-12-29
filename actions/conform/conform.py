@@ -22,9 +22,9 @@ import render  # noqa: E402
 
 HOOK_DIRS = {
     "code":  {"checks": ("lint", "audit", "test", "regression", "e2e", "build")},
-    "infra": {"checks": ("validate", "plan"), "deploy": ("apply", "deployment", "migrate", "rollout", "verify")},
+    "infra": {"checks": ("validate", "plan"), "deploy": ("apply", "deployment", "migrate", "rollout", "verify", "notify")},
 }
-OPTIONAL_HOOKS = ("migrate", "rollout")
+OPTIONAL_HOOKS = ("migrate", "rollout", "notify")
 PROMOTE_HOOKS = ("regression", "e2e")
 GENERATED = set(render.FILES)
 
@@ -72,8 +72,10 @@ def check_workflows(root, project):
         shown = f".github/workflows/{name}"
         if name not in allowed:
             problems.append(f"{shown} is not part of the standard (declare it in extra_workflows)")
-        if name != "deploy.yml" and "_RESTRICTED" in (read(os.path.join(workflow_dir(root), name)) or ""):
-            problems.append(f"{shown} mentions a restricted ward key outside deploy.yml")
+        if name != "deploy.yml":
+            text = read(os.path.join(workflow_dir(root), name)) or ""
+            if any(key in text for key in {"WARD_KEY_RESTRICTED", project["secrets"][1]}):
+                problems.append(f"{shown} mentions the restricted secret outside deploy.yml")
     return problems
 
 
@@ -193,7 +195,7 @@ def main(argv=None):
         print(f"::error::{problem}")
     if problems:
         return 1
-    print(f"ok: {len(project['modules'])} modules, namespace {project['ns']}")
+    print(f"ok: {len(project['modules'])} modules")
     return 0
 
 

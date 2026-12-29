@@ -1,3 +1,0 @@
-vaults:
-  - name: has_warranty::default
-    path: .ward/vaults/default

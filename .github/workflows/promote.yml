@@ -14,16 +14,16 @@ on:
         description: Module name
         required: true
         type: string
-      vault:
-        description: Ward namespace of the project
-        required: true
-        type: string
       tag:
         description: Release tag, `<module>.YYYY-MM-DD.NNN`
         required: true
         type: string
       code_dir:
         description: Directory of the code side
+        required: true
+        type: string
+      infra_dir:
+        description: Directory of the infra side, where the notify hook lives
         required: true
         type: string
       services:
@@ -46,7 +46,7 @@ on:
         type: string
         default: auto
       from:
-        description: Environment the release is green in; e2e runs with its ward scopes
+        description: Environment the release is green in; e2e runs in it
         required: false
         type: string
         default: staging
@@ -87,6 +87,8 @@ jobs:
         ports:
           - 6379:6379
         options: --health-cmd="redis-cli ping" --health-interval=2s --health-timeout=5s --health-retries=30
+    env:
+      WARD_KEY: ${{ secrets.WARD_KEY }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -95,16 +97,13 @@ jobs:
           ref: ${{ inputs.tag }}
           persist-credentials: false
       - name: regression
-        uses: br4zz4/pipelines/actions/step@v4
+        uses: br4zz4/pipelines/actions/step@v5
         with:
           module: ${{ inputs.module }}
           side: code
           dir: ${{ inputs.code_dir }}
           step: regression
           environment: test
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}
-          scopes: ${{ inputs.vault }}:secrets.ci.test
           tag: ${{ inputs.tag }}
       - name: failures
         if: failure()
@@ -117,6 +116,8 @@ jobs:
     name: e2e
     runs-on: ${{ fromJSON(inputs.runners).e2e || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 30
+    env:
+      WARD_KEY: ${{ secrets.WARD_KEY }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -125,18 +126,13 @@ jobs:
           ref: ${{ inputs.tag }}
           persist-credentials: false
       - name: e2e
-        uses: br4zz4/pipelines/actions/step@v4
+        uses: br4zz4/pipelines/actions/step@v5
         with:
           module: ${{ inputs.module }}
           side: code
           dir: ${{ inputs.code_dir }}
           step: e2e
           environment: ${{ inputs.from }}
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}
-          scopes: |
-            ${{ inputs.vault }}:secrets.ci.${{ inputs.from }}
-            ${{ inputs.vault }}:secrets.${{ inputs.module }}.code.${{ inputs.from }}
           tag: ${{ inputs.tag }}
           target-url: ${{ inputs.release_url }}
       - name: failures
@@ -161,7 +157,7 @@ jobs:
     steps:
       - name: promote
         id: promote
-        uses: br4zz4/pipelines/actions/promote@v4
+        uses: br4zz4/pipelines/actions/promote@v5
         with:
           command: decide
           tag: ${{ inputs.tag }}
@@ -177,25 +173,26 @@ jobs:
     if: ${{ always() }}
     runs-on: ${{ fromJSON(inputs.runners).notify || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 5
+    env:
+      WARD_KEY: ${{ secrets.WARD_KEY }}
+      DEPLOY_RESULT: ${{ needs.promote.outputs.outcome == 'promoted' && 'success' || 'failure' }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RELEASE_URL: ${{ inputs.release_url }}
+      NOTIFY_KIND: promote
+      NOTIFY_STATUS: ${{ needs.promote.outputs.outcome != '' && needs.promote.outputs.outcome || 'failed' }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          ref: ${{ inputs.tag }}
           persist-credentials: false
-      - name: secrets
-        uses: br4zz4/setup-ward@v1
-        with:
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}
-          scopes: ${{ inputs.vault }}:secrets.ci.common
       - name: notify
-        uses: br4zz4/pipelines/actions/notify@v4
+        uses: br4zz4/pipelines/actions/step@v5
         with:
-          environment: ${{ inputs.from }}
           module: ${{ inputs.module }}
+          side: infra
+          dir: ${{ inputs.infra_dir }}
+          step: notify
+          environment: ${{ inputs.from }}
           tag: ${{ inputs.tag }}
-          url: ${{ inputs.release_url }}
-          webhook: ${{ env.NOTIFY_WEBHOOK_URL }}
-          kind: promote
-          status: ${{ needs.promote.outputs.outcome != '' && needs.promote.outputs.outcome || 'failed' }}

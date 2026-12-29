@@ -8,6 +8,10 @@ one on its own track.
 
 ### Structure
 
+**Skeleton**:
+What the pipeline imposes on every project: the order of the jobs, the closed vocabulary of steps and what each step must achieve; never how. It knows no cloud, orchestrator, registry, cluster, organization or tool outside br4zz4, so a project of anyone, anywhere, runs on it by writing its own hooks.
+_Avoid_: framework, platform, template
+
 **Module**:
 A deployable unit of a project, with a code side and an infra side, declared in `.github/modules.json`.
 _Avoid_: service, app, component
@@ -35,16 +39,6 @@ _Avoid_: apt packages, dependencies, native libs
 **Job runner**:
 The runner label one job runs on, chosen by the project in `.github/modules.json` (`runners`) by the job's name; the same job takes the same label in every workflow and environment it runs in (a production Deploy included), and the `*` key covers every job the project did not name. The pipeline knows jobs, never machine sizes: the size lives in the label the project picks.
 _Avoid_: runner size, runner profile, production runner, fallback runner, runner tier
-
-### Platform
-
-**Tenant**:
-A project registered in the platform cluster (`gitops/tenants/<tenant>.yaml` of brazza-tech/platform), owner of the namespace `tenant-<tenant>` and of the registry path `registry.brazza.tech/<tenant>/`; the pipeline reaches the cluster only as the tenant's `deployer`, and the tenant defaults to the project's ward namespace.
-_Avoid_: customer, account, project (for the registry entry)
-
-**Platform manifests**:
-The OCI artifact `registry.brazza.tech/<tenant>/<module>/manifests:<release>` that `actions/platform-publish` builds from `modules/<module>/platform/`, with the digest of each image pinned; the cluster reconciles the tag of the environment (`staging`, `production`) and `actions/platform-deploy` moves that tag, together with the image's, to a release.
-_Avoid_: helm chart, bundle, deploy package
 
 ### Workflows
 
@@ -75,6 +69,10 @@ _Avoid_: CI, main track, pipeline
 **Deploy**:
 The same track for staging and production — `preflight`, `apply`, `deployment`, `migrate`, `rollout`, `verify`, `record`, `notify`; a failure dispatches a Rollback; staging is triggered by the tag push, production by a dispatch on a release tag (default `staging`, choosable `production`).
 _Avoid_: ship, promote
+
+**Deployment**:
+The Deploy step that points an environment to the release `TAG` (in a Rollback, to the last release recorded green), so that from then on the environment serves it; the hook decides how (moving an OCI tag, a new Cloud Run revision, an ECS service update), the pipeline only that it happened before `verify`.
+_Avoid_: rollout (a later, optional step), publish, ship
 
 **Rollback**:
 A Deploy of the last release recorded green in the environment, dispatched by the Deploy that failed and running the same track; a Rollback that fails never dispatches another.

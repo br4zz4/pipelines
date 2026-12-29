@@ -23,10 +23,9 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v4
+        uses: br4zz4/pipelines/actions/conform@v5
         with:
           mode: check
-          vault: has_warranty
   detect:
     name: detect
     runs-on: ubuntu-24.04
@@ -46,7 +45,7 @@ jobs:
           persist-credentials: false
       - name: detect
         id: detect
-        uses: br4zz4/pipelines/actions/detect@v4
+        uses: br4zz4/pipelines/actions/detect@v5
       - name: cache-core
         id: cache-core
         uses: actions/cache/restore@v5
@@ -79,46 +78,42 @@ jobs:
     name: warm / core
     needs: [ conform, detect ]
     if: ${{ needs.detect.outputs.warm_core == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/warm.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v5
     with:
       module: core
       code_dir: modules/core/code
-      vault: has_warranty
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   warm-engine:
     name: warm / engine
     needs: [ conform, detect ]
     if: ${{ needs.detect.outputs.warm_engine == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/warm.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v5
     with:
       module: engine
       code_dir: modules/engine/code
-      vault: has_warranty
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   warm-events:
     name: warm / events
     needs: [ conform, detect ]
     if: ${{ needs.detect.outputs.warm_events == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/warm.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v5
     with:
       module: events
       code_dir: services/events
-      vault: has_warranty
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   warm-gateway:
     name: warm / gateway
     needs: [ conform, detect ]
     if: ${{ needs.detect.outputs.warm_gateway == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/warm.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v5
     with:
       module: gateway
       code_dir: modules/gateway/code
-      vault: has_warranty
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   split:
     name: build / split
     needs: [ conform, detect, warm-core, warm-engine, warm-events, warm-gateway ]
@@ -136,7 +131,7 @@ jobs:
           fetch-tags: true
           persist-credentials: false
       - name: split
-        uses: br4zz4/pipelines/actions/split@v4
+        uses: br4zz4/pipelines/actions/split@v5
         with:
           changes: ${{ needs.detect.outputs.changes }}
           token: ${{ github.token }}
@@ -149,6 +144,6 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: gate
-        uses: br4zz4/pipelines/actions/gate@v4
+        uses: br4zz4/pipelines/actions/gate@v5
         with:
           results: ${{ toJSON(needs) }}

@@ -41,6 +41,9 @@ outputs:
   code_dir:
     description: Code directory of the module
     value: ${{ steps.promote.outputs.code_dir }}
+  infra_dir:
+    description: Infra directory of the module
+    value: ${{ steps.promote.outputs.infra_dir }}
   services:
     description: Comma list of services the module needs
     value: ${{ steps.promote.outputs.services }}

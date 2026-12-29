@@ -76,6 +76,7 @@ expect_ok green-node24-actions
 expect_ok green-checkout-v4-only
 expect_ok green-node-above-limit
 expect_ok green-contents-write-allowed
+expect_ok green-restricted-job-env-guarded
 
 expect_violation bad-name-expr-job ci.yml 'ci.yml#core'
 expect_violation bad-name-expr-step ci.yml 'ci.yml#core'
@@ -87,6 +88,8 @@ expect_violation bad-deploy-environment-always deploy.yml 'deploy.yml#deploy'
 expect_violation bad-restricted-other-file ci.yml 'ci.yml'
 expect_violation bad-restricted-no-production deploy.yml 'deploy.yml'
 expect_violation bad-restricted-caller-other-file build.yml 'build.yml'
+expect_violation bad-restricted-guard-not-equal deploy.yml 'deploy.yml'
+expect_violation bad-restricted-job-env-unguarded deploy.yml 'deploy.yml'
 expect_violation bad-gate-missing pr.yml 'pr.yml'
 expect_violation bad-gate-no-always pr.yml 'pr.yml'
 expect_violation bad-gate-always pr.yml 'pr.yml'
@@ -171,6 +174,25 @@ else
   fail "reusables with the canonical runs-on and the runners input pass check.py, got ${status}"
   cat "${WORK}/out" "${WORK}/err"
 fi
+echo "# check.py knows no platform exception"
+for token in PLATFORM_EXEMPT DEPLOY_RUNNER brazza-deploy; do
+  if ! grep -q "${token}" "${CHECK}"; then
+    pass "check.py no longer carries ${token}"
+  else
+    fail "check.py no longer carries ${token}"
+  fi
+done
+if ! grep -q '"platform"' "${CHECK}"; then
+  pass "check.py has no platform job in the build job map"
+else
+  fail "check.py has no platform job in the build job map"
+fi
+if ! grep -q "brazza-deploy" "${ROOT}/.github/workflows/deploy.yml"; then
+  pass "deploy.yml in this repo never names brazza-deploy"
+else
+  fail "deploy.yml in this repo never names brazza-deploy"
+fi
+
 reusable_case hosted
 if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
   pass "a hosted runs-on in a reusable job is accepted"
@@ -202,7 +224,21 @@ else
   cat "${WORK}/out" "${WORK}/err"
 fi
 
-echo "# internal references must be @v4 when check.py scans this repository"
+echo "# the pipeline workflows hand out no secret wholesale"
+for name in bad-secrets-inherit bad-secrets-tojson; do
+  fresh_repo
+  cp "${FIXTURES}/${name}/deploy.yml" "${REPO}/.github/workflows/deploy.yml"
+  status=0
+  "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml.*hands out every secret' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+    pass "${name}"
+  else
+    fail "${name}: expected exit 1 with 'hands out every secret' on deploy.yml, got ${status}"
+    cat "${WORK}/out" "${WORK}/err"
+  fi
+done
+
+echo "# internal references must be @v5 when check.py scans this repository"
 fresh_repo
 status=0
 "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
@@ -215,17 +251,96 @@ fi
 "${PY}" -I -c 'import re, sys
 p = sys.argv[1]
 t = open(p).read()
-t, n = re.subn(r"(br4zz4/pipelines/[A-Za-z0-9_./-]*)@v4", r"\1@v3", t, count=1)
+t, n = re.subn(r"(br4zz4/pipelines/[A-Za-z0-9_./-]*)@v5", r"\1@v3", t, count=1)
 assert n == 1
 open(p, "w").write(t)' "${REPO}/.github/workflows/code.yml"
 status=0
 "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*must reference @v4' "${WORK}/out"; then
-  pass "a @v3 internal reference fails check.py with must reference @v4"
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*must reference @v5' "${WORK}/out"; then
+  pass "a @v3 internal reference fails check.py with must reference @v5"
 else
-  fail "a @v3 internal reference fails check.py with must reference @v4, got ${status}"
+  fail "a @v3 internal reference fails check.py with must reference @v5, got ${status}"
   cat "${WORK}/out" "${WORK}/err"
 fi
+
+echo "# neutrality: the pipeline carries no consumer, org, host or stack"
+inject() {
+  rel="${1}"
+  body="${2}"
+  fresh_repo
+  mkdir -p "$(dirname "${REPO}/${rel}")"
+  printf '%s\n' "${body}" >> "${REPO}/${rel}"
+  status=0
+  "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
+}
+
+neutral_bad() {
+  scenario="${1}"
+  rel="${2}"
+  body="${3}"
+  rule="${4}"
+  inject "${rel}" "${body}"
+  if [ "${status}" -eq 1 ] \
+    && grep -qE "^::error::${rel}:[0-9]+: neutrality: ${rule}" "${WORK}/out" \
+    && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+    pass "${scenario}"
+  else
+    fail "${scenario}: expected exit 1 with ::error::${rel}:<line>: neutrality: ${rule}, got ${status}"
+    cat "${WORK}/out" "${WORK}/err"
+  fi
+}
+
+neutral_ok() {
+  scenario="${1}"
+  rel="${2}"
+  body="${3}"
+  inject "${rel}" "${body}"
+  if [ "${status}" -eq 0 ] && ! grep -q 'neutrality' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+    pass "${scenario}"
+  else
+    fail "${scenario}: expected exit 0 without neutrality, got ${status}"
+    cat "${WORK}/out" "${WORK}/err"
+  fi
+}
+
+NEUTRAL_ACTION="actions/zz-neutral/action.yml"
+NEUTRAL_SCRIPT="actions/zz-neutral/run.sh"
+
+neutral_bad "github.repository_owner in an action is barred" "${NEUTRAL_ACTION}" \
+  "if: github.repository_owner == 'x'" '.*repository_owner'
+neutral_bad "github.repository_owner in a workflow is barred" ".github/workflows/code.yml" \
+  "# if: github.repository_owner == 'x'" '.*repository_owner'
+neutral_bad "an external uses outside the allowlist is barred" "${NEUTRAL_ACTION}" \
+  "      uses: some-org/some-action@v1" '.*some-org/some-action'
+neutral_ok "jdx/mise-action@v4 passes" "${NEUTRAL_ACTION}" "      uses: jdx/mise-action@v4"
+neutral_ok "actions/checkout@v7 passes" "${NEUTRAL_ACTION}" "      uses: actions/checkout@v7"
+neutral_ok "the local setup action passes" "${NEUTRAL_ACTION}" "      uses: ./.github/actions/setup"
+neutral_ok "a br4zz4 action passes" "${NEUTRAL_ACTION}" "      uses: br4zz4/pipelines/actions/gate@v5"
+neutral_bad "an unknown host in a yml action is barred" "${NEUTRAL_ACTION}" \
+  "      run: curl https://registry.example.com/x" '.*registry\.example\.com'
+neutral_bad "an unknown host in a sh script is barred" "${NEUTRAL_SCRIPT}" \
+  "curl https://registry.example.com/x" '.*registry\.example\.com'
+neutral_ok "https://github.com is allowed" "${NEUTRAL_SCRIPT}" "curl https://github.com/x"
+neutral_ok "https://api.github.com is allowed" "${NEUTRAL_SCRIPT}" "curl https://api.github.com"
+neutral_bad "kubectl in an action script is barred" "${NEUTRAL_SCRIPT}" \
+  "kubectl rollout status deploy/app" '.*kubectl'
+
+EXAMPLE_SCRIPT="examples/zz-neutral/deploy.sh"
+neutral_ok "examples may name a stack tool" "${EXAMPLE_SCRIPT}" "kubectl apply -f x.yaml"
+neutral_ok "examples may name a foreign host" "${EXAMPLE_SCRIPT}" "curl https://registry.example.com/x"
+neutral_ok "examples may use a foreign action" "${EXAMPLE_SCRIPT}" "uses: some-org/some-action@v1"
+neutral_ok "tests may name a stack tool" "tests/zz-neutral/case.sh" "kubectl apply -f x.yaml"
+neutral_ok "docs may name a foreign host" "docs/zz-neutral.md" "see https://registry.example.com/x"
+
+echo "# cross-platform: no GNU-only tokens in the scripts"
+for token in 'sed -i ' 'sed -i$' 'readlink -f' 'date -d'; do
+  hits="$(grep -nE -- "${token}" "${ROOT}"/actions/*/*.sh "${ROOT}"/tasks/*.sh 2>/dev/null | grep -vE "sed -i ?['\"]?\.[a-z]|sed -i ''" || true)"
+  if [ -z "${hits}" ]; then
+    pass "no '${token}' in actions/*/*.sh and tasks/*.sh"
+  else
+    fail "no '${token}' in actions/*/*.sh and tasks/*.sh: ${hits}"
+  fi
+done
 
 echo "${PASSED} passed, ${FAILED} failed"
 [ "${FAILED}" -eq 0 ]

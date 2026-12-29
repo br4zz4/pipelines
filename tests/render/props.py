@@ -82,7 +82,7 @@ def steps(block):
     return items
 
 
-def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=None, cancel=()):
+def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, cancel=()):
     modules_dir = modules_dir or {}
     timeouts = timeouts or {}
     failures = []
@@ -92,7 +92,6 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
 
     names = sorted(modules)
     warm_names = [m for m in names if m not in cache_local]
-    upper = ns.upper()
     texts = {name: read(directory, name) for name in ("pr.yml", "main.yml", "build.yml", "deploy.yml")}
 
     for name, text in texts.items():
@@ -109,13 +108,18 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
             for item in steps(block):
                 if not any(re.match(r"^(      - |        )name:", line) for line in item):
                     fail(f"{name}: step without name in job {job_id}: {item[0].strip()}")
-        if f"WARD_KEY_{upper}" not in text:
-            fail(f"{name}: missing WARD_KEY_{upper}")
+        if "secrets.WARD_KEY_DEFAULT" not in text:
+            fail(f"{name}: missing secrets.WARD_KEY_DEFAULT")
+        for banned in ("setup-ward", "WARD_KEY_HAS_WARRANTY"):
+            if banned in text:
+                fail(f"{name}: mentions {banned}")
+        if re.search(r"^\s+vault:", text, re.M):
+            fail(f"{name}: contains a vault line")
         restricted_lines = [line.strip() for line in text.split("\n") if "_RESTRICTED" in line]
-        allowed = [f"WARD_KEY_RESTRICTED: ${{{{ secrets.WARD_KEY_{upper}_RESTRICTED }}}}"]
+        allowed = ["WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_RESTRICTED }}"]
         if name != "deploy.yml" and restricted_lines:
             fail(f"{name}: contains _RESTRICTED outside deploy.yml")
-        if name == "deploy.yml" and any(line not in allowed for line in restricted_lines):
+        if name == "deploy.yml" and restricted_lines != allowed:
             fail(f"{name}: _RESTRICTED only as the caller-passed WARD_KEY_RESTRICTED secret")
 
     docs = {name: yaml.safe_load(text) for name, text in texts.items()}
@@ -152,7 +156,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
                 module = job_id[: -len(lane) - 1]
                 if job.get("name") != f"{module} / {lane}":
                     fail(f"{name}: job {job_id} name is {job.get('name')}")
-                if job.get("uses") != f"br4zz4/pipelines/.github/workflows/{workflow}@v4":
+                if job.get("uses") != f"br4zz4/pipelines/.github/workflows/{workflow}@v5":
                     fail(f"{name}: job {job_id} uses {job.get('uses')}")
                 if name == "pr.yml":
                     expected_if = f"${{{{ needs.{module}-changes.outputs.{lane} == 'true' }}}}"
@@ -169,8 +173,8 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
                 with_ = job.get("with") or {}
                 if with_.get("module") != module:
                     fail(f"{name}: job {job_id} module {with_.get('module')}")
-                if "vault" not in with_:
-                    fail(f"{name}: job {job_id} without vault")
+                if "vault" in with_:
+                    fail(f"{name}: job {job_id} has vault")
                 if lane == "code":
                     if "code_dir" not in with_:
                         fail(f"{name}: job {job_id} without code_dir")
@@ -227,7 +231,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
         if job_id in modules:
             if job.get("name") != job_id:
                 fail(f"deploy.yml: job {job_id} name is {job.get('name')}")
-            if job.get("uses") != "br4zz4/pipelines/.github/workflows/deploy.yml@v4":
+            if job.get("uses") != "br4zz4/pipelines/.github/workflows/deploy.yml@v5":
                 fail(f"deploy.yml: job {job_id} uses {job.get('uses')}")
     for name in ("main.yml", "deploy.yml"):
         if "gate" in job_map(name):
@@ -262,7 +266,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
         checkout_with = split_steps[0].get("with") or {}
         if checkout_with.get("fetch-depth") != 0 or checkout_with.get("fetch-tags") is not True:
             fail(f"main.yml: split checkout {checkout_with!r}")
-        if split_steps[1].get("uses") != "br4zz4/pipelines/actions/split@v4":
+        if split_steps[1].get("uses") != "br4zz4/pipelines/actions/split@v5":
             fail(f"main.yml: split uses {split_steps[1].get('uses')!r}")
         split_with = split_steps[1].get("with") or {}
         if split_with.get("changes") != "${{ needs.detect.outputs.changes }}":
@@ -297,8 +301,8 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
         fail(f"pr.yml: conform mode {conform_with.get('mode')!r} != 'check'")
     if "key" in conform_with:
         fail("pr.yml: conform passes key")
-    if not conform_with.get("vault"):
-        fail("pr.yml: conform without vault")
+    if "vault" in conform_with:
+        fail("pr.yml: conform has vault")
     if "head_ref" in texts["pr.yml"]:
         fail("pr.yml: still references github.head_ref")
 
@@ -359,7 +363,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
             fail(f"main.yml: warm-{module} needs {warm.get('needs')!r}")
         if warm.get("if") != f"${{{{ needs.detect.outputs.warm_{module} == 'true' }}}}":
             fail(f"main.yml: warm-{module} if {warm.get('if')!r}")
-        if warm.get("uses") != "br4zz4/pipelines/.github/workflows/warm.yml@v4":
+        if warm.get("uses") != "br4zz4/pipelines/.github/workflows/warm.yml@v5":
             fail(f"main.yml: warm-{module} uses {warm.get('uses')!r}")
         if "strategy" in warm or "runs-on" in warm:
             fail(f"main.yml: warm-{module} is not a plain reusable call")
@@ -368,8 +372,8 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
             fail(f"main.yml: warm-{module} module {warm_with.get('module')!r}")
         if warm_with.get("code_dir") != code_dir:
             fail(f"main.yml: warm-{module} code_dir {warm_with.get('code_dir')!r}")
-        if "vault" not in warm_with:
-            fail(f"main.yml: warm-{module} without vault")
+        if "vault" in warm_with:
+            fail(f"main.yml: warm-{module} has vault")
         if "changes" in warm_with or "services" in warm_with:
             fail(f"main.yml: warm-{module} carries changes or services")
         want_timeout = timeouts.get(module)
@@ -401,7 +405,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
     if step_names(check_main) != ["gate"]:
         fail(f"main.yml: check-main steps {step_names(check_main)}")
     else:
-        if gate_steps[0].get("uses") != "br4zz4/pipelines/actions/gate@v4":
+        if gate_steps[0].get("uses") != "br4zz4/pipelines/actions/gate@v5":
             fail(f"main.yml: check-main uses {gate_steps[0].get('uses')!r}")
         if (gate_steps[0].get("with") or {}).get("results") != "${{ toJSON(needs) }}":
             fail(f"main.yml: check-main results {(gate_steps[0].get('with') or {}).get('results')!r}")
@@ -444,14 +448,14 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
     want_build_concurrency.update({"cancel-in-progress": True} if "build" in cancel else {"cancel-in-progress": False, "queue": "max"})
     if concurrency != want_build_concurrency:
         fail(f"build.yml: build concurrency {concurrency!r} != {want_build_concurrency!r}")
-    if build_job.get("uses") != "br4zz4/pipelines/.github/workflows/build.yml@v4":
+    if build_job.get("uses") != "br4zz4/pipelines/.github/workflows/build.yml@v5":
         fail(f"build.yml: build uses {build_job.get('uses')!r}")
     build_with = build_job.get("with") or {}
     for key in ("module", "tag", "code_dir", "infra_dir", "services", "code", "infra", "reuse", "base"):
         if build_with.get(key) != f"${{{{ needs.target.outputs.{key} }}}}":
             fail(f"build.yml: build with {key} {build_with.get(key)!r}")
-    if "vault" not in build_with:
-        fail("build.yml: build without vault")
+    if "vault" in build_with:
+        fail("build.yml: build has vault")
     if "WARD_KEY" not in (build_job.get("secrets") or {}):
         fail("build.yml: build without WARD_KEY secret")
     for module in names:
@@ -513,7 +517,7 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
         joined = "\n".join(block)
         if not re.search(r"^      - name: gate\s*$", joined, re.M):
             fail("pr.yml: gate step name")
-        if "uses: br4zz4/pipelines/actions/gate@v4" not in joined:
+        if "uses: br4zz4/pipelines/actions/gate@v5" not in joined:
             fail("pr.yml: gate action")
         if "results: ${{ toJSON(needs) }}" not in joined:
             fail("pr.yml: gate results")
@@ -545,12 +549,12 @@ def main():
             else:
                 key, _, minutes = value.partition("=")
                 timeouts[key] = int(minutes)
-    directory, ns = args[0], args[1]
+    directory = args[0]
     modules = {}
-    for spec in args[2:]:
+    for spec in args[1:]:
         name, _, services = spec.partition(":")
         modules[name] = [s for s in services.split(",") if s]
-    failures = check(directory, ns, modules, cache_local, modules_dir, timeouts, cancel)
+    failures = check(directory, modules, cache_local, modules_dir, timeouts, cancel)
     for failure in failures:
         print(failure)
     sys.exit(1 if failures else 0)

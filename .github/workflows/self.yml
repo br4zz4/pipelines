@@ -53,18 +53,12 @@ jobs:
       - name: actions
         run: sh tests/actions/run.sh
 
-      - name: platform
-        run: sh tests/platform/run.sh
-
       - name: resolve
         run: sh tests/resolve/run.sh
 
 
       - name: promote
         run: sh tests/promote/run.sh
-
-      - name: sentry-release
-        run: sh tests/sentry_release/run.sh
 
       - name: split
         run: sh tests/split/run.sh

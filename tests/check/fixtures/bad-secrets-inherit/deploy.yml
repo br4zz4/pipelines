@@ -1,0 +1,12 @@
+name: deploy
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+jobs:
+  deploy:
+    name: deploy
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
+    secrets: inherit

@@ -11,10 +11,6 @@ on:
         description: Module name
         required: true
         type: string
-      vault:
-        description: Ward namespace of the project
-        required: true
-        type: string
       infra_dir:
         description: Directory of the infra side
         required: true
@@ -48,38 +44,38 @@ jobs:
     if: ${{ inputs.skip_validate != 'true' }}
     runs-on: ${{ fromJSON(inputs.runners).validate || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 25
+    env:
+      WARD_KEY: ${{ secrets.WARD_KEY }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: validate
-        uses: br4zz4/pipelines/actions/step@v4
+        uses: br4zz4/pipelines/actions/step@v5
         with:
           module: ${{ inputs.module }}
           side: infra
           dir: ${{ inputs.infra_dir }}
           step: validate
           environment: test
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}
   plan:
     name: plan
     if: ${{ inputs.skip_plan != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ${{ fromJSON(inputs.runners).plan || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 25
+    env:
+      WARD_KEY: ${{ secrets.WARD_KEY }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: plan
-        uses: br4zz4/pipelines/actions/step@v4
+        uses: br4zz4/pipelines/actions/step@v5
         with:
           module: ${{ inputs.module }}
           side: infra
           dir: ${{ inputs.infra_dir }}
           step: plan
           environment: staging
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}

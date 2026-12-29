@@ -4,13 +4,21 @@
 Catches the failures that only show up at run time:
   - a `with:`/`secrets:` key the called workflow or action does not declare
   - a required input/secret the caller forgets
-  - a `uses:` target that does not exist, or an internal one that is not `@v4`
+  - a `uses:` target that does not exist, or an internal one that is not `@v5`
   - a relative `uses:` (resolves against the caller's repository, never ours)
   - a job-level `if` reading `matrix`
   - a `steps.<id>.outputs.*` / `needs.<job>.outputs.*` that does not exist
   - a shell script that is missing, not executable or fails `sh -n`
   - a platform-specific token inside the workflows or actions (examples are free)
+  - neutrality (.github/workflows/*.yml and actions/** .yml/.sh/.py only), reported as
+    `<file>:<line>: neutrality: <rule>`:
+      * `github.repository_owner` anywhere (a consumer condition)
+      * a `uses:` target outside br4zz4/*, actions/*, ./.github/actions/setup,
+        ./.github/workflows/* and ALLOWED_VENDOR_ACTIONS (compared without `@ref`)
+      * a literal URL whose host is not in ALLOWED_HOSTS (GitHub only)
   - an obsolete workflow, or the retired `infra-prepare` name, still in the tree
+  - the restricted key outside deploy.yml or without the production-only guard, or a
+    workflow that hands out every secret (toJSON(secrets), secrets[...], secrets: inherit)
 
 The workflow set is part of the contract: exactly pr, main, deploy and self.
 
@@ -47,7 +55,6 @@ PLATFORM = re.compile(
     re.IGNORECASE,
 )
 PLATFORM_ROOTS = (".github/workflows", "actions")
-PLATFORM_EXEMPT = ("actions/platform-publish/", "actions/platform-deploy/")
 PLATFORM_SUFFIXES = (".yml", ".yaml", ".sh", ".py")
 OUTPUT_REF = re.compile(r"(steps|needs)\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+)")
 NEEDS_REF = re.compile(r"needs\.([A-Za-z0-9_-]+)\.")
@@ -60,7 +67,56 @@ NODE20_ACTIONS = {
 }
 ACTION_USE = re.compile(r"uses:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)@v(\d+)")
 
+ALLOWED_VENDOR_ACTIONS = ("jdx/mise-action",)
+ALLOWED_HOSTS = ("github.com", "api.github.com", "raw.githubusercontent.com", "docs.github.com")
+
 problems = []
+
+
+USES_LINE = re.compile(r"\buses:\s*['\"]?([^\s'\"#]+)")
+URL_HOST = re.compile(r"https?://(?:[^/\s@]*@)?([^/\s\"'`)>\]:?#]+)")
+NEUTRALITY_SUFFIXES = (".yml", ".sh", ".py")
+
+
+def allowed_use(target):
+    name = target.split("@")[0]
+    if any(mark in name for mark in "${}"):
+        return True
+    if name == PROJECT_SETUP or name.startswith("./.github/workflows/"):
+        return True
+    if name.startswith(("br4zz4/", "actions/")):
+        return True
+    return name in ALLOWED_VENDOR_ACTIONS
+
+
+def neutrality(path):
+    origin = os.path.relpath(path, ROOT)
+    found = []
+    with open(path, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    for number, line in enumerate(lines, 1):
+        if "github.repository_owner" in line:
+            found.append(f"{origin}:{number}: neutrality: repository_owner is a consumer condition")
+        match = USES_LINE.search(line)
+        if match and not allowed_use(match.group(1)):
+            found.append(f"{origin}:{number}: neutrality: uses {match.group(1).split('@')[0]} is not on the allowlist")
+        for host in URL_HOST.findall(line):
+            if any(mark in host for mark in "${}<>") or host in ALLOWED_HOSTS:
+                continue
+            found.append(f"{origin}:{number}: neutrality: host {host} is not github")
+    return found
+
+
+def neutrality_paths():
+    for root in (".github/workflows", "actions"):
+        for path in sorted(glob.glob(f"{ROOT}/{root}/**/*", recursive=True)):
+            if os.path.isfile(path) and path.endswith(NEUTRALITY_SUFFIXES) and "__pycache__" not in path:
+                yield path
+
+
+def check_neutrality():
+    for path in neutrality_paths():
+        problems.extend(neutrality(path))
 
 
 def fail(origin, message):
@@ -140,8 +196,8 @@ def check_uses(origin, uses, with_keys, secret_keys=None):
         return fail(origin, f"relative `uses: {uses}` resolves against the caller's repository")
     if not uses.startswith(INTERNAL):
         return
-    if not uses.endswith("@v4"):
-        fail(origin, f"internal `uses: {uses}` must reference @v4")
+    if not uses.endswith("@v5"):
+        fail(origin, f"internal `uses: {uses}` must reference @v5")
     if "/.github/workflows/" in uses:
         check_reusable(origin, uses, with_keys, secret_keys or set())
     elif "/actions/" in uses:
@@ -201,12 +257,55 @@ def check_workflow(path):
                 where,
                 job["uses"],
                 set((job.get("with") or {}).keys()),
-                set((job.get("secrets") or {}).keys()),
+                set(job["secrets"].keys()) if isinstance(job.get("secrets"), dict) else set(),
             )
         runner_problem(where, job.get("runs-on"), set(), JOB_OF.get(os.path.basename(path), {}).get(job_id))
 
 
 PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'staging'}}"
+RESTRICTED_GUARD = re.compile(r"\$\{\{inputs\.environment=='production'&&secrets\.[A-Za-z_][A-Za-z0-9_]*_RESTRICTED\|\|''\}\}")
+RESTRICTED_FILE = "deploy.yml"
+
+
+def strings(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield str(key)
+            yield from strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from strings(value)
+    elif node is not None:
+        yield str(node)
+
+
+def unguarded_restricted(node):
+    """Values that read a restricted secret other than through the production-only expression."""
+    found = []
+    for text in strings(node):
+        if "_RESTRICTED" not in text or not re.search(r"\bsecrets\b", text):
+            continue
+        if not RESTRICTED_GUARD.fullmatch(re.sub(r"\s+", "", text)):
+            found.append(text)
+    return found
+
+
+def restricted_job_problems(where, job):
+    """The restricted secret reaches a job only as the production-only expression; a caller job
+    (`uses:`) may pass it through `secrets:`, where the called reusable applies the guard."""
+    scoped = {key: value for key, value in job.items() if key not in ("steps", "secrets")}
+    if not job.get("uses") and "secrets" in job:
+        scoped["secrets"] = job["secrets"]
+    problems = [
+        f"{where}: the restricted key is read without the `inputs.environment == 'production'` guard: {text}"
+        for text in unguarded_restricted(scoped)
+    ]
+    for step in job.get("steps") or []:
+        for text in unguarded_restricted(step):
+            problems.append(
+                f"{where}: step `{step.get('name')}` uses the restricted key without an `== 'production'` guard: {text}"
+            )
+    return problems
 
 
 HOSTED_PREFIXES = ("blacksmith-", "ubuntu-")
@@ -214,19 +313,16 @@ JOB_OF = {
     "code.yml": {"lint": "lint", "audit": "audit", "test": "test"},
     "infra.yml": {"validate": "validate", "plan": "plan"},
     "warm.yml": {"deps": "warm"},
-    "build.yml": {"reuse-code": "reuse", "reuse-infra": "reuse", "image": "build", "platform": "build", "release": "release"},
+    "build.yml": {"reuse-code": "reuse", "reuse-infra": "reuse", "image": "build", "release": "release"},
     "deploy.yml": {job: job for job in ("preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify")},
     "promote.yml": {job: job for job in ("regression", "e2e", "promote", "notify")},
 }
 CANONICAL_RUNNER = "${{{{fromJSON(inputs.runners).{key}||fromJSON(inputs.runners)['*']||'ubuntu-24.04'}}}}"
 
 
-DEPLOY_RUNNER = "${{fromJSON(inputs.runners).deployment||fromJSON(inputs.runners)['*']||(needs.preflight.outputs.platform=='true'&&'brazza-deploy'||'ubuntu-24.04')}}"
-
-
 def canonical_runner(value, key):
     squeezed = re.sub(r"\s+", "", str(value))
-    return key is not None and (squeezed == CANONICAL_RUNNER.format(key=key) or (key == "deployment" and squeezed == DEPLOY_RUNNER))
+    return key is not None and squeezed == CANONICAL_RUNNER.format(key=key)
 
 
 def allowed_runner(value, declared, key=None):
@@ -289,8 +385,8 @@ def standard_problems(path):
         problems.append(f"{origin}: GH_PIPELINES_TOKEN was removed in v4")
     jobs = node.get("jobs") or {}
     problems += contents_write_problems(origin, jobs)
-    if origin != "deploy.yml" and "_RESTRICTED" in text:
-        problems.append(f"{origin}: a restricted ward key is mentioned outside deploy.yml")
+    if origin != RESTRICTED_FILE and "_RESTRICTED" in text:
+        problems.append(f"{origin}: the restricted key is mentioned outside {RESTRICTED_FILE}")
     for job_id, job in jobs.items():
         where = f"{origin}#{job_id}"
         name = job.get("name")
@@ -318,14 +414,13 @@ def standard_problems(path):
             problems.append(f"{where}: job-level `environment:` is only allowed in the deploy.yml reusable, as the production-only expression")
         if "matrix" in (job.get("strategy") or {}):
             problems.append(f"{where}: `strategy.matrix` is not allowed")
+        problems += restricted_job_problems(where, job)
         for index, step in enumerate(job.get("steps") or [], 1):
             label = step.get("name")
             if not label:
                 problems.append(f"{where}: step {index} has no name")
             elif "${{" in str(label):
                 problems.append(f"{where}: step name `{label}` contains an expression")
-            if "_RESTRICTED" in json.dumps(step) and "'production'" not in json.dumps(step):
-                problems.append(f"{where}: step `{label}` uses the restricted key without an `== 'production'` guard")
     if origin == "pr.yml" and text.startswith(GENERATED_HEADER):
         problems += gate_problems(origin, jobs)
     if origin == "main.yml" and text.startswith(GENERATED_HEADER):
@@ -381,12 +476,10 @@ def check_platforms():
             if not os.path.isfile(path) or not path.endswith(PLATFORM_SUFFIXES):
                 continue
             origin = os.path.relpath(path, ROOT)
-            if os.path.relpath(path, ROOT).startswith(PLATFORM_EXEMPT):
-                continue
             with open(path, encoding="utf-8") as handle:
                 for number, line in enumerate(handle, 1):
                     if PLATFORM.search(line):
-                        fail(origin, f"platform-specific token on line {number}: {line.strip()}")
+                        problems.append(f"{origin}:{number}: neutrality: platform-specific token: {line.strip()}")
 
 
 def check_workflow_set():
@@ -409,6 +502,24 @@ def check_obsolete_tokens():
             for token in OBSOLETE_TOKENS:
                 if re.search(token, text):
                     fail(os.path.relpath(path, ROOT), f"retired name still referenced: {token}")
+
+
+SECRETS_DUMP = re.compile(r"toJSON\(\s*secrets\s*\)|\bsecrets\s*\[|secrets:\s*inherit", re.IGNORECASE)
+
+
+def check_secret_scope():
+    """Every workflow of the pipeline: the restricted key lives only in deploy.yml, and no
+    workflow hands its secrets out wholesale (dump, dynamic index or inherit)."""
+    for path in WORKFLOWS:
+        origin = os.path.relpath(path, ROOT)
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        name = os.path.basename(path)
+        if name.removesuffix(".yml") not in STANDARD_NAMES and name != RESTRICTED_FILE and "_RESTRICTED" in text:
+            fail(origin, f"the restricted key is mentioned outside {RESTRICTED_FILE}")
+        for number, line in enumerate(text.splitlines(), 1):
+            if SECRETS_DUMP.search(line):
+                fail(origin, f"line {number} hands out every secret: {line.strip()}")
 
 
 def check_removed_token():
@@ -486,8 +597,10 @@ def main():
     for path in WORKFLOWS:
         check_workflow(path)
     check_platforms()
+    check_neutrality()
     check_obsolete_tokens()
     check_removed_token()
+    check_secret_scope()
     check_scripts()
     for directory in consumers:
         check_consumers(directory)

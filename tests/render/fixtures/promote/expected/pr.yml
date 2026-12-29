@@ -19,10 +19,9 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v4
+        uses: br4zz4/pipelines/actions/conform@v5
         with:
           mode: check
-          vault: has_warranty
   detect:
     name: detect
     runs-on: ubuntu-24.04
@@ -38,7 +37,7 @@ jobs:
           persist-credentials: false
       - name: detect
         id: detect
-        uses: br4zz4/pipelines/actions/detect@v4
+        uses: br4zz4/pipelines/actions/detect@v5
   core-changes:
     name: core / changes
     needs: [ conform, detect ]
@@ -57,25 +56,23 @@ jobs:
     name: core / code
     needs: core-changes
     if: ${{ needs.core-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
     with:
       module: core
-      vault: has_warranty
       code_dir: modules/core/code
       services: postgres
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   core-infra:
     name: core / infra
     needs: [ core-changes, detect ]
     if: ${{ needs.core-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
     with:
       module: core
-      vault: has_warranty
       infra_dir: modules/core/infra
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   engine-changes:
     name: engine / changes
     needs: [ conform, detect ]
@@ -94,25 +91,23 @@ jobs:
     name: engine / code
     needs: engine-changes
     if: ${{ needs.engine-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
     with:
       module: engine
-      vault: has_warranty
       code_dir: modules/engine/code
       services: ''
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   engine-infra:
     name: engine / infra
     needs: [ engine-changes, detect ]
     if: ${{ needs.engine-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
     with:
       module: engine
-      vault: has_warranty
       infra_dir: modules/engine/infra
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   events-changes:
     name: events / changes
     needs: [ conform, detect ]
@@ -131,25 +126,23 @@ jobs:
     name: events / code
     needs: events-changes
     if: ${{ needs.events-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
     with:
       module: events
-      vault: has_warranty
       code_dir: services/events
       services: postgres,redis
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   events-infra:
     name: events / infra
     needs: [ events-changes, detect ]
     if: ${{ needs.events-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
     with:
       module: events
-      vault: has_warranty
       infra_dir: modules/events/infra
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   gateway-changes:
     name: gateway / changes
     needs: [ conform, detect ]
@@ -168,25 +161,23 @@ jobs:
     name: gateway / code
     needs: gateway-changes
     if: ${{ needs.gateway-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
     with:
       module: gateway
-      vault: has_warranty
       code_dir: modules/gateway/code
       services: ''
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   gateway-infra:
     name: gateway / infra
     needs: [ gateway-changes, detect ]
     if: ${{ needs.gateway-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
     with:
       module: gateway
-      vault: has_warranty
       infra_dir: modules/gateway/infra
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   gate:
     name: check/pr
     if: ${{ !cancelled() }}
@@ -195,6 +186,6 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: gate
-        uses: br4zz4/pipelines/actions/gate@v4
+        uses: br4zz4/pipelines/actions/gate@v5
         with:
           results: ${{ toJSON(needs) }}
