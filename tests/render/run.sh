@@ -66,7 +66,7 @@ if grep -q '^  warm-events:$' "${WORK}/four/main.yml" && grep -q '^      code_di
 else
   fail "custom code.dir reaches the warm job and the cache lookup of main.yml"
 fi
-if [ "$(grep -c 'uses: br4zz4/pipelines/.github/workflows/warm.yml@v5' "${WORK}/four/main.yml")" -eq 4 ] && ! grep -q '^  warm:$' "${WORK}/four/main.yml"; then
+if [ "$(grep -c 'uses: br4zz4/pipelines/.github/workflows/warm.yml@v6' "${WORK}/four/main.yml")" -eq 4 ] && ! grep -q '^  warm:$' "${WORK}/four/main.yml"; then
   pass "main.yml has one warm-<module> job per module and no single warm job"
 else
   fail "main.yml has one warm-<module> job per module and no single warm job"
@@ -256,10 +256,10 @@ for part in actions/conform actions/detect actions/split actions/target actions/
     fail "--ref v1-beta reaches ${part}"
   fi
 done
-if [ -s "${WORK}/v4-refs" ] && ! grep -v '@v5$' "${WORK}/v4-refs" | grep -q . ; then
-  pass "default ref is v5"
+if [ -s "${WORK}/v4-refs" ] && ! grep -v '@v6$' "${WORK}/v4-refs" | grep -q . ; then
+  pass "default ref is v6"
 else
-  fail "default ref is v5"
+  fail "default ref is v6"
 fi
 if ! grep -rEq 'br4zz4/pipelines/[A-Za-z0-9_./-]*@v3' "${ROOT}/.github" "${ROOT}/actions"; then
   pass "no internal br4zz4/pipelines reference stays @v3"
@@ -762,7 +762,7 @@ import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
 i = d[True]["workflow_call"]["inputs"]["timeout_minutes"]
 ok = i.get("type") == "number" and i.get("default") == 5 and not i.get("required")
-fwd = [j for j in d["jobs"].values() if str(j.get("uses", "")).endswith("/code.yml@v5") and (j.get("with") or {}).get("timeout_minutes") == "${{ inputs.timeout_minutes }}"]
+fwd = [j for j in d["jobs"].values() if str(j.get("uses", "")).endswith("/code.yml@v6") and (j.get("with") or {}).get("timeout_minutes") == "${{ inputs.timeout_minutes }}"]
 sys.exit(0 if ok and fwd else 1)' "${ROOT}/.github/workflows/build.yml"; then
   pass "build.yml has input timeout_minutes (number, default 5) forwarded to code.yml"
 else

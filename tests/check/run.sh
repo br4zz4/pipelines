@@ -239,7 +239,7 @@ for name in bad-secrets-inherit bad-secrets-tojson; do
   fi
 done
 
-echo "# internal references must be @v5 when check.py scans this repository"
+echo "# internal references must be @v6 when check.py scans this repository"
 fresh_repo
 status=0
 "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
@@ -252,15 +252,15 @@ fi
 "${PY}" -I -c 'import re, sys
 p = sys.argv[1]
 t = open(p).read()
-t, n = re.subn(r"(br4zz4/pipelines/[A-Za-z0-9_./-]*)@v5", r"\1@v3", t, count=1)
+t, n = re.subn(r"(br4zz4/pipelines/[A-Za-z0-9_./-]*)@v6", r"\1@v3", t, count=1)
 assert n == 1
 open(p, "w").write(t)' "${REPO}/.github/workflows/code.yml"
 status=0
 "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*must reference @v5' "${WORK}/out"; then
-  pass "a @v3 internal reference fails check.py with must reference @v5"
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*must reference @v6' "${WORK}/out"; then
+  pass "a @v3 internal reference fails check.py with must reference @v6"
 else
-  fail "a @v3 internal reference fails check.py with must reference @v5, got ${status}"
+  fail "a @v3 internal reference fails check.py with must reference @v6, got ${status}"
   cat "${WORK}/out" "${WORK}/err"
 fi
 
@@ -316,7 +316,7 @@ neutral_bad "an external uses outside the allowlist is barred" "${NEUTRAL_ACTION
 neutral_ok "jdx/mise-action@v4 passes" "${NEUTRAL_ACTION}" "      uses: jdx/mise-action@v4"
 neutral_ok "actions/checkout@v7 passes" "${NEUTRAL_ACTION}" "      uses: actions/checkout@v7"
 neutral_ok "the local setup action passes" "${NEUTRAL_ACTION}" "      uses: ./.github/actions/setup"
-neutral_ok "a br4zz4 action passes" "${NEUTRAL_ACTION}" "      uses: br4zz4/pipelines/actions/gate@v5"
+neutral_ok "a br4zz4 action passes" "${NEUTRAL_ACTION}" "      uses: br4zz4/pipelines/actions/gate@v6"
 neutral_bad "an unknown host in a yml action is barred" "${NEUTRAL_ACTION}" \
   "      run: curl https://registry.example.com/x" '.*registry\.example\.com'
 neutral_bad "an unknown host in a sh script is barred" "${NEUTRAL_SCRIPT}" \

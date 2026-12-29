@@ -19,7 +19,7 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v5
+        uses: br4zz4/pipelines/actions/conform@v6
         with:
           mode: check
   detect:
@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - name: detect
         id: detect
-        uses: br4zz4/pipelines/actions/detect@v5
+        uses: br4zz4/pipelines/actions/detect@v6
   core-changes:
     name: core / changes
     needs: [ conform, detect ]
@@ -56,7 +56,7 @@ jobs:
     name: core / code
     needs: core-changes
     if: ${{ needs.core-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v6
     with:
       module: core
       code_dir: modules/core/code
@@ -67,7 +67,7 @@ jobs:
     name: core / infra
     needs: [ core-changes, detect ]
     if: ${{ needs.core-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v6
     with:
       module: core
       infra_dir: modules/core/infra
@@ -91,7 +91,7 @@ jobs:
     name: engine / code
     needs: engine-changes
     if: ${{ needs.engine-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v6
     with:
       module: engine
       code_dir: modules/engine/code
@@ -102,7 +102,7 @@ jobs:
     name: engine / infra
     needs: [ engine-changes, detect ]
     if: ${{ needs.engine-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v6
     with:
       module: engine
       infra_dir: modules/engine/infra
@@ -126,7 +126,7 @@ jobs:
     name: events / code
     needs: events-changes
     if: ${{ needs.events-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v6
     with:
       module: events
       code_dir: services/events
@@ -137,7 +137,7 @@ jobs:
     name: events / infra
     needs: [ events-changes, detect ]
     if: ${{ needs.events-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v6
     with:
       module: events
       infra_dir: modules/events/infra
@@ -161,7 +161,7 @@ jobs:
     name: gateway / code
     needs: gateway-changes
     if: ${{ needs.gateway-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v6
     with:
       module: gateway
       code_dir: modules/gateway/code
@@ -172,7 +172,7 @@ jobs:
     name: gateway / infra
     needs: [ gateway-changes, detect ]
     if: ${{ needs.gateway-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v6
     with:
       module: gateway
       infra_dir: modules/gateway/infra
@@ -186,6 +186,6 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: gate
-        uses: br4zz4/pipelines/actions/gate@v5
+        uses: br4zz4/pipelines/actions/gate@v6
         with:
           results: ${{ toJSON(needs) }}

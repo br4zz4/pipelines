@@ -25,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v5
+        uses: br4zz4/pipelines/actions/conform@v6
         with:
           mode: check
   target:
@@ -43,7 +43,7 @@ jobs:
     steps:
       - name: target
         id: target
-        uses: br4zz4/pipelines/actions/promote@v5
+        uses: br4zz4/pipelines/actions/promote@v6
         with:
           command: target
           tag: ${{ inputs.tag }}
@@ -57,7 +57,7 @@ jobs:
       group: promote-${{ needs.target.outputs.module }}-${{ needs.target.outputs.tag }}
       cancel-in-progress: false
       queue: max
-    uses: br4zz4/pipelines/.github/workflows/promote.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/promote.yml@v6
     with:
       module: ${{ needs.target.outputs.module }}
       tag: ${{ needs.target.outputs.tag }}

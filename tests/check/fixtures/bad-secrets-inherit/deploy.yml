@@ -8,5 +8,5 @@ on:
 jobs:
   deploy:
     name: deploy
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v6
     secrets: inherit

@@ -111,13 +111,13 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
       - name: requirements
-        uses: br4zz4/pipelines/actions/requirements@v5
+        uses: br4zz4/pipelines/actions/requirements@v6
         with:
           tag: ${{ inputs.tag }}
           strict: ${{ inputs.rollback_of == '' }}
       - name: staging record
         if: inputs.environment == 'production' && inputs.default_environment != 'production'
-        uses: br4zz4/pipelines/actions/resolve@v5
+        uses: br4zz4/pipelines/actions/resolve@v6
         with:
           environment: ${{ inputs.require_promoted && 'promoted' || 'staging' }}
           module: ${{ inputs.module }}
@@ -128,14 +128,14 @@ jobs:
         run: echo "forced - promote skipped for ${{ inputs.tag }}" >> "${GITHUB_STEP_SUMMARY}"
       - name: rollback target
         if: inputs.rollback_of != ''
-        uses: br4zz4/pipelines/actions/resolve@v5
+        uses: br4zz4/pipelines/actions/resolve@v6
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
           tag: ${{ inputs.tag }}
       - name: apply needed
         id: apply
-        uses: br4zz4/pipelines/actions/apply-needed@v5
+        uses: br4zz4/pipelines/actions/apply-needed@v6
         with:
           force: ${{ inputs.rollback_of != '' }}
           environment: ${{ inputs.environment }}
@@ -158,7 +158,7 @@ jobs:
           submodules: recursive
           ref: ${{ inputs.tag }}
       - name: apply
-        uses: br4zz4/pipelines/actions/step@v5
+        uses: br4zz4/pipelines/actions/step@v6
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -184,7 +184,7 @@ jobs:
           submodules: recursive
           ref: ${{ inputs.tag }}
       - name: deployment
-        uses: br4zz4/pipelines/actions/step@v5
+        uses: br4zz4/pipelines/actions/step@v6
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -210,7 +210,7 @@ jobs:
           submodules: recursive
           ref: ${{ inputs.tag }}
       - name: migrate
-        uses: br4zz4/pipelines/actions/step@v5
+        uses: br4zz4/pipelines/actions/step@v6
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -236,7 +236,7 @@ jobs:
           submodules: recursive
           ref: ${{ inputs.tag }}
       - name: rollout
-        uses: br4zz4/pipelines/actions/step@v5
+        uses: br4zz4/pipelines/actions/step@v6
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -266,7 +266,7 @@ jobs:
           ref: ${{ inputs.tag }}
       - name: verify
         id: verify
-        uses: br4zz4/pipelines/actions/step@v5
+        uses: br4zz4/pipelines/actions/step@v6
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -298,7 +298,7 @@ jobs:
       detail: ${{ steps.rollback.outputs.detail }}
     steps:
       - name: record
-        uses: br4zz4/pipelines/actions/record@v5
+        uses: br4zz4/pipelines/actions/record@v6
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
@@ -309,7 +309,7 @@ jobs:
       - name: rollback
         id: rollback
         if: ${{ !cancelled() && inputs.rollback_of == '' && (needs.deployment.result == 'failure' || needs.migrate.result == 'failure' || needs.rollout.result == 'failure' || needs.verify.result == 'failure') }}
-        uses: br4zz4/pipelines/actions/rollback@v5
+        uses: br4zz4/pipelines/actions/rollback@v6
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
@@ -381,7 +381,7 @@ jobs:
             echo "NOTIFY_DETAIL=$(sed -n 's/^detail=//p' "${GITHUB_OUTPUT}" | tail -n 1)"
           } >> "${GITHUB_ENV}"
       - name: notify
-        uses: br4zz4/pipelines/actions/step@v5
+        uses: br4zz4/pipelines/actions/step@v6
         with:
           module: ${{ inputs.module }}
           side: infra

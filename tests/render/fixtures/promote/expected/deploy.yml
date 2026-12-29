@@ -38,7 +38,7 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v5
+        uses: br4zz4/pipelines/actions/conform@v6
         with:
           mode: check
   release-start:
@@ -63,7 +63,7 @@ jobs:
           persist-credentials: false
       - name: releases
         id: releases
-        uses: br4zz4/pipelines/actions/releases@v5
+        uses: br4zz4/pipelines/actions/releases@v6
         with:
           environment: ${{ inputs.environment }}
           rollback_to: ${{ inputs.rollback_to }}
@@ -75,7 +75,7 @@ jobs:
       group: deploy-${{ needs.release-start.outputs.module }}-${{ needs.release-start.outputs.environment }}
       cancel-in-progress: false
       queue: max
-    uses: br4zz4/pipelines/.github/workflows/deploy.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/deploy.yml@v6
     with:
       module: ${{ needs.release-start.outputs.module }}
       tag: ${{ fromJSON(needs.release-start.outputs.releases)[needs.release-start.outputs.module] }}

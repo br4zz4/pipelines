@@ -84,7 +84,7 @@ jobs:
     steps:
       - name: reuse
         id: reuse
-        uses: br4zz4/pipelines/actions/reuse@v5
+        uses: br4zz4/pipelines/actions/reuse@v6
         with:
           module: ${{ inputs.module }}
           steps: lint,audit,test
@@ -106,7 +106,7 @@ jobs:
     steps:
       - name: reuse
         id: reuse
-        uses: br4zz4/pipelines/actions/reuse@v5
+        uses: br4zz4/pipelines/actions/reuse@v6
         with:
           module: ${{ inputs.module }}
           steps: validate,plan
@@ -121,7 +121,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/code.yml@v6
     with:
       module: ${{ inputs.module }}
       code_dir: ${{ inputs.code_dir }}
@@ -140,7 +140,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/infra.yml@v6
     with:
       module: ${{ inputs.module }}
       infra_dir: ${{ inputs.infra_dir }}
@@ -167,7 +167,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: image
-        uses: br4zz4/pipelines/actions/step@v5
+        uses: br4zz4/pipelines/actions/step@v6
         with:
           module: ${{ inputs.module }}
           side: code
@@ -193,7 +193,7 @@ jobs:
           persist-credentials: false
       - name: stamp
         id: stamp
-        uses: br4zz4/pipelines/actions/stamp@v5
+        uses: br4zz4/pipelines/actions/stamp@v6
         with:
           tag: ${{ inputs.tag }}
           build_tag: build/${{ inputs.tag }}

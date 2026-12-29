@@ -933,7 +933,7 @@ s = next((s for s in d["jobs"]["preflight"]["steps"] if s.get("name") == "stagin
 print("uses=" + str(s.get("uses")))
 print("environment=" + str((s.get("with") or {}).get("environment")))' "${DEPLOY_WORKFLOW}" 2>/dev/null)"
   # assert
-  case "${got}" in *"uses=br4zz4/pipelines/actions/resolve@v5"*) ok "deploy staging record resolves";; *) ko "deploy staging record resolves: '${got}'";; esac
+  case "${got}" in *"uses=br4zz4/pipelines/actions/resolve@v6"*) ok "deploy staging record resolves";; *) ko "deploy staging record resolves: '${got}'";; esac
   case "${got}" in *"environment=\${{ inputs.require_promoted && 'promoted' || 'staging' }}"*) ok "deploy staging record uses promoted when require_promoted";; *) ko "deploy staging record uses promoted when require_promoted: '${got}'";; esac
 }
 
@@ -1357,7 +1357,7 @@ deploy_optional_job() {
   check_has "deploy ${job} runs on its own key of runners, then *, then ubuntu-24.04" "${block}" "runs-on: \${{ fromJSON(inputs.runners).${job} || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}"
   check_has "deploy ${job} checks out submodules" "${block}" "submodules: recursive"
   check_has "deploy ${job} checks out the tag" "${block}" "ref: \${{ inputs.tag }}"
-  check_has "deploy ${job} uses the step action" "${block}" "uses: br4zz4/pipelines/actions/step@v5"
+  check_has "deploy ${job} uses the step action" "${block}" "uses: br4zz4/pipelines/actions/step@v6"
   check_has "deploy ${job} step input" "${block}" "step: ${job}"
   check_has "deploy ${job} side infra" "${block}" "side: infra"
   check_has "deploy ${job} dir" "${block}" "dir: \${{ inputs.infra_dir }}"
@@ -1492,7 +1492,7 @@ for n, job in d["jobs"].items():
   check_has "deploy record exposes target output" "${WORK}/rollback-job" "record_output_target=\${{ steps.rollback.outputs.target }}"
   check_has "deploy record exposes detail output" "${WORK}/rollback-job" "record_output_detail=\${{ steps.rollback.outputs.detail }}"
   check_has "deploy declares rollback_of" "${WORK}/rollback-job" "rollback_of_default=''"
-  check_has "deploy rollback step uses the rollback action" "${WORK}/rollback-job" "uses=br4zz4/pipelines/actions/rollback@v5"
+  check_has "deploy rollback step uses the rollback action" "${WORK}/rollback-job" "uses=br4zz4/pipelines/actions/rollback@v6"
   check_has "deploy rollback environment" "${WORK}/rollback-job" "with_environment=\${{ inputs.environment }}"
   check_has "deploy rollback module" "${WORK}/rollback-job" "with_module=\${{ inputs.module }}"
   check_has "deploy rollback tag" "${WORK}/rollback-job" "with_tag=\${{ inputs.tag }}"
@@ -1522,7 +1522,7 @@ for s in d["jobs"]["preflight"]["steps"]:
         print("force=" + str(s["with"].get("force")))' "${DEPLOY_WORKFLOW}" > "${WORK}/rollback-pre" 2>/dev/null || true
   # assert
   check_has "deploy preflight requirements strict" "${WORK}/rollback-pre" "strict=\${{ inputs.rollback_of == '' }}"
-  check_has "deploy rollback target resolves" "${WORK}/rollback-pre" "target_uses=br4zz4/pipelines/actions/resolve@v5"
+  check_has "deploy rollback target resolves" "${WORK}/rollback-pre" "target_uses=br4zz4/pipelines/actions/resolve@v6"
   check_has "deploy rollback target runs on rollback_of" "${WORK}/rollback-pre" "target_if=inputs.rollback_of != ''"
   check_has "deploy rollback target environment" "${WORK}/rollback-pre" "target_environment=\${{ inputs.environment }}"
   check_has "deploy rollback target module" "${WORK}/rollback-pre" "target_module=\${{ inputs.module }}"
@@ -1582,7 +1582,7 @@ for j in ("deployment", "migrate", "rollout", "verify"):
 print("record_if=" + str(d["jobs"]["record"].get("if")))' "${DEPLOY_WORKFLOW}" > "${WORK}/gating" 2>/dev/null || true
   # assert
   check_has "deploy preflight apply needed step id" "${WORK}/gating" "step_id=apply"
-  check_has "deploy preflight apply needed action" "${WORK}/gating" "step_uses=br4zz4/pipelines/actions/apply-needed@v5"
+  check_has "deploy preflight apply needed action" "${WORK}/gating" "step_uses=br4zz4/pipelines/actions/apply-needed@v6"
   check_has "deploy preflight apply output" "${WORK}/gating" "pre_out=\${{ steps.apply.outputs.needed }}"
   check_has "deploy apply is conditional and never runs on a rollback" "${WORK}/gating" "apply_if=\${{ needs.preflight.outputs.apply == 'true' && inputs.rollback_of == '' }}"
   for j in deployment migrate rollout verify; do
@@ -1655,7 +1655,7 @@ for s in d["runs"]["steps"]:
   got="$(yaml_eval "${expr}" "${APPLY_NEEDED_ACTION}")"
   printf '%s\n' "${got}" > "${WORK}/previous-step"
   # assert
-  check_has "apply-needed resolves the previous release" "${WORK}/previous-step" "uses=br4zz4/pipelines/actions/resolve@v5"
+  check_has "apply-needed resolves the previous release" "${WORK}/previous-step" "uses=br4zz4/pipelines/actions/resolve@v6"
   if grep -qx "if=" "${WORK}/previous-step"; then ok "apply-needed resolves in every environment"; else ko "apply-needed resolves in every environment: $(cat "${WORK}/previous-step")"; fi
 }
 
@@ -2929,10 +2929,10 @@ j = d["jobs"]
 e2e = [s for s in j["e2e"]["steps"] if "ward" in str(s.get("uses", "")) or "step" in str(s.get("uses", ""))]
 w = e2e[0]["with"] if e2e else {}
 print("e2e_env=" + str(w.get("environment")))
-p = [s for s in j["promote"]["steps"] if str(s.get("uses", "")).endswith("actions/promote@v5")]
+p = [s for s in j["promote"]["steps"] if str(s.get("uses", "")).endswith("actions/promote@v6")]
 print("promote_from=" + str((p[0].get("with") or {}).get("from") if p else "missing"))
 print("promote_to=" + str((p[0].get("with") or {}).get("to") if p else "missing"))
-n = [s for s in j["notify"]["steps"] if str(s.get("uses", "")).endswith("actions/step@v5")]
+n = [s for s in j["notify"]["steps"] if str(s.get("uses", "")).endswith("actions/step@v6")]
 print("notify_env=" + str((n[0].get("with") or {}).get("environment") if n else "missing"))'
   # act
   got="$(yaml_eval "${expr}" "${PROMOTE_WORKFLOW}")"
@@ -3280,7 +3280,7 @@ print("order=" + str(bool(ok)))'
   # act
   got="$(yaml_eval "${expr}" "${STEP_ACTION}")"
   # assert
-  case "${got}" in *"uses=br4zz4/pipelines/actions/packages@v5"*) ok "step has a packages step using actions/packages@v5";; *) ko "step has a packages step using actions/packages@v5: '${got}'";; esac
+  case "${got}" in *"uses=br4zz4/pipelines/actions/packages@v6"*) ok "step has a packages step using actions/packages@v6";; *) ko "step has a packages step using actions/packages@v5: '${got}'";; esac
   case "${got}" in *'hooks=${{ inputs.step }}'*) ok "step packages hooks reads inputs.step";; *) ko "step packages hooks reads inputs.step: '${got}'";; esac
   case "${got}" in *"order=True"*) ok "step packages runs after cache and before setup";; *) ko "step packages runs after cache and before setup: '${got}'";; esac
 }

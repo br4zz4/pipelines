@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v5
+        uses: br4zz4/pipelines/actions/conform@v6
         with:
           mode: check
   target:
@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
       - name: target
         id: target
-        uses: br4zz4/pipelines/actions/target@v5
+        uses: br4zz4/pipelines/actions/target@v6
   build:
     name: build
     needs: [ conform, target ]
@@ -61,7 +61,7 @@ jobs:
       group: build-${{ needs.target.outputs.module }}
       cancel-in-progress: false
       queue: max
-    uses: br4zz4/pipelines/.github/workflows/build.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/build.yml@v6
     with:
       module: ${{ needs.target.outputs.module }}
       tag: ${{ needs.target.outputs.tag }}
