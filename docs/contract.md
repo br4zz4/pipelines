@@ -535,8 +535,9 @@ the registry, read as `fromJSON(needs.prepare.outputs.changes).core.any`.
   `tasks/check.py` enforces it, together with the naming rules, the closed workflow
   set and the retired names.
 - `examples/` is static documentation; a project copies and owns what it needs.
-- **Versioning:** the published tag is `v6`. The format of the generated workflows does not change inside `v6`; a
-  change to it is a new major version. `v5`, `v4`, `v3` and `v2` are frozen at their last commit with no maintenance
+- **Versioning:** the published tag is `v6`. Inside `v6` a change to the generated workflows must keep the previous
+  format valid: `conform` accepts it with a warning (`render.previous_formats`), so moving the tag breaks no project.
+  A change that cannot do that is a new major version. `v5`, `v4`, `v3` and `v2` are frozen at their last commit with no maintenance
   branch. A dispatch on a release tag runs the `deploy.yml` of that tag, so a release of an older version runs that
   version's pipeline.
 

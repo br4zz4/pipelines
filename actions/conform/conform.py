@@ -41,7 +41,7 @@ def workflow_dir(root):
     return os.path.join(root, ".github", "workflows")
 
 
-def drift(root, expected):
+def drift(root, expected, previous):
     problems, diffs = [], []
     for name, text in expected.items():
         path = os.path.join(workflow_dir(root), name)
@@ -49,6 +49,9 @@ def drift(root, expected):
         if current == text:
             continue
         shown = f".github/workflows/{name}"
+        if current is not None and current == previous.get(name):
+            print(f"::warning::{shown} is in the previous format of the render: regenerate it with --mode write")
+            continue
         problems.append(f"{shown} differs from the render (missing)" if current is None else f"{shown} differs from the render")
         diff = difflib.unified_diff(
             (current or "").splitlines(keepends=True), text.splitlines(keepends=True), f"a/{shown}", f"b/{shown}"
@@ -204,6 +207,7 @@ def main(argv=None):
     try:
         project = render.load_project(root)
         expected = render.render(project, args.ref)
+        previous = render.previous_formats(project, args.ref)
     except render.RenderError as error:
         print(f"::error::{error}")
         return 1
@@ -221,7 +225,7 @@ def main(argv=None):
             print(f"wrote .github/workflows/{name}")
         return 0
 
-    problems, diffs = drift(root, expected)
+    problems, diffs = drift(root, expected, previous)
     summarize(diffs)
     hint = f"regenerate with: python3 conform.py --root . --mode write (conform.py and render.py of br4zz4/pipelines@{args.ref})"
     problems = [f"{problem}; {hint}" for problem in problems]
