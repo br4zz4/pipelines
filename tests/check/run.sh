@@ -171,6 +171,25 @@ else
   fail "reusables with the canonical runs-on and the runners input pass check.py, got ${status}"
   cat "${WORK}/out" "${WORK}/err"
 fi
+echo "# check.py knows no platform exception"
+for token in PLATFORM_EXEMPT DEPLOY_RUNNER brazza-deploy; do
+  if ! grep -q "${token}" "${CHECK}"; then
+    pass "check.py no longer carries ${token}"
+  else
+    fail "check.py no longer carries ${token}"
+  fi
+done
+if ! grep -q '"platform"' "${CHECK}"; then
+  pass "check.py has no platform job in the build job map"
+else
+  fail "check.py has no platform job in the build job map"
+fi
+if ! grep -q "brazza-deploy" "${ROOT}/.github/workflows/deploy.yml"; then
+  pass "deploy.yml in this repo never names brazza-deploy"
+else
+  fail "deploy.yml in this repo never names brazza-deploy"
+fi
+
 reusable_case hosted
 if [ "${status}" -eq 0 ] && ! grep -q '::error::' "${WORK}/out"; then
   pass "a hosted runs-on in a reusable job is accepted"

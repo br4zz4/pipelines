@@ -97,16 +97,11 @@ on:
         required: false
         type: number
         default: 10
-      tenant:
-        description: Platform tenant of the project when `modules/<module>/platform/` exists; empty means the vault
-        required: false
-        type: string
-        default: ''
     secrets:
       WARD_KEY:
         required: false
       WARD_KEY_RESTRICTED:
-        description: Key of the `::restricted` vault, read only when `environment` is production, or in any environment when the module has `platform/` (it holds `ci.platform.*`). The caller passes it, because the secrets of an `environment:` are not visible inside a reusable workflow.
+        description: Key of the `::restricted` vault, read only when `environment` is production. The caller passes it, because the secrets of an `environment:` are not visible inside a reusable workflow.
         required: false
       WARD_KEY_SHARED:
         description: Key of the `shared` vault of brazza-tech/shared, read only when the repository belongs to the brazza-tech organization
@@ -128,7 +123,6 @@ jobs:
     outputs:
       apply: ${{ steps.apply.outputs.needed }}
       previous: ${{ steps.apply.outputs.previous }}
-      platform: ${{ steps.platform.outputs.present }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -137,16 +131,6 @@ jobs:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
           fetch-tags: true
-      - name: platform
-        id: platform
-        env:
-          MODULE: ${{ inputs.module }}
-        run: |
-          if [ -d "modules/${MODULE}/platform" ]; then
-            echo "present=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "present=false" >> "${GITHUB_OUTPUT}"
-          fi
       - name: restricted vault
         if: inputs.environment == 'production'
         env:
@@ -229,7 +213,7 @@ jobs:
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: [ preflight, apply ]
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ fromJSON(inputs.runners).deployment || fromJSON(inputs.runners)['*'] || (needs.preflight.outputs.platform == 'true' && 'brazza-deploy' || 'ubuntu-24.04') }}
+    runs-on: ${{ fromJSON(inputs.runners).deployment || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_steps }}
     steps:
       - name: checkout
@@ -249,19 +233,6 @@ jobs:
             echo "::add-mask::${SHARED_KEY}"
             echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
           fi
-      - name: platform
-        if: needs.preflight.outputs.platform == 'true'
-        uses: br4zz4/pipelines/actions/platform-deploy@v5
-        with:
-          tenant: ${{ inputs.tenant != '' && inputs.tenant || inputs.vault }}
-          module: ${{ inputs.module }}
-          release: ${{ inputs.tag }}
-          environment: ${{ inputs.environment }}
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}
-          restricted-key: ${{ secrets.WARD_KEY_RESTRICTED }}
-          scopes: |
-            ${{ inputs.environment == 'production' && format('{0}::restricted', inputs.vault) || inputs.vault }}:secrets.${{ inputs.module }}.infra.${{ inputs.environment }}
       - name: deployment
         uses: br4zz4/pipelines/actions/step@v5
         with:
