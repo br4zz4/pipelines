@@ -32,7 +32,6 @@ INFRA_CHECKS = ("validate", "plan")
 CHECKS = CODE_CHECKS + INFRA_CHECKS
 PIPELINES = "br4zz4/pipelines"
 DEFAULT_REF = "v5"
-TENANT_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 MODULE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 SERVICES = ("postgres", "redis")
 FILES = ("pr.yml", "main.yml", "build.yml", "deploy.yml")
@@ -326,26 +325,12 @@ def validate_cache_env(module, cache_env):
             raise RenderError(f"cache_env: {where}.{name}: must be a relative subfolder without '..', or null to turn it off")
 
 
-def tenant_config(registry):
-    if "tenant" not in registry:
-        return None
-    tenant = registry["tenant"]
-    if not isinstance(tenant, str) or not TENANT_NAME.match(tenant):
-        raise RenderError(f"tenant: {json.dumps(tenant)} must be a string matching [a-z][a-z0-9-]*")
-    return tenant
-
-
-def tenant_line(project):
-    return [f"      tenant: {project['tenant']}"] if project["tenant"] else []
-
-
 def load_project(root):
     registry = read_json(os.path.join(root, ".github", "modules.json"))
     ns, restricted = namespace(ward_vaults(os.path.join(root, ".ward", "config.yaml")))
     for key in REMOVED_KEYS:
         if key in registry:
             raise RenderError(f"'{key}' was removed in v3: delete it from .github/modules.json")
-    tenant = tenant_config(registry)
     sentry = sentry_config(registry)
     runners, runners_declared = runners_config(registry)
     cancel = cancel_config(registry)
@@ -382,7 +367,6 @@ def load_project(root):
         )
     return {
         "ns": ns,
-        "tenant": tenant,
         "restricted": restricted,
         "modules": result,
         "extra": list(registry.get("extra_workflows") or []),
@@ -656,7 +640,6 @@ def build_job(project, ref):
         "    with:",
         f"      module: ${{{{ {t}.module }}}}",
         f"      vault: {ns}",
-        *tenant_line(project),
         f"      tag: ${{{{ {t}.tag }}}}",
         f"      code_dir: ${{{{ {t}.code_dir }}}}",
         f"      infra_dir: ${{{{ {t}.infra_dir }}}}",
@@ -732,7 +715,6 @@ def deploy_job(project, ref):
         "    with:",
         f"      module: ${{{{ {rs}.module }}}}",
         f"      vault: {ns}",
-        *tenant_line(project),
         f"      tag: ${{{{ fromJSON({rs}.releases)[{rs}.module] }}}}",
         f"      environment: ${{{{ {rs}.environment }}}}",
         f"      code_dir: ${{{{ {rs}.code_dir }}}}",

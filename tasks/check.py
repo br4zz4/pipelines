@@ -47,7 +47,6 @@ PLATFORM = re.compile(
     re.IGNORECASE,
 )
 PLATFORM_ROOTS = (".github/workflows", "actions")
-PLATFORM_EXEMPT = ("actions/platform-publish/", "actions/platform-deploy/")
 PLATFORM_SUFFIXES = (".yml", ".yaml", ".sh", ".py")
 OUTPUT_REF = re.compile(r"(steps|needs)\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+)")
 NEEDS_REF = re.compile(r"needs\.([A-Za-z0-9_-]+)\.")
@@ -214,14 +213,14 @@ JOB_OF = {
     "code.yml": {"lint": "lint", "audit": "audit", "test": "test"},
     "infra.yml": {"validate": "validate", "plan": "plan"},
     "warm.yml": {"deps": "warm"},
-    "build.yml": {"reuse-code": "reuse", "reuse-infra": "reuse", "image": "build", "platform": "build", "release": "release"},
+    "build.yml": {"reuse-code": "reuse", "reuse-infra": "reuse", "image": "build", "release": "release"},
     "deploy.yml": {job: job for job in ("preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify")},
     "promote.yml": {job: job for job in ("regression", "e2e", "promote", "notify")},
 }
 CANONICAL_RUNNER = "${{{{fromJSON(inputs.runners).{key}||fromJSON(inputs.runners)['*']||'ubuntu-24.04'}}}}"
 
 
-DEPLOY_RUNNER = "${{fromJSON(inputs.runners).deployment||fromJSON(inputs.runners)['*']||(needs.preflight.outputs.platform=='true'&&'brazza-deploy'||'ubuntu-24.04')}}"
+DEPLOY_RUNNER = "${{fromJSON(inputs.runners).deployment||fromJSON(inputs.runners)['*']||'ubuntu-24.04'}}"
 
 
 def canonical_runner(value, key):
@@ -381,8 +380,6 @@ def check_platforms():
             if not os.path.isfile(path) or not path.endswith(PLATFORM_SUFFIXES):
                 continue
             origin = os.path.relpath(path, ROOT)
-            if os.path.relpath(path, ROOT).startswith(PLATFORM_EXEMPT):
-                continue
             with open(path, encoding="utf-8") as handle:
                 for number, line in enumerate(handle, 1):
                     if PLATFORM.search(line):
