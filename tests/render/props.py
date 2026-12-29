@@ -97,12 +97,14 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
     for name, text in texts.items():
         if text.split("\n")[0] != HEADER:
             fail(f"{name}: first line is not the generated header")
-        if "matrix" in text:
+        # the only matrix is the one-value one of the module jobs of pr.yml, checked below
+        if "matrix" in text and name != "pr.yml":
             fail(f"{name}: contains matrix")
         if re.search(r"^    environment:", text, re.M):
             fail(f"{name}: contains environment:")
         for line in text.split("\n"):
-            if re.match(r"^\s*(- )?name:", line) and "${{" in line:
+            box = name == "pr.yml" and line == "    name: ${{ matrix.module }}"
+            if re.match(r"^\s*(- )?name:", line) and "${{" in line and not box:
                 fail(f"{name}: name line with expression: {line.strip()}")
         for job_id, block in jobs(text):
             for item in steps(block):
@@ -152,12 +154,14 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
     for module in names:
         job = pr_jobs.get(f"module-{module}") or {}
         where = f"pr.yml: module-{module}"
-        if job.get("name") != module:
+        if job.get("name") != "${{ matrix.module }}":
             fail(f"{where} name {job.get('name')!r}")
+        if job.get("strategy") != {"fail-fast": False, "matrix": {"module": [module]}}:
+            fail(f"{where} strategy {job.get('strategy')!r}")
         if job.get("needs") != "prepare":
             fail(f"{where} needs {job.get('needs')!r}")
         changed = f"fromJSON(needs.prepare.outputs.changes).{module}"
-        if job.get("if") != f"${{{{ {changed}.any }}}}":
+        if "if" in job:
             fail(f"{where} if {job.get('if')!r}")
         if job.get("uses") != "br4zz4/pipelines/.github/workflows/checks.yml@v6":
             fail(f"{where} uses {job.get('uses')!r}")

@@ -218,6 +218,18 @@ def contents_write_problems(origin, jobs):
     return found
 
 
+def is_module_box(job_id, job):
+    """The one matrix allowed: a module job of pr.yml with a single value, which only makes GitHub draw one box
+    per module. Its name is the value, so the checks keep `<module> / <step>`."""
+    module = job_id[len("module-"):]
+    return (
+        job_id.startswith("module-")
+        and job.get("name") == "${{ matrix.module }}"
+        and job.get("strategy") == {"fail-fast": False, "matrix": {"module": [module]}}
+        and str(job.get("uses", "")).startswith("br4zz4/pipelines/.github/workflows/checks.yml@")
+    )
+
+
 def check_workflow(path):
     origin = os.path.relpath(path, ROOT)
     node = load(path)
@@ -407,9 +419,10 @@ def standard_problems(path):
     for job_id, job in jobs.items():
         where = f"{origin}#{job_id}"
         name = job.get("name")
+        module_box = origin == "pr.yml" and is_module_box(job_id, job)
         if not name:
             problems.append(f"{where}: job has no literal name")
-        elif "${{" in str(name):
+        elif "${{" in str(name) and not module_box:
             problems.append(f"{where}: job name `{name}` contains an expression")
         needs_spec = job.get("needs") or []
         needed = {needs_spec} if isinstance(needs_spec, str) else set(needs_spec)
@@ -429,7 +442,7 @@ def standard_problems(path):
             and re.sub(r"\s+", "", str(job["environment"])) == PRODUCTION_ENVIRONMENT
         ):
             problems.append(f"{where}: job-level `environment:` is only allowed in the deploy.yml reusable, as the production-only expression")
-        if "matrix" in (job.get("strategy") or {}):
+        if "matrix" in (job.get("strategy") or {}) and not module_box:
             problems.append(f"{where}: `strategy.matrix` is not allowed")
         problems += restricted_job_problems(where, job)
         if (origin, job_id) in NO_CREDENTIAL_JOBS:

@@ -379,11 +379,16 @@ def services_value(module):
 def module_job(project, module, ref):
     name = module["name"]
     changed = f"fromJSON(needs.prepare.outputs.changes).{name}"
+    # A matrix of one value makes GitHub draw one box per module. The job has no `if`: an unchanged
+    # module gets code and infra 'false', and each job of checks.yml skips itself without a runner.
     lines = [
         f"  module-{name}:",
-        f"    name: {name}",
+        "    name: ${{ matrix.module }}",
         "    needs: prepare",
-        f"    if: ${{{{ {changed}.any }}}}",
+        "    strategy:",
+        "      fail-fast: false",
+        "      matrix:",
+        f"        module: [ {name} ]",
         f"    uses: {PIPELINES}/.github/workflows/checks.yml@{ref}",
         "    with:",
         f"      module: {name}",
