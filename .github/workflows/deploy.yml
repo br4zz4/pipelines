@@ -67,21 +67,6 @@ on:
         required: false
         type: boolean
         default: false
-      sentry_org:
-        description: Sentry organization; empty leaves Sentry out of the deploy
-        required: false
-        type: string
-        default: ''
-      sentry_project:
-        description: Sentry project; the release is named <project>@<tag>
-        required: false
-        type: string
-        default: ''
-      sentry_url:
-        description: Sentry base URL
-        required: false
-        type: string
-        default: ''
       runners:
         description: 'JSON object of runner labels by job (the "*" key covers every job not named); absent keeps ubuntu-24.04 (do not pass an empty string)'
         required: false
@@ -102,9 +87,6 @@ on:
         required: false
       WARD_KEY_RESTRICTED:
         description: Key of the `::restricted` vault, read only when `environment` is production. The caller passes it, because the secrets of an `environment:` are not visible inside a reusable workflow.
-        required: false
-      WARD_KEY_SHARED:
-        description: Key of the `shared` vault of brazza-tech/shared, read only when the repository belongs to the brazza-tech organization
         required: false
 
 permissions:
@@ -180,18 +162,6 @@ jobs:
         with:
           submodules: recursive
           ref: ${{ inputs.tag }}
-      - name: shared
-        if: github.repository_owner == 'brazza-tech'
-        uses: brazza-tech/shared@v1
-      - name: shared key
-        if: github.repository_owner == 'brazza-tech'
-        env:
-          SHARED_KEY: ${{ secrets.WARD_KEY_SHARED }}
-        run: |
-          if [ -n "${SHARED_KEY}" ]; then
-            echo "::add-mask::${SHARED_KEY}"
-            echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
-          fi
       - name: apply
         uses: br4zz4/pipelines/actions/step@v5
         with:
@@ -221,18 +191,6 @@ jobs:
         with:
           submodules: recursive
           ref: ${{ inputs.tag }}
-      - name: shared
-        if: github.repository_owner == 'brazza-tech'
-        uses: brazza-tech/shared@v1
-      - name: shared key
-        if: github.repository_owner == 'brazza-tech'
-        env:
-          SHARED_KEY: ${{ secrets.WARD_KEY_SHARED }}
-        run: |
-          if [ -n "${SHARED_KEY}" ]; then
-            echo "::add-mask::${SHARED_KEY}"
-            echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
-          fi
       - name: deployment
         uses: br4zz4/pipelines/actions/step@v5
         with:
@@ -259,18 +217,6 @@ jobs:
         with:
           submodules: recursive
           ref: ${{ inputs.tag }}
-      - name: shared
-        if: github.repository_owner == 'brazza-tech'
-        uses: brazza-tech/shared@v1
-      - name: shared key
-        if: github.repository_owner == 'brazza-tech'
-        env:
-          SHARED_KEY: ${{ secrets.WARD_KEY_SHARED }}
-        run: |
-          if [ -n "${SHARED_KEY}" ]; then
-            echo "::add-mask::${SHARED_KEY}"
-            echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
-          fi
       - name: migrate
         uses: br4zz4/pipelines/actions/step@v5
         with:
@@ -297,18 +243,6 @@ jobs:
         with:
           submodules: recursive
           ref: ${{ inputs.tag }}
-      - name: shared
-        if: github.repository_owner == 'brazza-tech'
-        uses: brazza-tech/shared@v1
-      - name: shared key
-        if: github.repository_owner == 'brazza-tech'
-        env:
-          SHARED_KEY: ${{ secrets.WARD_KEY_SHARED }}
-        run: |
-          if [ -n "${SHARED_KEY}" ]; then
-            echo "::add-mask::${SHARED_KEY}"
-            echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
-          fi
       - name: rollout
         uses: br4zz4/pipelines/actions/step@v5
         with:
@@ -338,18 +272,6 @@ jobs:
         with:
           submodules: recursive
           ref: ${{ inputs.tag }}
-      - name: shared
-        if: github.repository_owner == 'brazza-tech'
-        uses: brazza-tech/shared@v1
-      - name: shared key
-        if: github.repository_owner == 'brazza-tech'
-        env:
-          SHARED_KEY: ${{ secrets.WARD_KEY_SHARED }}
-        run: |
-          if [ -n "${SHARED_KEY}" ]; then
-            echo "::add-mask::${SHARED_KEY}"
-            echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
-          fi
       - name: verify
         id: verify
         uses: br4zz4/pipelines/actions/step@v5
@@ -417,45 +339,6 @@ jobs:
             [ "$(date +%s)" -lt "${deadline}" ] || { echo "::error::promote dispatch failed for 30s"; exit 1; }
             sleep 3
           done
-      - name: checkout
-        if: inputs.sentry_org != '' && needs.verify.result == 'success'
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.tag }}
-          submodules: recursive
-          persist-credentials: false
-      - name: shared
-        if: github.repository_owner == 'brazza-tech' && inputs.sentry_org != '' && needs.verify.result == 'success'
-        uses: brazza-tech/shared@v1
-      - name: shared key
-        if: github.repository_owner == 'brazza-tech' && inputs.sentry_org != '' && needs.verify.result == 'success'
-        env:
-          SHARED_KEY: ${{ secrets.WARD_KEY_SHARED }}
-        run: |
-          if [ -n "${SHARED_KEY}" ]; then
-            echo "::add-mask::${SHARED_KEY}"
-            echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
-          fi
-      - name: secrets
-        if: inputs.sentry_org != '' && needs.verify.result == 'success'
-        uses: br4zz4/setup-ward@v1
-        with:
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}
-          scopes: ${{ inputs.vault }}:secrets.ci.common
-      - name: sentry-release
-        if: inputs.sentry_org != '' && needs.verify.result == 'success'
-        uses: br4zz4/pipelines/actions/sentry-release@v5
-        with:
-          command: deploy
-          org: ${{ inputs.sentry_org }}
-          project: ${{ inputs.sentry_project }}
-          url: ${{ inputs.sentry_url }}
-          tag: ${{ inputs.tag }}
-          environment: ${{ inputs.environment }}
-          app_url: ${{ needs.verify.outputs.url }}
-          vault: ${{ inputs.vault }}
-          token: ${{ env.SENTRY_AUTH_TOKEN }}
   notify:
     name: notify
     needs: [ preflight, apply, deployment, migrate, rollout, verify, record ]
@@ -467,18 +350,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: shared
-        if: github.repository_owner == 'brazza-tech'
-        uses: brazza-tech/shared@v1
-      - name: shared key
-        if: github.repository_owner == 'brazza-tech'
-        env:
-          SHARED_KEY: ${{ secrets.WARD_KEY_SHARED }}
-        run: |
-          if [ -n "${SHARED_KEY}" ]; then
-            echo "::add-mask::${SHARED_KEY}"
-            echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
-          fi
       - name: secrets
         uses: br4zz4/setup-ward@v1
         with:

@@ -46,9 +46,6 @@ inputs:
   export-key:
     description: 'false keeps the ward keys (WARD_KEY_<NS>) out of the job environment; only the values of the scopes are exported'
     default: 'true'
-  sentry-release:
-    description: Sentry release name (<project>@<release tag>), exported to the hook as SENTRY_RELEASE; empty without the sentry key
-    default: ''
 outputs:
   url:
     description: Environment URL written by the verify hook
@@ -143,7 +140,6 @@ runs:
         PREVIOUS_TAG: ${{ inputs.previous-tag }}
         BASE_SHA: ${{ inputs.base-sha }}
         TARGET_URL: ${{ inputs.target-url }}
-        SENTRY_RELEASE: ${{ inputs.sentry-release }}
       with:
         step: ${{ inputs.step }}
         dir: ${{ inputs.dir }}
