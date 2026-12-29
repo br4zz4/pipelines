@@ -153,13 +153,13 @@ jobs:
           RESTRICTED_KEY: ${{ secrets.WARD_KEY_RESTRICTED }}
         run: test -n "${RESTRICTED_KEY}" || { echo "::error::production needs the restricted vault key, so create the WARD_KEY_<NS>_RESTRICTED secret in the repository and a ::restricted vault"; exit 1; }
       - name: requirements
-        uses: br4zz4/pipelines/actions/requirements@v4
+        uses: br4zz4/pipelines/actions/requirements@v5
         with:
           tag: ${{ inputs.tag }}
           strict: ${{ inputs.rollback_of == '' }}
       - name: staging record
         if: inputs.environment == 'production' && inputs.default_environment != 'production'
-        uses: br4zz4/pipelines/actions/resolve@v4
+        uses: br4zz4/pipelines/actions/resolve@v5
         with:
           environment: ${{ inputs.require_promoted && 'promoted' || 'staging' }}
           module: ${{ inputs.module }}
@@ -170,14 +170,14 @@ jobs:
         run: echo "forced - promote skipped for ${{ inputs.tag }}" >> "${GITHUB_STEP_SUMMARY}"
       - name: rollback target
         if: inputs.rollback_of != ''
-        uses: br4zz4/pipelines/actions/resolve@v4
+        uses: br4zz4/pipelines/actions/resolve@v5
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
           tag: ${{ inputs.tag }}
       - name: apply needed
         id: apply
-        uses: br4zz4/pipelines/actions/apply-needed@v4
+        uses: br4zz4/pipelines/actions/apply-needed@v5
         with:
           force: ${{ inputs.rollback_of != '' }}
           environment: ${{ inputs.environment }}
@@ -209,7 +209,7 @@ jobs:
             echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
           fi
       - name: apply
-        uses: br4zz4/pipelines/actions/step@v4
+        uses: br4zz4/pipelines/actions/step@v5
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -251,7 +251,7 @@ jobs:
           fi
       - name: platform
         if: needs.preflight.outputs.platform == 'true'
-        uses: br4zz4/pipelines/actions/platform-deploy@v4
+        uses: br4zz4/pipelines/actions/platform-deploy@v5
         with:
           tenant: ${{ inputs.tenant != '' && inputs.tenant || inputs.vault }}
           module: ${{ inputs.module }}
@@ -263,7 +263,7 @@ jobs:
           scopes: |
             ${{ inputs.environment == 'production' && format('{0}::restricted', inputs.vault) || inputs.vault }}:secrets.${{ inputs.module }}.infra.${{ inputs.environment }}
       - name: deployment
-        uses: br4zz4/pipelines/actions/step@v4
+        uses: br4zz4/pipelines/actions/step@v5
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -301,7 +301,7 @@ jobs:
             echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
           fi
       - name: migrate
-        uses: br4zz4/pipelines/actions/step@v4
+        uses: br4zz4/pipelines/actions/step@v5
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -339,7 +339,7 @@ jobs:
             echo "WARD_KEY_SHARED=${SHARED_KEY}" >> "${GITHUB_ENV}"
           fi
       - name: rollout
-        uses: br4zz4/pipelines/actions/step@v4
+        uses: br4zz4/pipelines/actions/step@v5
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -381,7 +381,7 @@ jobs:
           fi
       - name: verify
         id: verify
-        uses: br4zz4/pipelines/actions/step@v4
+        uses: br4zz4/pipelines/actions/step@v5
         with:
           module: ${{ inputs.module }}
           side: infra
@@ -416,7 +416,7 @@ jobs:
       detail: ${{ steps.rollback.outputs.detail }}
     steps:
       - name: record
-        uses: br4zz4/pipelines/actions/record@v4
+        uses: br4zz4/pipelines/actions/record@v5
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
@@ -427,7 +427,7 @@ jobs:
       - name: rollback
         id: rollback
         if: ${{ !cancelled() && inputs.rollback_of == '' && (needs.deployment.result == 'failure' || needs.migrate.result == 'failure' || needs.rollout.result == 'failure' || needs.verify.result == 'failure') }}
-        uses: br4zz4/pipelines/actions/rollback@v4
+        uses: br4zz4/pipelines/actions/rollback@v5
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
@@ -474,7 +474,7 @@ jobs:
           scopes: ${{ inputs.vault }}:secrets.ci.common
       - name: sentry-release
         if: inputs.sentry_org != '' && needs.verify.result == 'success'
-        uses: br4zz4/pipelines/actions/sentry-release@v4
+        uses: br4zz4/pipelines/actions/sentry-release@v5
         with:
           command: deploy
           org: ${{ inputs.sentry_org }}
@@ -543,7 +543,7 @@ jobs:
             fi
           fi
       - name: notify
-        uses: br4zz4/pipelines/actions/notify@v4
+        uses: br4zz4/pipelines/actions/notify@v5
         with:
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
