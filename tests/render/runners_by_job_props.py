@@ -8,7 +8,7 @@ import yaml
 CALLERS = ("pr.yml", "main.yml", "build.yml", "deploy.yml", "promote.yml")
 DEFAULT_LABEL = "ubuntu-24.04"
 REUSABLES = ("code", "infra", "warm", "build", "deploy", "promote")
-DEPLOY_JOBS = ("preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify")
+DEPLOY_JOBS = ("prepare", "ship", "record")
 JOB_OF = {
     "code": {"lint": "lint", "audit": "audit", "test": "test"},
     "infra": {"validate": "validate", "plan": "plan"},
@@ -24,7 +24,6 @@ GENERATED = {
     "target": "target",
     "gate": "gate",
     "check-main": "gate",
-    "release-start": "release",
 }
 TOKEN = re.compile(r"\s*(fromJSON\(inputs\.[A-Za-z0-9_]+\)|needs\.[A-Za-z0-9_.-]+|\.[A-Za-z0-9_-]+|\['[^']*'\]|'[^']*'|\|\||&&|==|\(|\))")
 
@@ -177,7 +176,7 @@ def generated(out, fixture):
             if job["runs-on"] != expected:
                 print(f"{name}#{job_id}: runs-on {job['runs-on']!r}, expected {expected!r}")
                 return 1
-    if not {"conform", "detect", "changes", "gate", "split", "target", "release"} <= seen:
+    if not {"conform", "detect", "changes", "gate", "split", "target"} <= seen:
         print(f"generated jobs seen: {sorted(seen)}")
         return 1
     return 0

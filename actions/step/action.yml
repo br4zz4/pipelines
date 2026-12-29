@@ -1,6 +1,9 @@
 name: step
 description: Everything one hook needs and then the hook itself — the module toolchain, the cache and the project setup. Secrets reach the setup and the hook only as job env (WARD_KEY, WARD_KEY_RESTRICTED); the pipeline never reads them.
 inputs:
+  mode:
+    description: "run (default) sets up and runs the hook; setup does everything but the hook and keeps its environment for actions/together"
+    default: run
   module:
     description: Module name
     required: true
@@ -32,6 +35,9 @@ inputs:
     description: URL the e2e hook tests, exported to the hook as TARGET_URL
     default: ''
 outputs:
+  present:
+    description: "'false' when an optional hook has no script, so nothing ran"
+    value: ${{ steps.present.outputs.present }}
   url:
     description: Environment URL written by the verify hook
     value: ${{ steps.hook.outputs.url }}
@@ -41,18 +47,39 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: present
+      id: present
+      shell: bash
+      working-directory: ${{ inputs.dir }}
+      env:
+        STEP: ${{ inputs.step }}
+        MODE: ${{ inputs.mode }}
+      run: sh "${{ github.action_path }}/present.sh"
+
+    - name: ready
+      id: ready
+      if: steps.present.outputs.present == 'true'
+      shell: bash
+      env:
+        MODULE: ${{ inputs.module }}
+        SIDE: ${{ inputs.side }}
+      run: sh "${{ github.action_path }}/ready.sh"
+
     - name: local-cache
       id: local-cache
+      if: steps.present.outputs.present == 'true'
       shell: bash
       run: sh "${{ github.action_path }}/local-cache.sh"
 
     - name: missing
       id: missing
+      if: steps.present.outputs.present == 'true' && steps.ready.outputs.first == 'true'
       shell: bash
       working-directory: ${{ inputs.dir }}
       run: sh "${{ github.action_path }}/missing.sh"
 
     - name: toolchain
+      if: steps.present.outputs.present == 'true' && steps.ready.outputs.first == 'true'
       uses: jdx/mise-action@v4
       with:
         working_directory: ${{ inputs.dir }}
@@ -61,7 +88,7 @@ runs:
 
     - name: cache
       id: cache
-      if: steps.local-cache.outputs.enabled != 'true'
+      if: steps.present.outputs.present == 'true' && steps.ready.outputs.first == 'true' && steps.local-cache.outputs.enabled != 'true'
       uses: actions/cache/restore@v5
       with:
         path: ${{ inputs.dir }}/.ci-cache
@@ -69,12 +96,14 @@ runs:
         restore-keys: ${{ inputs.module }}-${{ inputs.side }}-
 
     - name: packages
+      if: steps.present.outputs.present == 'true'
       uses: br4zz4/pipelines/actions/packages@v6
       with:
         module: ${{ inputs.module }}
         hooks: ${{ inputs.step }}
 
     - name: setup
+      if: steps.present.outputs.present == 'true'
       uses: ./.github/actions/setup
       with:
         dir: ${{ inputs.dir }}
@@ -85,6 +114,7 @@ runs:
 
     - name: workers
       id: workers
+      if: steps.present.outputs.present == 'true'
       shell: bash
       env:
         MODULE: ${{ inputs.module }}
@@ -92,6 +122,7 @@ runs:
 
     - name: cache-env
       id: cache-env
+      if: steps.present.outputs.present == 'true'
       shell: bash
       env:
         MODULE: ${{ inputs.module }}
@@ -99,7 +130,7 @@ runs:
 
     - name: rubocop-cache
       id: rubocop-cache
-      if: inputs.step == 'lint'
+      if: steps.present.outputs.present == 'true' && inputs.mode == 'run' && inputs.step == 'lint'
       uses: actions/cache/restore@v5
       with:
         path: ~/.cache/rubocop_cache
@@ -108,6 +139,7 @@ runs:
 
     - name: hook
       id: hook
+      if: steps.present.outputs.present == 'true' && inputs.mode == 'run'
       uses: br4zz4/pipelines/actions/hook@v6
       env:
         TEST_WORKERS: ${{ steps.workers.outputs.value }}
@@ -123,15 +155,31 @@ runs:
         diff-only: ${{ inputs.diff-only }}
         cache-env: ${{ steps.cache-env.outputs.value }}
 
+    - name: save
+      if: steps.present.outputs.present == 'true' && inputs.mode == 'setup'
+      shell: bash
+      env:
+        TEST_WORKERS: ${{ steps.workers.outputs.value }}
+        MODULE: ${{ inputs.module }}
+        ENVIRONMENT: ${{ inputs.environment }}
+        TAG: ${{ inputs.tag }}
+        PREVIOUS_TAG: ${{ inputs.previous-tag }}
+        BASE_SHA: ${{ inputs.base-sha }}
+        TARGET_URL: ${{ inputs.target-url }}
+        STEP: ${{ inputs.step }}
+        DIFF_ONLY: ${{ inputs.diff-only }}
+        CACHE_ENV_JSON: ${{ steps.cache-env.outputs.value }}
+      run: python3 "${{ github.action_path }}/save.py"
+
     - name: rubocop-cache-save
-      if: success() && inputs.step == 'lint' && github.ref_type != 'tag' && steps.rubocop-cache.outputs.cache-hit != 'true'
+      if: success() && steps.present.outputs.present == 'true' && inputs.mode == 'run' && inputs.step == 'lint' && github.ref_type != 'tag' && steps.rubocop-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v5
       with:
         path: ~/.cache/rubocop_cache
         key: ${{ steps.rubocop-cache.outputs.cache-primary-key }}
 
     - name: cache-save
-      if: success() && steps.local-cache.outputs.enabled != 'true' && github.ref_type != 'tag' && steps.cache.outputs.cache-hit != 'true'
+      if: success() && steps.present.outputs.present == 'true' && steps.ready.outputs.first == 'true' && inputs.mode == 'run' && steps.local-cache.outputs.enabled != 'true' && github.ref_type != 'tag' && steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v5
       with:
         path: ${{ inputs.dir }}/.ci-cache

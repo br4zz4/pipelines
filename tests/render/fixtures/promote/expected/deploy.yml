@@ -23,58 +23,15 @@ permissions:
   deployments: write
   actions: write
 jobs:
-  conform:
-    name: conform
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: conform
-        uses: br4zz4/pipelines/actions/conform@v6
-        with:
-          mode: check
-  release-start:
-    name: release / start
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      releases: ${{ steps.releases.outputs.releases }}
-      environment: ${{ steps.releases.outputs.environment }}
-      module: ${{ steps.releases.outputs.module }}
-      services: ${{ steps.releases.outputs.services }}
-      tag: ${{ steps.releases.outputs.tag }}
-      code_dir: ${{ steps.releases.outputs.code_dir }}
-      infra_dir: ${{ steps.releases.outputs.infra_dir }}
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-          persist-credentials: false
-      - name: releases
-        id: releases
-        uses: br4zz4/pipelines/actions/releases@v6
-        with:
-          environment: ${{ inputs.environment }}
   deploy:
     name: deploy
-    needs: [ conform, release-start ]
-    if: ${{ needs.release-start.outputs.module != '' }}
     concurrency:
-      group: deploy-${{ needs.release-start.outputs.module }}-${{ needs.release-start.outputs.environment }}
+      group: deploy-${{ startsWith(github.ref_name, 'core.') && 'core' || startsWith(github.ref_name, 'engine.') && 'engine' || startsWith(github.ref_name, 'events.') && 'events' || startsWith(github.ref_name, 'gateway.') && 'gateway' || 'unknown' }}-${{ github.event_name == 'push' && 'staging' || inputs.environment || 'staging' }}
       cancel-in-progress: false
       queue: max
     uses: br4zz4/pipelines/.github/workflows/deploy.yml@v6
     with:
-      module: ${{ needs.release-start.outputs.module }}
-      tag: ${{ fromJSON(needs.release-start.outputs.releases)[needs.release-start.outputs.module] }}
-      environment: ${{ needs.release-start.outputs.environment }}
-      code_dir: ${{ needs.release-start.outputs.code_dir }}
-      infra_dir: ${{ needs.release-start.outputs.infra_dir }}
+      environment: ${{ github.event_name == 'push' && 'staging' || inputs.environment || 'staging' }}
       require_promoted: ${{ !inputs.force }}
       promote_enabled: true
     secrets:

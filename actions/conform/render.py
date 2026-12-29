@@ -22,6 +22,7 @@ JOB_KEYS = (
     "conform", "detect", "changes", "gate", "split", "target", "warm", "reuse",
     "lint", "audit", "test", "validate", "plan", "build", "release",
     "preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify",
+    "prepare", "ship",
     "regression", "e2e", "promote",
 )
 REMOVED_RUNNER_KEYS = ("small", "mid", "large", "nano", "production", "fallback")
@@ -40,9 +41,6 @@ PROMOTE_KEYS = ("max_per_day", "production", "from", "to")
 REMOVED_KEYS = ("autofix", "fix", "tenant", "sentry")
 DEFAULT_ENVIRONMENTS = ("staging", "production")
 ALLOWED_ENVIRONMENTS = (DEFAULT_ENVIRONMENTS, ("production",))
-RUN_NAME = (
-    "run-name: ${{{{ format('{{0}} · {{1}}', github.event_name == 'push' && '{default}' || inputs.environment || '{default}', github.ref_name) }}}}"
-)
 TAG_GLOB = "'*.[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].*'"
 
 
@@ -592,70 +590,48 @@ def render_build(project, ref):
     return lines
 
 
-def releases_job(project, ref):
-    lines = [
-        "  release-start:",
-        "    name: release / start",
-        f"    runs-on: {job_runner(project, 'release')}",
-        "    timeout-minutes: 5",
-        "    outputs:",
-        "      releases: ${{ steps.releases.outputs.releases }}",
-        "      environment: ${{ steps.releases.outputs.environment }}",
-        "      module: ${{ steps.releases.outputs.module }}",
-        "      services: ${{ steps.releases.outputs.services }}",
-        "      tag: ${{ steps.releases.outputs.tag }}",
-        "      code_dir: ${{ steps.releases.outputs.code_dir }}",
-        "      infra_dir: ${{ steps.releases.outputs.infra_dir }}",
-        "    steps:",
-    ]
-    lines += checkout(["fetch-depth: 0", "fetch-tags: true", "persist-credentials: false"])
-    lines += [
-        "      - name: releases",
-        "        id: releases",
-        f"        uses: {PIPELINES}/actions/releases@{ref}",
-        "        with:",
-        "          environment: ${{ inputs.environment }}",
-    ]
-    if default_environment(project) != DEFAULT_ENVIRONMENTS[0]:
-        lines.append(f"          default_environment: {default_environment(project)}")
-    return lines
+def module_expression(project, prefix=""):
+    """The module of the run, read from its ref before any job runs. The dot after the
+    name keeps `core` and `core_api` apart; a branch is `unknown`."""
+    names = [m["name"] for m in project["modules"]]
+    tests = [f"startsWith(github.ref_name, '{prefix}{name}.') && '{name}'" for name in names]
+    return " || ".join(tests + ["'unknown'"])
+
+
+def environment_expression(project):
+    default = default_environment(project)
+    return f"github.event_name == 'push' && '{default}' || inputs.environment || '{default}'"
 
 
 def deploy_job(project, ref):
-    rs = "needs.release-start.outputs"
+    environment = environment_expression(project)
     lines = [
         "  deploy:",
         "    name: deploy",
-        "    needs: [ conform, release-start ]",
-        f"    if: ${{{{ needs.release-start.outputs.module != '' }}}}",
         "    concurrency:",
-        f"      group: deploy-${{{{ {rs}.module }}}}-${{{{ {rs}.environment }}}}",
+        f"      group: deploy-${{{{ {module_expression(project)} }}}}-${{{{ {environment} }}}}",
         *concurrency_policy(project, "deploy"),
         f"    uses: {PIPELINES}/.github/workflows/deploy.yml@{ref}",
         "    with:",
-        f"      module: ${{{{ {rs}.module }}}}",
-        f"      tag: ${{{{ fromJSON({rs}.releases)[{rs}.module] }}}}",
-        f"      environment: ${{{{ {rs}.environment }}}}",
-        f"      code_dir: ${{{{ {rs}.code_dir }}}}",
-        f"      infra_dir: ${{{{ {rs}.infra_dir }}}}",
+        f"      environment: ${{{{ {environment} }}}}",
     ]
-    if project["promote"] is not None:
-        lines += ["      require_promoted: ${{ !inputs.force }}", "      promote_enabled: true"]
     if default_environment(project) != DEFAULT_ENVIRONMENTS[0]:
         lines.append(f"      default_environment: {default_environment(project)}")
+    if project["promote"] is not None:
+        lines += ["      require_promoted: ${{ !inputs.force }}", "      promote_enabled: true"]
     lines += runner_inputs(project)
     lines += [
         "    secrets:",
         f"      WARD_KEY: ${{{{ secrets.{project['secrets'][0]} }}}}",
+        f"      WARD_KEY_RESTRICTED: ${{{{ secrets.{project['secrets'][1]} }}}}",
     ]
-    lines.append(f"      WARD_KEY_RESTRICTED: ${{{{ secrets.{project['secrets'][1]} }}}}")
     return lines
 
 
 def render_deploy(project, ref):
     default = default_environment(project)
     lines = [HEADER, "name: deploy"]
-    lines.append(RUN_NAME.format(default=default))
+    lines.append(f"run-name: ${{{{ format('{{0}} · {{1}}', {environment_expression(project)}, github.ref_name) }}}}")
     lines += [
         "on:",
         "  push:",
@@ -678,7 +654,6 @@ def render_deploy(project, ref):
             "        type: boolean",
         ]
     lines += ["permissions:", "  contents: read", "  id-token: write", "  deployments: write", "  actions: write", "jobs:"]
-    lines += conform_job(project, ref) + releases_job(project, ref)
     lines += deploy_job(project, ref)
     return lines
 

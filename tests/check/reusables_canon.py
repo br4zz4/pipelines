@@ -7,7 +7,7 @@ JOB_OF = {
     "infra": {"validate": "validate", "plan": "plan"},
     "warm": {"deps": "warm"},
     "build": {"reuse-code": "reuse", "reuse-infra": "reuse", "image": "build", "release": "release"},
-    "deploy": {job: job for job in ("preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify")},
+    "deploy": {job: job for job in ("prepare", "ship", "record")},
     "promote": {"regression": "regression", "e2e": "e2e", "promote": "promote", "notify": "notify"},
 }
 INPUT = "      runners:\n        description: Runner label by job as a JSON object\n        required: false\n        type: string\n        default: '{}'\n"

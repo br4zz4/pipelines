@@ -240,13 +240,17 @@ def check_workflow(path):
         for dependency in sorted(set(NEEDS_REF.findall(json.dumps(job)))):
             if dependency not in needs:
                 fail(where, f"`needs.{dependency}` is not a dependency of the job")
+        runs_hooks = any(
+            str(step.get("uses", "")).startswith((f"{INTERNAL}actions/step@", f"{INTERNAL}actions/together@"))
+            for step in job.get("steps") or []
+        )
         step_keys = {}
         for step in job.get("steps") or []:
             uses = step.get("uses") or ""
             if not uses:
                 continue
             check_uses(where, uses, set((step.get("with") or {}).keys()))
-            if uses.startswith("actions/checkout@") and os.path.basename(path).removesuffix(".yml") in SUBMODULE_NAMES:
+            if uses.startswith("actions/checkout@") and runs_hooks and os.path.basename(path).removesuffix(".yml") in SUBMODULE_NAMES:
                 if (step.get("with") or {}).get("submodules") != "recursive":
                     fail(where, "checkout step must set `submodules: recursive`")
             if step.get("id") and f"/actions/" in uses and uses.startswith(INTERNAL):
@@ -267,6 +271,7 @@ def check_workflow(path):
 PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'staging'}}"
 RESTRICTED_GUARD = re.compile(r"\$\{\{inputs\.environment=='production'&&secrets\.[A-Za-z_][A-Za-z0-9_]*_RESTRICTED\|\|''\}\}")
 RESTRICTED_FILE = "deploy.yml"
+NO_CREDENTIAL_JOBS = {("deploy.yml", "record")}
 
 
 def strings(node):
@@ -327,7 +332,7 @@ JOB_OF = {
     "infra.yml": {"validate": "validate", "plan": "plan"},
     "warm.yml": {"deps": "warm"},
     "build.yml": {"reuse-code": "reuse", "reuse-infra": "reuse", "image": "build", "release": "release"},
-    "deploy.yml": {job: job for job in ("preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify")},
+    "deploy.yml": {job: job for job in ("prepare", "ship", "record")},
     "promote.yml": {job: job for job in ("regression", "e2e", "promote", "notify")},
 }
 CANONICAL_RUNNER = "${{{{fromJSON(inputs.runners).{key}||fromJSON(inputs.runners)['*']||'ubuntu-24.04'}}}}"
@@ -428,6 +433,8 @@ def standard_problems(path):
         if "matrix" in (job.get("strategy") or {}):
             problems.append(f"{where}: `strategy.matrix` is not allowed")
         problems += restricted_job_problems(where, job)
+        if (origin, job_id) in NO_CREDENTIAL_JOBS:
+            problems += credential_problems(where, job)
         for index, step in enumerate(job.get("steps") or [], 1):
             label = step.get("name")
             if not label:
@@ -443,17 +450,24 @@ def standard_problems(path):
     return problems
 
 
+def credential_problems(where, job):
+    """A job whose token can write and that runs project code leaves no credential in the checkout."""
+    found = []
+    for step in job.get("steps") or []:
+        if str(step.get("uses", "")).startswith("actions/checkout@"):
+            persist = (step.get("with") or {}).get("persist-credentials")
+            if persist is not False and str(persist).lower() != "false":
+                found.append(f"{where}: checkout step must set `persist-credentials: false`")
+    return found
+
+
 def promote_problems(origin, jobs):
     problems = []
     for job_id, job in jobs.items():
         where = f"{origin}#{job_id}"
         if job_id in PROMOTE_UNTRUSTED_JOBS and any(token in json.dumps(job) for token in PROMOTE_FORBIDDEN):
             problems.append(f"{where}: job must not use GH_PIPELINES_TOKEN or secrets.ci.common")
-        for step in job.get("steps") or []:
-            if str(step.get("uses", "")).startswith("actions/checkout@"):
-                persist = (step.get("with") or {}).get("persist-credentials")
-                if persist is not False and str(persist).lower() != "false":
-                    problems.append(f"{where}: checkout step must set `persist-credentials: false`")
+        problems += credential_problems(where, job)
     return problems
 
 

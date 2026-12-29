@@ -138,7 +138,7 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
         "pr.yml": ["conform", "detect"] + [f"{m}-{part}" for m in names for part in ("changes", "code", "infra")] + ["gate"],
         "main.yml": ["conform", "detect"] + [f"warm-{m}" for m in warm_names] + ["split", "check-main"],
         "build.yml": ["conform", "target", "build"],
-        "deploy.yml": ["conform", "release-start", "deploy"],
+        "deploy.yml": ["deploy"],
     }
     for name in expected_ids:
         ids = list(job_map(name).keys())
@@ -220,11 +220,9 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
     for name in ("pr.yml", "main.yml"):
         if need_set(job_map(name)["detect"]):
             fail(f"{name}: detect has needs {sorted(need_set(job_map(name)['detect']))}")
-    if need_set(job_map("deploy.yml")["release-start"]):
-        fail(f"deploy.yml: release-start has needs {sorted(need_set(job_map('deploy.yml')['release-start']))}")
     deploy_job = job_map("deploy.yml")["deploy"]
-    if need_set(deploy_job) != {"conform", "release-start"}:
-        fail(f"deploy.yml: job deploy needs {sorted(need_set(deploy_job))} != ['conform', 'release-start']")
+    if need_set(deploy_job):
+        fail(f"deploy.yml: job deploy has needs {sorted(need_set(deploy_job))}")
     if "services" in (deploy_job.get("with") or {}):
         fail("deploy.yml: job deploy passes services")
     for job_id, job in job_map("deploy.yml").items():
@@ -477,14 +475,15 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
         fail("deploy.yml: permissions without actions: write")
     if "rollback" in deploy:
         fail("deploy.yml: still mentions rollback")
-    start = job_map("deploy.yml")["release-start"]
-    if not {"code_dir", "infra_dir"} <= set(start.get("outputs") or {}):
-        fail(f"deploy.yml: release-start outputs {sorted(start.get('outputs') or {})}")
-    for key in ("code_dir", "infra_dir"):
-        if (deploy_job.get("with") or {}).get(key) != f"${{{{ needs.release-start.outputs.{key} }}}}":
-            fail(f"deploy.yml: deploy with {key} {(deploy_job.get('with') or {}).get(key)!r}")
+    module = " || ".join([f"startsWith(github.ref_name, '{m}.') && '{m}'" for m in names] + ["'unknown'"])
+    environment = "github.event_name == 'push' && 'staging' || inputs.environment || 'staging'"
+    if (deploy_job.get("with") or {}).get("environment") != f"${{{{ {environment} }}}}":
+        fail(f"deploy.yml: deploy with environment {(deploy_job.get('with') or {}).get('environment')!r}")
+    for key in ("module", "tag", "code_dir", "infra_dir"):
+        if key in (deploy_job.get("with") or {}):
+            fail(f"deploy.yml: deploy passes {key}")
     deploy_concurrency = deploy_job.get("concurrency") or {}
-    want_deploy_concurrency = {"group": "deploy-${{ needs.release-start.outputs.module }}-${{ needs.release-start.outputs.environment }}"}
+    want_deploy_concurrency = {"group": f"deploy-${{{{ {module} }}}}-${{{{ {environment} }}}}"}
     want_deploy_concurrency.update({"cancel-in-progress": True} if "deploy" in cancel else {"cancel-in-progress": False, "queue": "max"})
     if deploy_concurrency != want_deploy_concurrency:
         fail(f"deploy.yml: deploy concurrency {deploy_concurrency!r} != {want_deploy_concurrency!r}")

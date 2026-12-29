@@ -47,15 +47,34 @@ else
   fail "four-modules satisfies every generated-workflow property"
 fi
 
-echo "# build and deploy do not depend on the modules"
+echo "# build and deploy depend only on the module names"
 "${PY}" "${RENDER}" --root "${FIXTURES}/single-module" --out "${WORK}/single" >/dev/null 2>&1 || true
+mkdir -p "${WORK}/same-names/.github"
+printf '{"modules": {"core": {}, "engine": {}, "events": {}, "gateway": {}}}\n' > "${WORK}/same-names/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/same-names" --out "${WORK}/same-names-out" >/dev/null 2>&1 || true
 for f in build.yml deploy.yml; do
-  if cmp -s "${WORK}/four/${f}" "${WORK}/single/${f}"; then
-    pass "${f} is byte-identical across different module registries"
+  if cmp -s "${WORK}/four/${f}" "${WORK}/same-names-out/${f}"; then
+    pass "${f} is byte-identical between registries with the same module names"
   else
-    fail "${f} is byte-identical across different module registries"
+    fail "${f} is byte-identical between registries with the same module names"
   fi
 done
+mkdir -p "${WORK}/dots/.github"
+printf '{"modules": {"core_api": {}, "core": {}}}\n' > "${WORK}/dots/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/dots" --out "${WORK}/dots-out" >/dev/null 2>&1 || true
+if "${PY}" -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import render
+project = render.load_project(sys.argv[2])
+text = render.module_expression(project)
+want = "startsWith(github.ref_name, \x27core.\x27) && \x27core\x27 || startsWith(github.ref_name, \x27core_api.\x27) && \x27core_api\x27 || \x27unknown\x27"
+build = render.module_expression(project, "build/")
+sys.exit(0 if text == want and "\x27build/core.\x27" in build else 1)' "${ROOT}/actions/conform" "${WORK}/dots"; then
+  pass "the module expression keeps core and core_api apart and ends in unknown"
+else
+  fail "the module expression keeps core and core_api apart and ends in unknown"
+fi
 if ! grep -q 'services/events' "${WORK}/four/deploy.yml" "${WORK}/four/build.yml"; then
   pass "custom code.dir never reaches build.yml and deploy.yml"
 else
@@ -81,10 +100,10 @@ if awk '/^  build:$/{b=1} b&&/cancel-in-progress:/{print $2; getline; print $0; 
 else
   fail "build.yml build job has cancel-in-progress: false and queue: max"
 fi
-if grep -q 'code_dir: ${{ needs.release-start.outputs.code_dir }}' "${WORK}/four/deploy.yml"; then
-  pass "deploy.yml gets code_dir from release-start"
+if ! grep -qE 'code_dir|infra_dir|module:' "${WORK}/four/deploy.yml"; then
+  pass "deploy.yml passes no module nor directory"
 else
-  fail "deploy.yml gets code_dir from release-start"
+  fail "deploy.yml passes no module nor directory"
 fi
 
 echo "# determinism"
@@ -249,7 +268,7 @@ if [ -s "${WORK}/beta-refs" ] && ! grep -v '@v1-beta$' "${WORK}/beta-refs" | gre
 else
   fail "--ref v1-beta rewrites every br4zz4/pipelines reference: $(sort -u "${WORK}/beta-refs" | tr '\n' ' ')"
 fi
-for part in actions/conform actions/detect actions/split actions/target actions/releases actions/gate .github/workflows/code.yml .github/workflows/infra.yml .github/workflows/build.yml .github/workflows/deploy.yml; do
+for part in actions/conform actions/detect actions/split actions/target actions/gate .github/workflows/code.yml .github/workflows/infra.yml .github/workflows/build.yml .github/workflows/deploy.yml; do
   if grep -q "br4zz4/pipelines/${part}@v1-beta" "${WORK}/beta-refs"; then
     pass "--ref v1-beta reaches ${part}"
   else
@@ -1050,7 +1069,7 @@ check "deploy.yml has no runner_production and no environment term in runs-on" \
   sh -c '[ "$(grep -c "runner_production" "$1")" -eq 0 ] && [ "$(grep "runs-on:" "$1" | grep -c "inputs.environment")" -eq 0 ]' sh "${WORKFLOWS}/deploy.yml"
 
 echo "# runners by job: removed, unknown and invalid keys"
-ALLOWED="*, conform, detect, changes, gate, split, target, warm, reuse, lint, audit, test, validate, plan, build, release, preflight, apply, deployment, migrate, rollout, verify, record, notify, regression, e2e, promote"
+ALLOWED="*, conform, detect, changes, gate, split, target, warm, reuse, lint, audit, test, validate, plan, build, release, preflight, apply, deployment, migrate, rollout, verify, record, notify, prepare, ship, regression, e2e, promote"
 for key in small mid large nano production fallback; do
   status=0
   "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-removed-${key}" --out "${WORK}/inv-removed-${key}" >/dev/null 2>"${WORK}/err-removed-${key}" || status=$?
