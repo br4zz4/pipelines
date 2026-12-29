@@ -141,6 +141,18 @@ if expect_ok "target ok"; then
 fi
 
 setup
+run_target "${TAG}"
+if expect_ok "target infra_dir default"; then
+  out_have "target: infra_dir defaults to the module infra dir" "infra_dir=modules/core/infra"
+fi
+
+setup
+run_target "${TAG}" workflow_run '{"core":{"code":"modules/core/code","infra":"deploy/core","services":"postgres"}}'
+if expect_ok "target infra_dir declared"; then
+  out_have "target: infra_dir comes from the module infra" "infra_dir=deploy/core"
+fi
+
+setup
 run_target "${TAG}" workflow_dispatch
 if expect_ok "target dispatch"; then
   out_have "target dispatch: tag" "tag=${TAG}"

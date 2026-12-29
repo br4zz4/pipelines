@@ -937,134 +937,6 @@ print("environment=" + str((s.get("with") or {}).get("environment")))' "${DEPLOY
   case "${got}" in *"environment=\${{ inputs.require_promoted && 'promoted' || 'staging' }}"*) ok "deploy staging record uses promoted when require_promoted";; *) ko "deploy staging record uses promoted when require_promoted: '${got}'";; esac
 }
 
-NOTIFY="${ROOT}/actions/notify/notify.sh"
-
-mkcurl() {
-  c="$(new_dir "${1}")"
-  cat > "${c}/curl" <<'CURL'
-#!/bin/sh
-echo x >> "${CURL_LOG_DIR}/count"
-printf '%s\n' "$@" > "${CURL_LOG_DIR}/args"
-exit "${CURL_EXIT:-0}"
-CURL
-  chmod 755 "${c}/curl"
-  echo "${c}"
-}
-
-run_notify() {
-  ndir="${1}"
-  shift
-  mkdir -p "${ndir}/logs"
-  : > "${ndir}/summary"
-  status=0
-  env -u STATUS -u KIND -u NOTIFY_WEBHOOK_URL -u APP_URL CURL_LOG_DIR="${ndir}/logs" PATH="${ndir}/bin:${PATH}" \
-    ENVIRONMENT="staging" MODULE="api" TAG_INPUT="api-v1.2.3" \
-    RUN_URL="https://github.com/acme/app/actions/runs/1" \
-    GITHUB_STEP_SUMMARY="${ndir}/summary" \
-    "$@" sh "${NOTIFY}" >"${ndir}/out" 2>"${ndir}/err" || status=$?
-  echo "${status}" > "${ndir}/status"
-}
-
-notify_status_case() {
-  label="${1}"
-  status_value="${2}"
-  marker="${3}"
-  # arrange
-  n="$(new_dir "notify-${label}")"
-  mv "$(mkcurl "notify-${label}-bin")" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=${status_value}"
-  # assert
-  check_status "notify ${label} exit" "$(cat "${n}/status")" 0
-  for f in out summary; do
-    check_has "notify ${label} ${f} module" "${n}/${f}" "api"
-    check_has "notify ${label} ${f} tag" "${n}/${f}" "api-v1.2.3"
-    check_has "notify ${label} ${f} environment" "${n}/${f}" "staging"
-    check_has "notify ${label} ${f} marker" "${n}/${f}" "${marker}"
-  done
-  if [ ! -e "${n}/logs/count" ]; then ok "notify ${label} no webhook skips curl"; else ko "notify ${label} called curl without webhook"; fi
-}
-
-notify_annotation_case() {
-  label="${1}"
-  status_value="${2}"
-  level="${3}"
-  other="${4}"
-  # arrange
-  n="$(new_dir "notify-ann-${label}")"
-  mv "$(mkcurl "notify-ann-${label}-bin")" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=${status_value}" DETAIL=boom
-  # assert
-  check_status "notify annotation ${label} exit" "$(cat "${n}/status")" 0
-  check_has "notify annotation ${label} level and title" "${n}/out" "::${level} title=deploy api staging::"
-  check_lacks "notify annotation ${label} not ${other}" "${n}/out" "::${other} title="
-  ann="$(grep "^::${level} title=" "${n}/out" || true)"
-  msg="$(grep -v '^::' "${n}/out" | head -n 1)"
-  if [ -n "${msg}" ] && [ "${ann}" = "::${level} title=deploy api staging::${msg}" ]; then ok "notify annotation ${label} carries the message"; else ko "notify annotation ${label} message: '${ann}' vs '${msg}'"; fi
-  check_has "notify annotation ${label} message has status" "${n}/out" "${status_value}"
-  check_has "notify annotation ${label} message has detail" "${n}/out" "(boom)"
-}
-
-notify_distinct_markers() {
-  # arrange
-  n="$(new_dir notify-markers)"
-  mv "$(mkcurl notify-markers-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=ok"
-  # assert
-  check_lacks "notify ok has no failed marker" "${n}/out" "❌"
-  check_lacks "notify ok has no rollback marker" "${n}/out" "↩️"
-  run_notify "${n}" "STATUS=failed"
-  check_lacks "notify failed has no ok marker" "${n}/out" "✅"
-  check_lacks "notify failed has no rollback marker" "${n}/out" "↩️"
-  run_notify "${n}" "STATUS=rolled back"
-  check_has "notify rolled back text" "${n}/out" "rolled back"
-  check_lacks "notify rolled back has no ok marker" "${n}/out" "✅"
-  check_lacks "notify rolled back has no failed marker" "${n}/out" "❌"
-}
-
-notify_invalid_status() {
-  # arrange
-  n="$(new_dir notify-bad)"
-  mv "$(mkcurl notify-bad-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=weird"
-  # assert
-  check_status "notify invalid status exit" "$(cat "${n}/status")" 1
-  n2="$(new_dir notify-nostatus)"
-  mv "$(mkcurl notify-nostatus-bin)" "${n2}/bin"
-  run_notify "${n2}"
-  check_status "notify missing status exit" "$(cat "${n2}/status")" 1
-}
-
-notify_webhook() {
-  # arrange
-  n="$(new_dir notify-hook)"
-  mv "$(mkcurl notify-hook-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" STATUS=failed NOTIFY_WEBHOOK_URL=https://hooks.example.com/x
-  # assert
-  check_status "notify webhook exit" "$(cat "${n}/status")" 0
-  check_has "notify webhook url" "${n}/logs/args" "https://hooks.example.com/x"
-  check_has "notify webhook POST" "${n}/logs/args" "POST"
-  check_has "notify webhook json key" "${n}/logs/args" '"text"'
-  check_has "notify webhook message module" "${n}/logs/args" "api"
-  check_has "notify webhook message tag" "${n}/logs/args" "api-v1.2.3"
-  check_has "notify webhook message marker" "${n}/logs/args" "❌"
-}
-
-notify_webhook_failure() {
-  # arrange
-  n="$(new_dir notify-hookfail)"
-  mv "$(mkcurl notify-hookfail-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" STATUS=ok NOTIFY_WEBHOOK_URL=https://hooks.example.com/x CURL_EXIT=22
-  # assert
-  check_status "notify webhook failure still exits 0" "$(cat "${n}/status")" 0
-  cat "${n}/out" "${n}/err" > "${n}/both"
-  check_has "notify webhook failure warns" "${n}/both" "::warning::"
-}
 
 DEPLOY_WORKFLOW="${ROOT}/.github/workflows/deploy.yml"
 
@@ -1182,7 +1054,7 @@ else:
 }
 
 hook_optional_missing_skips() {
-  for s in migrate rollout; do
+  for s in migrate rollout notify; do
     # arrange
     m="$(mkmodule "hook-optional-none-${s}")"
     # act
@@ -1236,7 +1108,7 @@ hook_deps_missing_everything() {
 }
 
 hook_optional_present_runs() {
-  for s in migrate rollout; do
+  for s in migrate rollout notify; do
     for mode in 755 644; do
       # arrange
       m="$(mkmodule "hook-optional-run-${s}-${mode}")"
@@ -1255,7 +1127,7 @@ hook_optional_present_runs() {
 }
 
 hook_optional_propagates_exit() {
-  for s in migrate rollout; do
+  for s in migrate rollout notify; do
     # arrange
     m="$(mkmodule "hook-optional-fail-${s}")"
     printf '#!/bin/sh\nexit 7\n' > "${m}/ci/deploy/${s}.sh"
@@ -1266,6 +1138,146 @@ hook_optional_propagates_exit() {
     # assert
     check_status "hook ${s} propagates exit" "${status}" 7
   done
+}
+
+NOTIFY_ENV_DUMP='#!/bin/sh
+{
+  echo "DEPLOY_RESULT=${DEPLOY_RESULT-unset}"
+  echo "TAG=${TAG-unset}"
+  echo "ENVIRONMENT=${ENVIRONMENT-unset}"
+  echo "RUN_URL=${RUN_URL-unset}"
+  echo "RELEASE_URL=${RELEASE_URL-unset}"
+} > "${NOTIFY_DUMP}"
+'
+
+hook_notify_without_script_skips() {
+  # arrange
+  m="$(mkmodule hook-notify-none)"
+  # act
+  status=0
+  (cd "${m}" && env STEP=notify sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook notify without script exits 0" "${status}" 0
+  cat "${WORK}/out" "${WORK}/err" > "${WORK}/both"
+  check_has "hook notify without script says skipping" "${WORK}/both" "no ci/deploy/notify.sh in ${m}: skipping (optional hook)"
+  check_lacks "hook notify without script is not an error" "${WORK}/both" "::error::"
+  check_lacks "hook notify is a known step" "${WORK}/both" "unknown step"
+}
+
+hook_notify_script_receives_deploy_env() {
+  # arrange
+  m="$(mkmodule hook-notify-env)"
+  printf '%s' "${NOTIFY_ENV_DUMP}" > "${m}/ci/deploy/notify.sh"
+  # act
+  status=0
+  (cd "${m}" && env STEP=notify NOTIFY_DUMP="${WORK}/notify-dump" DEPLOY_RESULT=failure TAG=api-v1.2.3 ENVIRONMENT=staging RUN_URL=https://github.com/acme/app/actions/runs/1 RELEASE_URL=https://github.com/acme/app/releases/tag/api-v1.2.3 sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook notify with script exits 0" "${status}" 0
+  check_has "hook notify announces the script" "${WORK}/out" "== ci/deploy/notify.sh"
+  check_has "hook notify script gets DEPLOY_RESULT" "${WORK}/notify-dump" "DEPLOY_RESULT=failure"
+  check_has "hook notify script gets TAG" "${WORK}/notify-dump" "TAG=api-v1.2.3"
+  check_has "hook notify script gets ENVIRONMENT" "${WORK}/notify-dump" "ENVIRONMENT=staging"
+  check_has "hook notify script gets RUN_URL" "${WORK}/notify-dump" "RUN_URL=https://github.com/acme/app/actions/runs/1"
+  check_has "hook notify script gets RELEASE_URL" "${WORK}/notify-dump" "RELEASE_URL=https://github.com/acme/app/releases/tag/api-v1.2.3"
+}
+
+notify_job_dump() {
+  PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+j = d["jobs"]["notify"]
+print("job_env_keys=" + ",".join(sorted((j.get("env") or {}).keys())))
+for k, v in sorted((j.get("env") or {}).items()):
+    print("env_" + k + "=" + str(v))
+uses = [str(s.get("uses")) for s in j["steps"] if s.get("uses")]
+print("uses=" + ",".join(uses))
+for s in j["steps"]:
+    if "actions/step@" in str(s.get("uses")):
+        print("step_found=1")
+        for k, v in sorted((s.get("with") or {}).items()):
+            print("with_" + k + "=" + str(v))
+        for k, v in sorted((s.get("env") or {}).items()):
+            print("step_env_" + k + "=" + str(v))
+    if "actions/checkout" in str(s.get("uses")):
+        for k, v in sorted((s.get("with") or {}).items()):
+            print("checkout_" + k + "=" + str(v))' "${1}" > "${2}" 2>/dev/null || true
+}
+
+deploy_notify_runs_the_hook() {
+  # arrange
+  f="${WORK}/deploy-notify"
+  # act
+  notify_job_dump "${DEPLOY_WORKFLOW}" "${f}"
+  # assert
+  check_has "deploy notify runs actions/step" "${f}" "step_found=1"
+  check_lacks "deploy notify no longer uses actions/notify" "${f}" "actions/notify@"
+  check_lacks "deploy workflow never references actions/notify" "${DEPLOY_WORKFLOW}" "actions/notify"
+  check_has "deploy notify side" "${f}" "with_side=infra"
+  check_has "deploy notify dir" "${f}" "with_dir=\${{ inputs.infra_dir }}"
+  check_has "deploy notify step" "${f}" "with_step=notify"
+  check_has "deploy notify environment" "${f}" "with_environment=\${{ inputs.environment }}"
+  check_has "deploy notify module" "${f}" "with_module=\${{ inputs.module }}"
+  check_has "deploy notify tag" "${f}" "with_tag=\${{ inputs.tag }}"
+  check_has "deploy notify checks out the tag" "${f}" "checkout_ref=\${{ inputs.tag }}"
+  check_has "deploy notify checkout has submodules" "${f}" "checkout_submodules=recursive"
+}
+
+deploy_notify_env() {
+  # arrange
+  f="${WORK}/deploy-notify-env"
+  # act
+  notify_job_dump "${DEPLOY_WORKFLOW}" "${f}"
+  # assert
+  check_has "deploy notify DEPLOY_RESULT only success when verify succeeded" "${f}" "env_DEPLOY_RESULT=\${{ needs.verify.result == 'success' && 'success' || 'failure' }}"
+  check_has "deploy notify RUN_URL" "${f}" "actions/runs/\${{ github.run_id }}"
+  check_has "deploy notify RELEASE_URL" "${f}" "env_RELEASE_URL=\${{ needs.verify.outputs.release_url }}"
+  check_has "deploy notify NOTIFY_STATUS from outcome" "${f}" "env_NOTIFY_STATUS=\${{ steps.outcome.outputs.status }}"
+  check_has "deploy notify NOTIFY_DETAIL from outcome" "${f}" "env_NOTIFY_DETAIL=\${{ steps.outcome.outputs.detail }}"
+  check_has "deploy notify NOTIFY_KIND" "${f}" "env_NOTIFY_KIND=deploy"
+}
+
+promote_notify_runs_the_hook() {
+  # arrange
+  f="${WORK}/promote-notify"
+  # act
+  notify_job_dump "${PROMOTE_WORKFLOW}" "${f}"
+  # assert
+  check_has "promote notify runs actions/step" "${f}" "step_found=1"
+  check_lacks "promote workflow never references actions/notify" "${PROMOTE_WORKFLOW}" "actions/notify"
+  check_has "promote notify side" "${f}" "with_side=infra"
+  check_has "promote notify dir" "${f}" "with_dir=\${{ inputs.infra_dir }}"
+  check_has "promote notify step" "${f}" "with_step=notify"
+  check_has "promote notify module" "${f}" "with_module=\${{ inputs.module }}"
+  check_has "promote notify tag" "${f}" "with_tag=\${{ inputs.tag }}"
+  check_has "promote notify checks out the tag" "${f}" "checkout_ref=\${{ inputs.tag }}"
+  check_has "promote notify checkout has submodules" "${f}" "checkout_submodules=recursive"
+}
+
+promote_notify_env() {
+  # arrange
+  f="${WORK}/promote-notify-env"
+  # act
+  notify_job_dump "${PROMOTE_WORKFLOW}" "${f}"
+  # assert
+  check_has "promote notify NOTIFY_KIND" "${f}" "env_NOTIFY_KIND=promote"
+  check_has "promote notify NOTIFY_STATUS is the outcome or failed" "${f}" "env_NOTIFY_STATUS=\${{ needs.promote.outputs.outcome != '' && needs.promote.outputs.outcome || 'failed' }}"
+  check_has "promote notify DEPLOY_RESULT success only when promoted" "${f}" "env_DEPLOY_RESULT=\${{ needs.promote.outputs.outcome == 'promoted' && 'success' || 'failure' }}"
+  check_has "promote notify RUN_URL" "${f}" "actions/runs/\${{ github.run_id }}"
+  check_has "promote notify RELEASE_URL" "${f}" "env_RELEASE_URL=\${{ inputs.release_url }}"
+}
+
+promote_declares_infra_dir() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+i = d[True]["workflow_call"]["inputs"].get("infra_dir") or {}
+print("infra_dir_type=" + str(i.get("type")))
+print("infra_dir_required=" + str(i.get("required")))'
+  # act
+  got="$(yaml_eval "${expr}" "${PROMOTE_WORKFLOW}")"
+  printf '%s\n' "${got}" > "${WORK}/promote-infra-dir"
+  # assert
+  check_has "promote declares the infra_dir input" "${WORK}/promote-infra-dir" "infra_dir_type=string"
+  check_has "promote infra_dir is required" "${WORK}/promote-infra-dir" "infra_dir_required=True"
 }
 
 hook_deploy_mandatory_still_fail() {
@@ -1512,16 +1524,6 @@ deploy_outcome() {
   deploy_outcome_case "skipped verify" skipped "" core.2 "" failed "" "" false
   deploy_outcome_case "rollback failure" failure core.2 core.1 "" failed "rollback of core.2 failed" "" false
   deploy_outcome_case "rollback failure ignores expected" failure core.2 core.1 "" failed "rollback of core.2 failed" "" true
-  # arrange
-  PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-for s in d["jobs"]["notify"]["steps"]:
-    if s.get("uses", "").startswith("br4zz4/pipelines/actions/notify@"):
-        print("status=" + str(s["with"].get("status")))
-        print("detail=" + str(s["with"].get("detail")))' "${DEPLOY_WORKFLOW}" > "${WORK}/notify-with" 2>/dev/null || true
-  # assert
-  check_has "deploy notify uses outcome status" "${WORK}/notify-with" "status=\${{ steps.outcome.outputs.status }}"
-  check_has "deploy notify uses outcome detail" "${WORK}/notify-with" "detail=\${{ steps.outcome.outputs.detail }}"
 }
 
 deploy_apply_gating() {
@@ -2295,187 +2297,6 @@ GH
   check_lacks "resolve does not ask for page 2 once found" "${t}/calls" "&page=2"
 }
 
-NOTIFY_ACTION="${ROOT}/actions/notify/action.yml"
-
-notify_detail_in_message_and_summary() {
-  # arrange
-  n="$(new_dir notify-detail)"
-  mv "$(mkcurl notify-detail-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=failed" "DETAIL=rolling back to api-v1.2.2"
-  # assert
-  check_status "notify detail exit" "$(cat "${n}/status")" 0
-  check_has "notify detail in message" "${n}/out" "failed (rolling back to api-v1.2.2)"
-  check_has "notify detail in summary" "${n}/summary" "failed (rolling back to api-v1.2.2)"
-}
-
-notify_without_detail_is_unchanged() {
-  # arrange
-  n="$(new_dir notify-nodetail)"
-  mv "$(mkcurl notify-nodetail-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=failed"
-  # assert
-  check_status "notify without detail exit" "$(cat "${n}/status")" 0
-  check_has "notify without detail message" "${n}/out" "-> staging: failed. https://github.com/acme/app/actions/runs/1"
-  check_lacks "notify without detail message has no parens" "${n}/out" "("
-  check_has "notify without detail summary" "${n}/summary" "failed — [run]"
-  check_lacks "notify without detail summary has no detail" "${n}/summary" "failed ("
-}
-
-notify_action_declares_detail() {
-  # arrange
-  got="$(python3 -I -c 'import sys, yaml
-a = yaml.safe_load(open(sys.argv[1]))
-i = a["inputs"].get("detail")
-print("MISSING" if i is None else "required=" + str(i.get("required", False)))
-print("env=" + str(a["runs"]["steps"][0]["env"].get("DETAIL")))' "${NOTIFY_ACTION}" 2>/dev/null)"
-  # assert
-  case "${got}" in *"required=False"*) ok "notify action declares detail as optional";; *) ko "notify action declares detail as optional: '${got}'";; esac
-  case "${got}" in *'env=${{ inputs.detail }}'*) ok "notify action passes detail to DETAIL";; *) ko "notify action passes detail to DETAIL: '${got}'";; esac
-}
-
-notify_kind_case() {
-  label="${1}"
-  status_value="${2}"
-  marker="${3}"
-  kind_value="${4}"
-  expected="${5}"
-  # arrange
-  n="$(new_dir "notify-kind-${label}")"
-  mv "$(mkcurl "notify-kind-${label}-bin")" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=${status_value}" ${kind_value:+KIND="${kind_value}"}
-  # assert
-  check_status "notify kind ${label} exit" "$(cat "${n}/status")" 0
-  check_has "notify kind ${label} message" "${n}/out" "${expected}"
-  check_has "notify kind ${label} summary heading" "${n}/summary" "${expected%: *}"
-  for f in out summary; do
-    check_has "notify kind ${label} ${f} marker" "${n}/${f}" "${marker}"
-  done
-}
-
-notify_promote_markers_distinct() {
-  # arrange
-  n="$(new_dir notify-promote-markers)"
-  mv "$(mkcurl notify-promote-markers-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=promoted" KIND=promote
-  # assert
-  check_lacks "notify promoted has no superseded marker" "${n}/out" "⏭️"
-  check_lacks "notify promoted has no capped marker" "${n}/out" "⛔"
-  check_lacks "notify promoted has no failed marker" "${n}/out" "❌"
-  run_notify "${n}" "STATUS=superseded" KIND=promote
-  check_lacks "notify superseded has no promoted marker" "${n}/out" "🚀"
-  check_lacks "notify superseded has no capped marker" "${n}/out" "⛔"
-  run_notify "${n}" "STATUS=capped" KIND=promote
-  check_lacks "notify capped has no promoted marker" "${n}/out" "🚀"
-  check_lacks "notify capped has no superseded marker" "${n}/out" "⏭️"
-}
-
-notify_kind_defaults_to_deploy() {
-  # arrange
-  n="$(new_dir notify-kind-default)"
-  mv "$(mkcurl notify-kind-default-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=ok"
-  # assert
-  check_has "notify without kind says deploy" "${n}/out" "deploy api api-v1.2.3 -> staging: ok"
-  check_lacks "notify without kind does not say promote" "${n}/out" "promote api"
-}
-
-notify_invalid_status_with_promote_kind() {
-  # arrange
-  n="$(new_dir notify-kind-bad)"
-  mv "$(mkcurl notify-kind-bad-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=weird" KIND=promote
-  # assert
-  check_status "notify invalid status still fails with kind promote" "$(cat "${n}/status")" 1
-}
-
-notify_promote_annotation_levels() {
-  # arrange
-  n="$(new_dir notify-kind-annot)"
-  mv "$(mkcurl notify-kind-annot-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=failed" KIND=promote
-  # assert
-  check_has "notify promote failed is an error" "${n}/out" "::error title=promote api staging::"
-  run_notify "${n}" "STATUS=promoted" KIND=promote
-  check_has "notify promoted is a notice" "${n}/out" "::notice title=promote api staging::"
-  check_lacks "notify promoted is not an error" "${n}/out" "::error"
-}
-
-notify_triage_case() {
-  label="${1}"
-  status_value="${2}"
-  marker="${3}"
-  level="${4}"
-  # arrange
-  n="$(new_dir "notify-triage-${label}")"
-  mv "$(mkcurl "notify-triage-${label}-bin")" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=${status_value}" KIND=triage ENVIRONMENT=issue TAG_INPUT="#12"
-  # assert
-  check_status "notify triage ${label} exit" "$(cat "${n}/status")" 0
-  check_has "notify triage ${label} message" "${n}/out" "${marker} triage api #12 -> issue: ${status_value}"
-  check_has "notify triage ${label} summary" "${n}/summary" "${marker} triage api #12 -> issue"
-  check_has "notify triage ${label} level" "${n}/out" "::${level} title=triage api issue::"
-}
-
-notify_triage_markers_distinct() {
-  # arrange
-  n="$(new_dir notify-triage-markers)"
-  mv "$(mkcurl notify-triage-markers-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=opened" KIND=triage ENVIRONMENT=issue TAG_INPUT="#12"
-  # assert
-  check_lacks "notify opened has no gave up marker" "${n}/out" "🏳️"
-  check_lacks "notify opened has no rejected marker" "${n}/out" "🚫"
-  check_lacks "notify opened has no failed marker" "${n}/out" "❌"
-  run_notify "${n}" "STATUS=gave up" KIND=triage ENVIRONMENT=issue TAG_INPUT="#12"
-  check_lacks "notify gave up has no opened marker" "${n}/out" "🔧"
-  check_lacks "notify gave up has no rejected marker" "${n}/out" "🚫"
-  run_notify "${n}" "STATUS=rejected" KIND=triage ENVIRONMENT=issue TAG_INPUT="#12"
-  check_lacks "notify rejected has no opened marker" "${n}/out" "🔧"
-  check_lacks "notify rejected has no gave up marker" "${n}/out" "🏳️"
-}
-
-notify_triage_invalid_status() {
-  # arrange
-  n="$(new_dir notify-triage-bad)"
-  mv "$(mkcurl notify-triage-bad-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=weird" KIND=triage ENVIRONMENT=issue TAG_INPUT="#12"
-  # assert
-  check_status "notify invalid status still fails with kind triage" "$(cat "${n}/status")" 1
-}
-
-notify_triage_failed_is_error() {
-  # arrange
-  n="$(new_dir notify-triage-failed)"
-  mv "$(mkcurl notify-triage-failed-bin)" "${n}/bin"
-  # act
-  run_notify "${n}" "STATUS=failed" KIND=triage ENVIRONMENT=issue TAG_INPUT="#12"
-  # assert
-  check_status "notify triage failed exit" "$(cat "${n}/status")" 0
-  check_has "notify triage failed is an error" "${n}/out" "::error title=triage api issue::"
-}
-
-
-notify_action_declares_kind() {
-  # arrange
-  got="$(python3 -I -c 'import sys, yaml
-a = yaml.safe_load(open(sys.argv[1]))
-i = a["inputs"].get("kind")
-print("MISSING" if i is None else "required=" + str(i.get("required", False)) + " default=" + str(i.get("default")))
-print("env=" + str(a["runs"]["steps"][0]["env"].get("KIND")))' "${NOTIFY_ACTION}" 2>/dev/null)"
-  # assert
-  case "${got}" in *"required=False default=deploy"*) ok "notify action declares kind defaulting to deploy";; *) ko "notify action declares kind defaulting to deploy: '${got}'";; esac
-  case "${got}" in *'env=${{ inputs.kind }}'*) ok "notify action passes kind to KIND";; *) ko "notify action passes kind to KIND: '${got}'";; esac
-}
-
 STAMP="${ROOT}/actions/stamp/stamp.sh"
 STAMP_ACTION="${ROOT}/actions/stamp/action.yml"
 STAMP_REPO="owner/repo"
@@ -3070,7 +2891,7 @@ print("e2e_env=" + str(w.get("environment")))
 p = [s for s in j["promote"]["steps"] if str(s.get("uses", "")).endswith("actions/promote@v5")]
 print("promote_from=" + str((p[0].get("with") or {}).get("from") if p else "missing"))
 print("promote_to=" + str((p[0].get("with") or {}).get("to") if p else "missing"))
-n = [s for s in j["notify"]["steps"] if str(s.get("uses", "")).endswith("actions/notify@v5")]
+n = [s for s in j["notify"]["steps"] if str(s.get("uses", "")).endswith("actions/step@v5")]
 print("notify_env=" + str((n[0].get("with") or {}).get("environment") if n else "missing"))'
   # act
   got="$(yaml_eval "${expr}" "${PROMOTE_WORKFLOW}")"
@@ -3444,8 +3265,15 @@ hook_deps_falls_back_to_lint
 hook_deps_missing_everything
 hook_optional_present_runs
 hook_optional_propagates_exit
+hook_notify_without_script_skips
+hook_notify_script_receives_deploy_env
 hook_deploy_mandatory_still_fail
 hook_rollback_is_unknown
+deploy_notify_runs_the_hook
+deploy_notify_env
+promote_notify_runs_the_hook
+promote_notify_env
+promote_declares_infra_dir
 record_success
 record_production
 record_failure_state
@@ -3458,35 +3286,6 @@ record_action_declares_release_url
 deploy_declares_promote_inputs
 deploy_verify_publishes_release_url
 deploy_staging_record_requires_promoted
-notify_status_case ok ok "✅"
-notify_status_case failed failed "❌"
-notify_status_case rolled-back "rolled back" "↩️"
-notify_distinct_markers
-notify_annotation_case failed failed error notice
-notify_annotation_case ok ok notice error
-notify_annotation_case rolled-back "rolled back" notice error
-notify_invalid_status
-notify_webhook
-notify_webhook_failure
-notify_detail_in_message_and_summary
-notify_without_detail_is_unchanged
-notify_action_declares_detail
-notify_kind_case promoted promoted "🚀" promote "promote api api-v1.2.3 -> staging: promoted"
-notify_kind_case superseded superseded "⏭️" promote "promote api api-v1.2.3 -> staging: superseded"
-notify_kind_case capped capped "⛔" promote "promote api api-v1.2.3 -> staging: capped"
-notify_kind_case failed-promote failed "❌" promote "promote api api-v1.2.3 -> staging: failed"
-notify_kind_case explicit-deploy ok "✅" deploy "deploy api api-v1.2.3 -> staging: ok"
-notify_promote_markers_distinct
-notify_kind_defaults_to_deploy
-notify_invalid_status_with_promote_kind
-notify_promote_annotation_levels
-notify_action_declares_kind
-notify_triage_case opened opened "🔧" notice
-notify_triage_case gave-up "gave up" "🏳️" notice
-notify_triage_case rejected rejected "🚫" notice
-notify_triage_markers_distinct
-notify_triage_invalid_status
-notify_triage_failed_is_error
 deploy_lean_job verify
 deploy_lean_job record
 deploy_services_input_only
