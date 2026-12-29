@@ -23,7 +23,7 @@ jobs:
         with:
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v4
+        uses: br4zz4/pipelines/actions/conform@v5
         with:
           mode: check
           vault: has_warranty
@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       - name: detect
         id: detect
-        uses: br4zz4/pipelines/actions/detect@v4
+        uses: br4zz4/pipelines/actions/detect@v5
       - name: cache-core
         id: cache-core
         uses: actions/cache/restore@v5
@@ -63,7 +63,7 @@ jobs:
     name: warm / core
     needs: [ conform, detect ]
     if: ${{ needs.detect.outputs.warm_core == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/warm.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v5
     with:
       module: core
       code_dir: modules/core/code
@@ -74,7 +74,7 @@ jobs:
     name: warm / events
     needs: [ conform, detect ]
     if: ${{ needs.detect.outputs.warm_events == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/warm.yml@v4
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v5
     with:
       module: events
       code_dir: services/events
@@ -98,7 +98,7 @@ jobs:
           fetch-tags: true
           persist-credentials: false
       - name: split
-        uses: br4zz4/pipelines/actions/split@v4
+        uses: br4zz4/pipelines/actions/split@v5
         with:
           changes: ${{ needs.detect.outputs.changes }}
           token: ${{ github.token }}
@@ -111,6 +111,6 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: gate
-        uses: br4zz4/pipelines/actions/gate@v4
+        uses: br4zz4/pipelines/actions/gate@v5
         with:
           results: ${{ toJSON(needs) }}
