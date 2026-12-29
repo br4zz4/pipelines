@@ -202,7 +202,7 @@ def check_workflow(path):
                 where,
                 job["uses"],
                 set((job.get("with") or {}).keys()),
-                set((job.get("secrets") or {}).keys()),
+                set(job["secrets"].keys()) if isinstance(job.get("secrets"), dict) else set(),
             )
         runner_problem(where, job.get("runs-on"), set(), JOB_OF.get(os.path.basename(path), {}).get(job_id))
 
