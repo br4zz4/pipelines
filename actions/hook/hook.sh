@@ -3,7 +3,7 @@
 # Otherwise runs ci/<context>/<step>.sh, relative to the module side directory.
 # Context is derived from the step name: checks for quality steps, deploy for
 # deployment steps. Every hook is mandatory — a step with nothing to do keeps a
-# script that says why and exits 0 — except migrate and rollout, which are optional
+# script that says why and exits 0 — except migrate, rollout and notify, which are optional
 # and skipped when the script is missing.
 set -eu
 
@@ -24,7 +24,7 @@ export CI_CACHE_DIR
 case "$STEP" in
   lint|audit|test|regression|e2e|build|validate|plan|deps) CONTEXT=checks ;;
   apply|deployment|verify)                 CONTEXT=deploy ;;
-  migrate|rollout)                      CONTEXT=deploy; OPTIONAL=1 ;;
+  migrate|rollout|notify)               CONTEXT=deploy; OPTIONAL=1 ;;
   *) echo "::error::unknown step '$STEP' — not in any hook vocabulary"; exit 1 ;;
 esac
 

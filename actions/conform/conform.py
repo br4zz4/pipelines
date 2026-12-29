@@ -22,9 +22,9 @@ import render  # noqa: E402
 
 HOOK_DIRS = {
     "code":  {"checks": ("lint", "audit", "test", "regression", "e2e", "build")},
-    "infra": {"checks": ("validate", "plan"), "deploy": ("apply", "deployment", "migrate", "rollout", "verify")},
+    "infra": {"checks": ("validate", "plan"), "deploy": ("apply", "deployment", "migrate", "rollout", "verify", "notify")},
 }
-OPTIONAL_HOOKS = ("migrate", "rollout")
+OPTIONAL_HOOKS = ("migrate", "rollout", "notify")
 PROMOTE_HOOKS = ("regression", "e2e")
 GENERATED = set(render.FILES)
 

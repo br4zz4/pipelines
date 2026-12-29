@@ -694,7 +694,7 @@ def render_deploy(project, ref):
 
 
 def modules_json(project):
-    modules = {m["name"]: {"code": m["code"], "services": ",".join(m["services"])} for m in project["modules"]}
+    modules = {m["name"]: {"code": m["code"], "infra": m["infra"], "services": ",".join(m["services"])} for m in project["modules"]}
     return json.dumps(modules, sort_keys=True, separators=(",", ":"))
 
 
@@ -709,6 +709,7 @@ def promote_target_job(project, ref):
         "      module: ${{ steps.target.outputs.module }}",
         "      tag: ${{ steps.target.outputs.tag }}",
         "      code_dir: ${{ steps.target.outputs.code_dir }}",
+        "      infra_dir: ${{ steps.target.outputs.infra_dir }}",
         "      services: ${{ steps.target.outputs.services }}",
         "      release_url: ${{ steps.target.outputs.release_url }}",
         "    steps:",
@@ -739,6 +740,7 @@ def promote_job(project, ref):
         "      module: ${{ needs.target.outputs.module }}",
         "      tag: ${{ needs.target.outputs.tag }}",
         "      code_dir: ${{ needs.target.outputs.code_dir }}",
+        "      infra_dir: ${{ needs.target.outputs.infra_dir }}",
         "      services: ${{ needs.target.outputs.services }}",
         "      release_url: ${{ needs.target.outputs.release_url }}",
         f"      max_per_day: {project['promote']['max_per_day']}",
