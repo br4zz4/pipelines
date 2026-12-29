@@ -90,6 +90,7 @@ expect_violation bad-restricted-no-production deploy.yml 'deploy.yml'
 expect_violation bad-restricted-caller-other-file build.yml 'build.yml'
 expect_violation bad-restricted-guard-not-equal deploy.yml 'deploy.yml'
 expect_violation bad-restricted-job-env-unguarded deploy.yml 'deploy.yml'
+expect_violation bad-restricted-job-no-environment deploy.yml 'deploy.yml#deploy'
 expect_violation bad-gate-missing pr.yml 'pr.yml'
 expect_violation bad-gate-no-always pr.yml 'pr.yml'
 expect_violation bad-gate-always pr.yml 'pr.yml'
@@ -324,6 +325,13 @@ neutral_ok "https://github.com is allowed" "${NEUTRAL_SCRIPT}" "curl https://git
 neutral_ok "https://api.github.com is allowed" "${NEUTRAL_SCRIPT}" "curl https://api.github.com"
 neutral_bad "kubectl in an action script is barred" "${NEUTRAL_SCRIPT}" \
   "kubectl rollout status deploy/app" '.*kubectl'
+
+neutral_bad "crane in an action script is barred" "${NEUTRAL_SCRIPT}" \
+  "crane copy a b" '.*crane'
+neutral_bad "flux in an action script is barred" "${NEUTRAL_SCRIPT}" \
+  "flux reconcile kustomization app" '.*flux'
+neutral_bad "fluxcd in an action script is barred" "${NEUTRAL_SCRIPT}" \
+  "echo fluxcd" '.*fluxcd'
 
 EXAMPLE_SCRIPT="examples/zz-neutral/deploy.sh"
 neutral_ok "examples may name a stack tool" "${EXAMPLE_SCRIPT}" "kubectl apply -f x.yaml"

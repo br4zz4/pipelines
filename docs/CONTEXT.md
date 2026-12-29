@@ -84,16 +84,16 @@ _Avoid_: land
 
 ### Secrets
 
-**Default vault**:
-The ward sub-vault `<project>` (≡ `<project>::default`) holding the values of test, staging and the pipeline itself (`secrets.ci`).
-_Avoid_: shared vault, open vault
+**Default secret**:
+The opaque `WARD_KEY` the pipeline passes as env to every job that runs a hook (test, staging and the pipeline itself); what it unlocks is the project's business, handled in its `./.github/actions/setup`.
+_Avoid_: default vault, shared key, open key
 
-**Restricted vault**:
-The ward sub-vault `<project>::restricted` holding production values; its key reaches only the production jobs of `deploy`.
-_Avoid_: production vault, sealed vault
+**Restricted secret**:
+The opaque `WARD_KEY_RESTRICTED` the pipeline passes as env only to the jobs of `deploy.yml` and only in production; empty everywhere else, and what it unlocks is the project's business, handled in its `./.github/actions/setup`.
+_Avoid_: restricted vault, production key, sealed key
 
 **Ward scope**:
-`<vault>:secrets.<module>.<code|infra>.<environment>` — the single rule the pipeline uses to load a hook's values; the environment stays in the path even inside the restricted vault.
+The path a project's own `setup` uses to read a hook's values; the pipeline never interprets it.
 _Avoid_: runtime config
 
 ### Enforcement
@@ -158,15 +158,7 @@ _Avoid_: smoke, acceptance, integration
 The address that serves one release and nothing else, written by the `verify` hook; it keeps answering for that release even after a newer one takes the traffic.
 _Avoid_: preview URL, staging URL, revision URL
 
-### Sentry
-
-**Sentry issue**:
-A grouped error in Sentry, identified by its short id (`HAS_WARRANTY-1Z`); never a GitHub issue.
-_Avoid_: bug, error, ticket, issue (alone)
-
-**Sentry release**:
-The Sentry record of one Release, named `<sentry project>@<release tag>` (Sentry releases are per organization, so the release tag alone collides across projects), created by the Build with its commits and marked deployed in an environment by every Deploy that records green; the app reports the same name to the SDK through `SENTRY_RELEASE`.
-_Avoid_: version, Sentry version, release (alone, when meaning the Sentry side)
+### Diagnostics
 
 **Hook output**:
 The stdout and stderr of a failed `regression` or `e2e` hook, kept with secrets redacted; the failed run keeps it as an artifact.

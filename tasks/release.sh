@@ -1,11 +1,11 @@
 #!/bin/sh
 # release.sh — publish a tag of this repository.
 #
-#   release.sh v2           tag the current commit as it is
-#   release.sh v3-beta      tag a commit whose internal references say @v3-beta
+#   release.sh v5           tag the current commit as it is
+#   release.sh v6-beta      tag a commit whose internal references say @v6-beta
 #
 # The workflows and actions call each other by absolute reference
-# (br4zz4/pipelines/...@v5), so a consumer on @v3-beta would still reach the code
+# (br4zz4/pipelines/...@v5), so a consumer on @v6-beta would still reach the code
 # of @v5 inside the reusable workflows. A pre-release tag is therefore a commit
 # that is not on any branch: the current one with every internal reference rewritten
 # to the tag. Pre-release tags move: re-running replaces them.
@@ -18,11 +18,11 @@ PUSH="${2:-}"
 
 case "${TAG}" in
   v[0-9]*) ;;
-  *) echo "release: tag must look like v2 or v3-beta, got '${TAG}'" >&2; exit 2 ;;
+  *) echo "release: tag must look like v5 or v6-beta, got '${TAG}'" >&2; exit 2 ;;
 esac
 
 case "${TAG}" in
-  v4 | v5-beta)
+  v[0-4] | v[0-4]-* | v5-beta)
     echo "release: ${TAG} is frozen; main is the v5 line" >&2
     exit 1
     ;;

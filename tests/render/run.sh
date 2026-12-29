@@ -495,7 +495,7 @@ for pair in promote-zero:max_per_day promote-unknown-key:bogus_key; do
   fi
 done
 
-echo "# sentry key was removed in v3"
+echo "# sentry key was removed"
 for case in object empty invalid; do
   case "${case}" in
     object) value='{"org": "brazza-tech", "project": "has_warranty"}' ;;
@@ -507,7 +507,7 @@ for case in object empty invalid; do
   status=0
   "${PY}" "${RENDER}" --root "${WORK}/sentry-removed-${case}" --out "${WORK}/sentry-removed-${case}-out" \
     >/dev/null 2>"${WORK}/err-sentry-removed-${case}" || status=$?
-  if [ "${status}" -eq 2 ] && [ "$(head -n 1 "${WORK}/err-sentry-removed-${case}")" = "render: 'sentry' was removed in v3: delete it from .github/modules.json" ] && [ -z "$(ls "${WORK}/sentry-removed-${case}-out" 2>/dev/null)" ]; then
+  if [ "${status}" -eq 2 ] && [ "$(head -n 1 "${WORK}/err-sentry-removed-${case}")" = "render: 'sentry' was removed: delete it from .github/modules.json" ] && [ -z "$(ls "${WORK}/sentry-removed-${case}-out" 2>/dev/null)" ]; then
     pass "sentry ${case} exits 2 with the removal message and writes nothing"
   else
     fail "sentry ${case} exits 2 with the removal message and writes nothing (status=${status})"
@@ -524,17 +524,17 @@ for fx in four-modules single-module promote; do
   fi
 done
 
-echo "# autofix and fix keys were removed in v3"
+echo "# autofix and fix keys were removed"
 for key in autofix fix; do
   mkdir -p "${WORK}/removed-${key}/.github"
   printf '{"modules": {"solo": {}}, "%s": {}}\n' "${key}" > "${WORK}/removed-${key}/.github/modules.json"
   status=0
   "${PY}" "${RENDER}" --root "${WORK}/removed-${key}" --out "${WORK}/removed-${key}-out" \
     >/dev/null 2>"${WORK}/err-removed-${key}" || status=$?
-  if [ "${status}" -eq 2 ] && grep -q "'${key}' was removed in v3" "${WORK}/err-removed-${key}"; then
-    pass "${key} key exits 2 with 'removed in v3'"
+  if [ "${status}" -eq 2 ] && grep -q "'${key}' was removed: delete it from .github/modules.json" "${WORK}/err-removed-${key}"; then
+    pass "${key} key exits 2 with the removed message"
   else
-    fail "${key} key exits 2 with 'removed in v3' (status=${status})"
+    fail "${key} key exits 2 with the removed message (status=${status})"
   fi
   if [ -z "$(ls "${WORK}/removed-${key}-out" 2>/dev/null)" ]; then
     pass "${key} key writes no files"
@@ -1139,8 +1139,8 @@ for literal in '"has-warranty"' '""' 'null' '123'; do
   mk_tenant "${FIXTURES}/single-module" "${WORK}/tenant-removed-${n}-root" "${literal}"
   status=0
   "${PY}" "${RENDER}" --root "${WORK}/tenant-removed-${n}-root" --out "${WORK}/tenant-removed-${n}" >/dev/null 2>"${WORK}/err-tenant-removed-${n}" || status=$?
-  check "tenant ${literal} exits 2 with the removed-in-v3 message and writes nothing" \
-    sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: '"'"'tenant'"'"' was removed in v3: delete it from .github/modules.json" ] && [ ! -e "$3/pr.yml" ] && [ ! -e "$3/build.yml" ]' sh "${status}" "${WORK}/err-tenant-removed-${n}" "${WORK}/tenant-removed-${n}"
+  check "tenant ${literal} exits 2 with the removed message and writes nothing" \
+    sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: '"'"'tenant'"'"' was removed: delete it from .github/modules.json" ] && [ ! -e "$3/pr.yml" ] && [ ! -e "$3/build.yml" ]' sh "${status}" "${WORK}/err-tenant-removed-${n}" "${WORK}/tenant-removed-${n}"
 done
 
 echo "# tenant: no generated file carries it"

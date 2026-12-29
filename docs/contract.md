@@ -46,8 +46,8 @@ modules/<m>/infra/ci/deploy/{apply,deployment,migrate,rollout,verify}.sh
 | `modules.<m>.cache_env` | object variable → subfolder of `CI_CACHE_DIR`, or `null`; adds to or replaces the tool cache table for the check hooks of the module, and `null` turns a variable off (see Tool caches). A name outside `[A-Za-z_][A-Za-z0-9_]*`, an empty or absolute subfolder or one with `..` is a render error starting with `cache_env:`. Read by `actions/step` at run time, so no generated workflow changes |
 | `modules.<m>.agent` | accepted and ignored: no error, no effect on any generated workflow. The render never generates `agent-image.yml` |
 | `cancel` | list of `build`, `deploy` and `promote`; default `[]`. By default the concurrency groups of the Build (`build-<module>`), the Deploy (`deploy-<module>-<environment>`) and the Promote (`promote-<module>-<tag>`) render `cancel-in-progress: false` and `queue: max`: runs wait in a queue (up to 100) and run in order, none is cancelled or replaced. A workflow listed here renders `cancel-in-progress: true` instead, without `queue`: the newest run cancels the one in progress. Anything else is a render error starting with `cancel:`. The `pr` workflow keeps its own cancel of superseded pushes |
-| `runners` | object of job key -> runner label `[A-Za-z0-9][A-Za-z0-9._-]*`, every key optional. `*` covers every job not named; without `*` those jobs run on `ubuntu-24.04`. Keys (the job names): `conform`, `detect`, `changes`, `gate` (`check/pr` and `check/main`), `split`, `target`, `warm`, `reuse` (`reuse / code`, `reuse / infra`), `lint`, `audit`, `test`, `validate`, `plan`, `build` (the `image` job), `release` (the build `release` and the deploy `release / start`), `preflight`, `apply`, `deployment`, `migrate`, `rollout`, `verify`, `record`, `notify` (deploy and promote), `regression`, `e2e` and `promote`. The same job runs on the same label in every workflow and environment, a production Deploy included, so the project decides where `apply` and the other deploy jobs run and which runner receives the restricted vault key. The jobs written in the project's own workflows (`conform`, `detect`, `changes`, `gate`, `split`, `target`, `release / start`) get the label in `runs-on`; every call to a reusable workflow ends its `with:` with `runners: '<json>'`, the declared map with sorted keys, and each reusable job picks `runners[job]`, then `runners['*']`, then `ubuntu-24.04`. Absent `runners` renders byte for byte as before and passes no input. `small`, `mid`, `large`, `nano`, `production` and `fallback` were removed: declaring one is a render error (`runners: '<key>' was removed: use '*' for every job and job keys to override`), as is an unknown key or a bad label |
-| `environments` | ordered list of the environments a release goes through; the first is the **default environment**, the one the release tag deploys. Only `["staging", "production"]` (the default; absent means this, byte for byte) and `["production"]` are accepted. With `["production"]` the release tag deploys production directly (environment `production`, restricted vault, `production` runner): no staging deploy, no wait for a staging record, and a dispatch only accepts `production`. An empty list, a repeated or unknown name, `["production", "staging"]`, `["staging"]` or anything not a list is a render error (`environments: …`, naming the accepted `[staging, production]` and `[production]`); `promote` with `["production"]` is a render error too (`environments: promote needs staging …`) |
+| `runners` | object of job key -> runner label `[A-Za-z0-9][A-Za-z0-9._-]*`, every key optional. `*` covers every job not named; without `*` those jobs run on `ubuntu-24.04`. Keys (the job names): `conform`, `detect`, `changes`, `gate` (`check/pr` and `check/main`), `split`, `target`, `warm`, `reuse` (`reuse / code`, `reuse / infra`), `lint`, `audit`, `test`, `validate`, `plan`, `build` (the `image` job), `release` (the build `release` and the deploy `release / start`), `preflight`, `apply`, `deployment`, `migrate`, `rollout`, `verify`, `record`, `notify` (deploy and promote), `regression`, `e2e` and `promote`. The same job runs on the same label in every workflow and environment, a production Deploy included, so the project decides where `apply` and the other deploy jobs run and which runner runs it. The jobs written in the project's own workflows (`conform`, `detect`, `changes`, `gate`, `split`, `target`, `release / start`) get the label in `runs-on`; every call to a reusable workflow ends its `with:` with `runners: '<json>'`, the declared map with sorted keys, and each reusable job picks `runners[job]`, then `runners['*']`, then `ubuntu-24.04`. Absent `runners` renders byte for byte as before and passes no input. `small`, `mid`, `large`, `nano`, `production` and `fallback` were removed: declaring one is a render error (`runners: '<key>' was removed: use '*' for every job and job keys to override`), as is an unknown key or a bad label |
+| `environments` | ordered list of the environments a release goes through; the first is the **default environment**, the one the release tag deploys. Only `["staging", "production"]` (the default; absent means this, byte for byte) and `["production"]` are accepted. With `["production"]` the release tag deploys production directly (environment `production`, restricted secret): no staging deploy, no wait for a staging record, and a dispatch only accepts `production`. An empty list, a repeated or unknown name, `["production", "staging"]`, `["staging"]` or anything not a list is a render error (`environments: …`, naming the accepted `[staging, production]` and `[production]`); `promote` with `["production"]` is a render error too (`environments: promote needs staging …`) |
 | `promote` | object; its presence turns on the generated `promote.yml` (see Promote); absent changes nothing |
 | `promote.max_per_day` | integer ≥ 1, promotions allowed per 24 hours; absent means no limit. An unknown key is a render error |
 | `promote.production` | `auto` (default) or `manual`; with `manual` the promote records the release as `promoted` but does not dispatch the production deploy (anything else is a render error). The rendered promote.yml passes `production: manual` only in that case |
@@ -138,19 +138,13 @@ step saves (or the runner's `CI_LOCAL_CACHE`) already holds the gems, packages a
 
 ### Runners
 
-The platform offers runners by size (`nano`, `small`, `medium`, `large`, `xlarge`); only `large` and `xlarge` have Docker-in-Docker. The pipeline defines the kinds of job, and the project says which runner label each kind uses in `runners` (all keys optional):
+The pipeline knows jobs, never machine sizes. The project picks the runner label of each job in `runners`, all keys optional:
 
-| key | jobs | without the key |
-|---|---|---|
-| `nano` | `conform`, `detect`, `changes`, `check/*`, `release/start`, `release` (build), `split`, `target`, `reuse`, `notify`, `record`, `preflight`, `rollout`, promote glue | `small` |
-| `lint` | `lint`, `audit` | `small` |
-| `test` | `test` | `large` when the module declares `services`, otherwise `mid`, then `large` |
-| `build` | `image` | `large` |
-| `deploy` | `deployment`, `migrate`, `apply`, `verify`, infra `validate` and `plan` (staging only) | `small` |
-| `e2e` | `regression`, `e2e` | `large` |
-| `warm` | `warm / deps` | `mid`, then `large` |
+- `runners[job]` is the label of that job (the keys are listed in the `runners` row of the registry table);
+- `runners['*']` covers every job the project did not name;
+- without either, the job runs on `ubuntu-24.04`.
 
-`small`, `mid` and `large` stay as the size defaults that the kinds fall back to. The project owns the Docker rule: a `test`, `build` or `e2e` that needs Docker (`services`, local image build) must point to a runner with dind (`large` or `xlarge` on the platform). The old keys `ruby`, `ruby_test` and `browser` are no longer valid.
+The same job takes the same label in every workflow and environment. The project owns the Docker rule: a `test`, `build` or `e2e` that needs Docker (`services`, local image build) must point to a label whose runner has it.
 
 The `test` job never uses a browser: unit, integration, view and helper tests only. A test that drives a browser is an e2e test; it runs in the `e2e` job against a deployed environment, not in `test`.
 
@@ -389,10 +383,11 @@ The pipeline does not know ward, a vault or any secret store. It moves two opaqu
   `WARD_KEY_RESTRICTED`.
 - Every job that runs a hook gets the env `WARD_KEY` (the default secret) and `WARD_KEY_RESTRICTED`. The restricted one holds
   a value **only when `environment == 'production'`** and is empty everywhere else.
-- The restricted secret reaches only the module jobs of `deploy.yml`: the generated caller passes it on a dispatch (or on the tag push
+- The restricted secret reaches only `deploy.yml`, in the jobs that run a hook and in `notify`: the generated caller passes it on a dispatch (or on the tag push
   of a project whose `environments` is `["production"]`) because the secrets of an `environment:` are not visible inside a
-  reusable workflow. conform rejects any other mention of it.
-- Only the jobs of the `deploy.yml` reusable use `environment:`, and only as
+  reusable workflow. `build`, `code`, `infra`, `warm` and `promote` never receive it, and conform rejects any other mention of it.
+- `record` and `preflight` receive neither key.
+- Those jobs of `deploy.yml` need the `environment:` of production to read the secret, and only as
   `${{ inputs.environment == 'production' && 'production' || 'staging' }}`, so every other deploy runs in
   `staging`. Rendered workflows never use `environment:`.
 - What the keys unlock is the project's business. The only place to use them is the project's `./.github/actions/setup`.

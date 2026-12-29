@@ -1369,6 +1369,38 @@ deploy_optional_job() {
   check_has "deploy ${job} tag" "${block}" "tag: \${{ inputs.tag }}"
 }
 
+deploy_restricted_only_where_environment() {
+  # arrange
+  prod_env="environment: \${{ inputs.environment == 'production' && 'production' || 'staging' }}"
+  restricted="WARD_KEY_RESTRICTED: \${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}"
+  # act / assert
+  for job in apply deployment migrate rollout verify notify; do
+    block="${WORK}/restricted-${job}"
+    job_block "${DEPLOY_WORKFLOW}" "${job}" > "${block}"
+    check_has "deploy ${job} declares the production environment expression" "${block}" "${prod_env}"
+    check_has "deploy ${job} reads the restricted key behind the production guard" "${block}" "${restricted}"
+  done
+  for job in preflight record; do
+    block="${WORK}/restricted-${job}"
+    job_block "${DEPLOY_WORKFLOW}" "${job}" > "${block}"
+    check_lacks "deploy ${job} has no WARD_KEY_RESTRICTED" "${block}" "WARD_KEY_RESTRICTED"
+    check_lacks "deploy ${job} has no WARD_KEY" "${block}" "WARD_KEY:"
+  done
+  count="$(job_block "${DEPLOY_WORKFLOW}" "preflight" | grep -c WARD_KEY || true)"
+  total="$(grep -c "WARD_KEY_RESTRICTED: \${{" "${DEPLOY_WORKFLOW}" || true)"
+  check_status "deploy reads the restricted key in exactly 6 jobs" "${total}" 6
+  check_status "deploy preflight mentions no WARD_KEY" "${count}" 0
+}
+
+build_image_hook_runs_the_code_side() {
+  # arrange
+  block="${WORK}/build-image"
+  job_block "${BUILD_WORKFLOW}" image > "${block}"
+  # assert
+  check_has "build image hook step passes side code" "${block}" "side: code"
+  check_lacks "build image hook step no longer passes side infra" "${block}" "side: infra"
+}
+
 deploy_job_attr() {
   PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
@@ -3301,6 +3333,8 @@ deploy_services_input_only
 deploy_restricted_key_comes_from_caller
 deploy_optional_job migrate
 deploy_optional_job rollout
+deploy_restricted_only_where_environment
+build_image_hook_runs_the_code_side
 deploy_graph
 deploy_rollback_condition
 deploy_rollback_job

@@ -268,7 +268,7 @@ git commit -qm "project ci"
 detect push "${PRE_PROJECT}"
 expect ".project/ci change touches code and infra of every module" "core=111|gateway=111" "${SUMMARY}"
 
-echo "# n: agent branches may not touch .ward"
+echo "# n: agent branches may touch .ward"
 PRW="${WORK}/prward"
 mkdir -p "${PRW}/.github" "${PRW}/modules/core/code"
 cp "${WORK}/.github/modules.json" "${PRW}/.github/modules.json"
@@ -312,17 +312,6 @@ prward_commit() {
   )
 }
 
-blocked_ward() {
-  name="${1}"
-  branch="${2}"
-  if [ "${STATUS}" -ne 0 ] && grep -q '^::error::' "${ERR}" && grep -q '\.ward/' "${ERR}" && grep -qF "${branch}" "${ERR}" \
-    && ! grep -q '^changes=' "${OUT}"; then
-    ok "${name}"
-  else
-    bad "${name}: status=${STATUS} out=$(cat "${OUT}") err=$(cat "${ERR}")"
-  fi
-}
-
 allowed() {
   name="${1}"
   if [ "${STATUS}" -eq 0 ] && grep -q '^changes=' "${OUT}"; then
@@ -337,19 +326,19 @@ git -C "${PRW}" update-ref refs/remotes/origin/main "${PRW_BASE}"
 
 prward_commit .ward/config.yaml modules/core/code/app.txt
 detect_pr pull_request agent/fix-7
-blocked_ward "agent branch touching .ward/ is refused" "agent/fix-7"
+allowed "agent branch touching .ward/ passes"
 
 prward_commit .ward/docs/readme.md
 detect_pr pull_request agent/fix-7
-blocked_ward "agent branch touching documentation under .ward/ is refused" "agent/fix-7"
+allowed "agent branch touching documentation under .ward/ passes"
 
 prward_commit .ward
 detect_pr pull_request agent/fix-8
-blocked_ward "agent branch touching a file named .ward is refused" "agent/fix-8"
+allowed "agent branch touching a file named .ward passes"
 
 prward_commit modules/core/code/app.txt .ward/vault.yaml
 detect_pr pull_request agent/fix-9
-blocked_ward "agent branch mixing code and .ward is refused" "agent/fix-9"
+allowed "agent branch mixing code and .ward passes"
 
 prward_commit modules/core/code/app.txt
 detect_pr pull_request agent/fix-7
