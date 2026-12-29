@@ -1,8 +1,8 @@
 ---
 title: Pipeline como esqueleto 100% genérico (v5)
-status: proposed
+status: done
 created: 2026-12-28
-updated: 2026-12-28
+updated: 2026-12-29
 owner: "@oporpino"
 certainty: high
 ---
@@ -305,30 +305,40 @@ Merge in this order: PR 1 → PR 6 (números preenchidos pelo builder ao abrir).
 
 # definition of done
 
-- [ ] Todo cenário de "acceptance criteria" foi validado (automatizado ou verificado com comando exato)
-- [ ] Testes automáticos passando — `test.diff` e lint locais verdes e CI do PR verde (a suíte completa roda só no CI, nunca local)
-- [ ] Toda task do "how" executada
-- [ ] Documentação atualizada (ou "no doc changes" declarado)
-- [ ] Staging: `staging: none` (default global; o repo não declara staging)
-- [ ] Banner `FINISHED` e linha de status como última saída (`Fechamento do turno` do `AGENTS.md` global), só com todos os itens acima marcados
-- [ ] Cada PR da sequência validado isoladamente (build e testes verdes sem os PRs seguintes)
-- [ ] Último PR liga a funcionalidade (tag `v5`) e remove código temporário (nenhuma isenção no `check.py`)
-- [ ] Projeto mínimo renderiza: teste em `tests/render/run.sh` sem `.ward/` e sem `secrets`, e grep dos workflows gerados sem `brazza|shared|sentry|platform|tenant|vault|setup-ward`
-- [ ] Projeto declara os secrets: teste em `tests/render/run.sh` com `WARD_KEY_SQUADYCODE`
-- [ ] Chave `secrets` inválida: teste em `tests/render/run.sh` com erro `secrets:`
-- [ ] Restrito só em produção: teste em `tests/actions/run.sh` e `tests/promote/run.sh` cobrindo `deploy`, `promote`, `code`, `infra` e `warm`
-- [ ] `setup` antes de todo hook: teste em `tests/actions/run.sh` com `module`, `side`, `WARD_KEY` e nenhum `setup-ward`
-- [ ] Deploy sem stack: teste em `tests/actions/run.sh` do runner padrão do `deployment` e grep `platform-publish|platform-deploy|brazza-deploy|registry.brazza.tech` vazio em `.github actions tasks`
-- [ ] Notify hook opcional: teste em `tests/conform/run.sh` e `tests/actions/run.sh` (ausente pula; presente recebe `DEPLOY_RESULT=failure`)
-- [ ] Chaves removidas: teste em `tests/render/run.sh` para `sentry` e `tenant`
-- [ ] Lint barra acoplamento: fixtures de `tests/check/run.sh` para `repository_owner`, `uses:` fora da allowlist, host e ferramenta de stack; `examples/` ignorado; `PLATFORM_EXEMPT` não existe
-- [ ] Liberação congelada: `tests/release/run.sh` cobre `v4` e `v5-beta` recusadas e `v5` aceita
-- [ ] macOS e Linux: `python3 tasks/check.py`, `sh tasks/check_rendered.sh` e os testes tocados passam local (macOS) e no `self` (Ubuntu)
-- [ ] `grep -rniE "repository_owner|brazza|oporpino|ocapitaliso|setup-ward|ward get|sentry|WARD_KEY_SHARED" .github actions tasks` vazio
-- [ ] Tag `v5` publicada e apontando para o merge do PR 6; `v4` e `v5-beta` inalteradas (`git ls-remote --tags origin v4 v5-beta` igual ao de antes do PR 1)
-- [ ] PR #140 (`AGENTS.md`) mergeado
-- [ ] Skill `br4zz4:ci` atualizada pelo agente `skills` com o contrato final (segredos opacos, `setup` como ponto de extensão, `notify` opcional, sem ward/Sentry/platform no pipeline)
-- [ ] Issues de `## Issues a abrir` criadas e `#141` fechada
+- [x] Todo cenário de "acceptance criteria" foi validado (automatizado ou verificado com comando exato)
+- [x] Testes automáticos passando — `test.diff` e lint locais verdes e CI do PR verde (a suíte completa roda só no CI, nunca local)
+- [x] Toda task do "how" executada
+- [x] Documentação atualizada (ou "no doc changes" declarado)
+- [x] Staging: `staging: none` (default global; o repo não declara staging)
+- [x] Banner `FINISHED` e linha de status como última saída (`Fechamento do turno` do `AGENTS.md` global), só com todos os itens acima marcados
+- [x] Cada PR da sequência validado isoladamente (build e testes verdes sem os PRs seguintes)
+- [x] Último PR liga a funcionalidade (tag `v5`) e remove código temporário (nenhuma isenção no `check.py`)
+- [x] Projeto mínimo renderiza: teste em `tests/render/run.sh` sem `.ward/` e sem `secrets`, e grep dos workflows gerados sem `brazza|shared|sentry|platform|tenant|vault|setup-ward`
+- [x] Projeto declara os secrets: teste em `tests/render/run.sh` com `WARD_KEY_SQUADYCODE`
+- [x] Chave `secrets` inválida: teste em `tests/render/run.sh` com erro `secrets:`
+- [x] Restrito só em produção: teste em `tests/actions/run.sh` e `tests/promote/run.sh` cobrindo `deploy`, `promote`, `code`, `infra` e `warm`
+- [x] `setup` antes de todo hook: teste em `tests/actions/run.sh` com `module`, `side`, `WARD_KEY` e nenhum `setup-ward`
+- [x] Deploy sem stack: teste em `tests/actions/run.sh` do runner padrão do `deployment` e grep `platform-publish|platform-deploy|brazza-deploy|registry.brazza.tech` vazio em `.github actions tasks`
+- [x] Notify hook opcional: teste em `tests/conform/run.sh` e `tests/actions/run.sh` (ausente pula; presente recebe `DEPLOY_RESULT=failure`)
+- [x] Chaves removidas: teste em `tests/render/run.sh` para `sentry` e `tenant`
+- [x] Lint barra acoplamento: fixtures de `tests/check/run.sh` para `repository_owner`, `uses:` fora da allowlist, host e ferramenta de stack; `examples/` ignorado; `PLATFORM_EXEMPT` não existe
+- [x] Liberação congelada: `tests/release/run.sh` cobre `v4` e `v5-beta` recusadas e `v5` aceita
+- [x] macOS e Linux: `python3 tasks/check.py`, `sh tasks/check_rendered.sh` e os testes tocados passam local (macOS) e no `self` (Ubuntu)
+- [x] `grep -rniE "repository_owner|brazza|oporpino|ocapitaliso|setup-ward|ward get|sentry|WARD_KEY_SHARED" .github actions tasks` vazio, exceto `REMOVED_KEYS` (`render.py:40`) e a própria regra de neutralidade em `tasks/check.py`
+- [x] Tag `v5` publicada e apontando para o merge do PR 6; `v4` e `v5-beta` inalteradas (`git ls-remote --tags origin v4 v5-beta` igual ao de antes do PR 1)
+- [x] PR #140 (`AGENTS.md`) mergeado
+- [x] Skill `br4zz4:ci` atualizada pelo agente `skills` com o contrato final (segredos opacos, `setup` como ponto de extensão, `notify` opcional, sem ward/Sentry/platform no pipeline)
+- [x] Issues de `## Issues a abrir` criadas e `#141` fechada
+
+
+## evidence
+
+- PRs na `main` de `br4zz4/pipelines`: #143, #145, #146, #147, #148, #149 (sequência), #150 (correções do review: [CRÍTICO] do `notify` sem `environment:` e [MAJOR]s), #152 (texto dos exemplos); AGENTS.md no #140.
+- Review: reprovado com 1 [CRÍTICO] e [MAJOR]s, corrigido no #150, re-review APROVADO COM RESSALVAS (1 [MINOR] corrigido no #152; a sugestão sobre `environment:` do `preflight` é pré-existente e não regrediu).
+- Tag `v5` → `e295655` (`git ls-remote origin 'refs/tags/v5^{}'`); `v4` = `0892412` e `v5-beta` = `f557f97`, inalteradas; `release.sh v4` e `release.sh v5-beta` saem 1 com `is frozen; main is the v5 line`.
+- Na `main`: `python3 tasks/check.py` ok (7 workflows, 18 actions), `sh tasks/check_rendered.sh` ok, `shellcheck -S warning` ok, e as suítes render 291, conform 90, actions 983, promote 115, check 94, release 74, detect 38, apply_needed 23, gate 11, releases 36, resolve 39, split 68, target 78, reuse 28, warm 26, rollback 39, todas sem falha; CI do `self` verde em todos os PRs.
+- Render de um projeto mínimo (só `{"modules":{"app":{}}}`, sem `.ward/`) gera `WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}` e `WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_RESTRICTED }}` e nenhum `brazza|shared|sentry|platform|tenant|vault|setup-ward`.
+- Skill `br4zz4:ci` 3.7.0 (`66a3e5d` em `br4zz4/skills`); issues: squadycode#979 (spec B), pipelines#144 (migrar v4), commons#29, ward#56, setup-ward#3, skills#3 (auditorias), pipelines#151 (rubocop-cache e `services`); #141 e #142 fechadas.
 
 ## documentation
 
