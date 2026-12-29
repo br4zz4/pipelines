@@ -80,7 +80,7 @@ def secret_names(registry):
     for key, fallback in zip(("default", "restricted"), DEFAULT_SECRET_NAMES):
         value = config.get(key, fallback)
         if not isinstance(value, str) or not SECRET_NAME.match(value):
-            raise RenderError(f"secrets.{key}: must be a secret name matching [A-Za-z_][A-Za-z0-9_]*")
+            raise RenderError(f"secrets: '{key}' must be a secret name matching [A-Za-z_][A-Za-z0-9_]*")
         names.append(value)
     return tuple(names)
 
