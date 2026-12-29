@@ -479,7 +479,7 @@ def check_platforms():
             with open(path, encoding="utf-8") as handle:
                 for number, line in enumerate(handle, 1):
                     if PLATFORM.search(line):
-                        fail(origin, f"platform-specific token on line {number}: {line.strip()}")
+                        problems.append(f"{origin}:{number}: neutrality: platform-specific token: {line.strip()}")
 
 
 def check_workflow_set():
