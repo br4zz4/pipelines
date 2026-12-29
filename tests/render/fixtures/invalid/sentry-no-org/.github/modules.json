@@ -1,6 +1,0 @@
-{
-  "modules": {
-    "core": {}
-  },
-  "sentry": {"project": "has_warranty"}
-}
