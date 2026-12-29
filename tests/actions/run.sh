@@ -1230,8 +1230,17 @@ deploy_notify_env() {
   check_has "deploy notify DEPLOY_RESULT only success when verify succeeded" "${f}" "env_DEPLOY_RESULT=\${{ needs.verify.result == 'success' && 'success' || 'failure' }}"
   check_has "deploy notify RUN_URL" "${f}" "actions/runs/\${{ github.run_id }}"
   check_has "deploy notify RELEASE_URL" "${f}" "env_RELEASE_URL=\${{ needs.verify.outputs.release_url }}"
-  check_has "deploy notify NOTIFY_STATUS from outcome" "${f}" "env_NOTIFY_STATUS=\${{ steps.outcome.outputs.status }}"
-  check_has "deploy notify NOTIFY_DETAIL from outcome" "${f}" "env_NOTIFY_DETAIL=\${{ steps.outcome.outputs.detail }}"
+  check_lacks "deploy notify job env has no NOTIFY_STATUS" "${f}" "env_NOTIFY_STATUS="
+  check_lacks "deploy notify job env has no NOTIFY_DETAIL" "${f}" "env_NOTIFY_DETAIL="
+  check_has "deploy notify job env keys" "${f}" "job_env_keys=DEPLOY_RESULT,NOTIFY_KIND,RELEASE_URL,RUN_URL"
+  python3 -I -c 'import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+for s in d["jobs"]["notify"]["steps"]:
+    if s.get("id") == "outcome":
+        sys.stdout.write(s["run"])' "${DEPLOY_WORKFLOW}" > "${WORK}/outcome-env.sh" 2>/dev/null || true
+  check_has "deploy outcome writes NOTIFY_STATUS to GITHUB_ENV" "${WORK}/outcome-env.sh" "NOTIFY_STATUS="
+  check_has "deploy outcome writes NOTIFY_DETAIL to GITHUB_ENV" "${WORK}/outcome-env.sh" "NOTIFY_DETAIL="
+  check_has "deploy outcome targets GITHUB_ENV" "${WORK}/outcome-env.sh" 'GITHUB_ENV'
   check_has "deploy notify NOTIFY_KIND" "${f}" "env_NOTIFY_KIND=deploy"
 }
 
