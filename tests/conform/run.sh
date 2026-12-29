@@ -150,7 +150,7 @@ fi
 
 echo "# c: _RESTRICTED outside deploy.yml"
 new_case c
-printf '# WARD_KEY_HAS_WARRANTY_RESTRICTED\n' >> "${CASE}/.github/workflows/main.yml"
+printf '# WARD_KEY_RESTRICTED\n' >> "${CASE}/.github/workflows/main.yml"
 expect_violation "_RESTRICTED in main.yml is reported" "${CASE}" "restricted"
 
 echo "# d: missing hooks"
@@ -260,26 +260,62 @@ new_case g
 rm "${CASE}/.github/actions/setup/action.yml"
 expect_violation "missing setup action is reported" "${CASE}" "setup"
 
-echo "# h: ward vaults"
+echo "# h: conform does not need .ward"
 new_case h1
-printf 'vaults:\n  - name: has_warranty::default\n    path: .ward/vaults/default\n' > "${CASE}/.ward/config.yaml"
+rm -rf "${CASE}/.ward"
 python3 "${RENDER}" --root "${CASE}" >/dev/null 2>&1 || true
 conform check "${CASE}"
-if [ "${STATUS}" -eq 0 ] \
-  && ! grep -rq '_RESTRICTED' "${CASE}/.github/workflows"; then
-  pass "ward without restricted is conformant"
+if [ "${STATUS}" -eq 0 ] && [ ! -e "${CASE}/.ward" ]; then
+  pass "a project without .ward is conformant"
 else
-  fail "ward without restricted is conformant: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+  fail "a project without .ward is conformant: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
 fi
 new_case h2
+mkdir -p "${CASE}/.ward"
 printf 'vaults:\n  - name: has_warranty\n    path: a\n  - name: has_warranty::default\n    path: b\n  - name: has_warranty::restricted\n    path: c\n' > "${CASE}/.ward/config.yaml"
-expect_violation "ward with two defaults is reported" "${CASE}" "ward"
+python3 "${RENDER}" --root "${CASE}" >/dev/null 2>&1 || true
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ]; then
+  pass "an inconsistent .ward/config.yaml is ignored by conform"
+else
+  fail "an inconsistent .ward/config.yaml is ignored by conform: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+
+echo "# h: secrets"
 new_case h3
-printf 'vaults:\n  - name: has_warranty::restricted\n    path: c\n' > "${CASE}/.ward/config.yaml"
-expect_violation "ward without a default is reported" "${CASE}" "ward"
+rm -rf "${CASE}/.ward"
+python3 - "${CASE}/.github/modules.json" <<'PY'
+import json
+import sys
+path = sys.argv[1]
+registry = json.load(open(path))
+registry["secrets"] = {"default": "WARD_KEY_SQUADYCODE", "restricted": "WARD_KEY_SQUADYCODE_RESTRICTED"}
+json.dump(registry, open(path, "w"), indent=2)
+PY
+python3 "${RENDER}" --root "${CASE}" >/dev/null 2>&1 || true
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ] && grep -qF 'secrets.WARD_KEY_SQUADYCODE_RESTRICTED' "${CASE}/.github/workflows/deploy.yml"; then
+  pass "a project with custom secrets renders and conforms"
+else
+  fail "a project with custom secrets renders and conforms: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+printf '# stale\n' >> "${CASE}/.github/workflows/deploy.yml"
+expect_violation "deploy.yml edited by hand under custom secrets is reported" "${CASE}" "deploy.yml"
 new_case h4
-printf 'vaults:\n  - name: has_warranty\n    path: a\n  - name: other::default\n    path: b\n' > "${CASE}/.ward/config.yaml"
-expect_violation "ward with several defaults and no pair is reported" "${CASE}" "ward"
+python3 - "${CASE}/.github/modules.json" <<'PY'
+import json
+import sys
+path = sys.argv[1]
+registry = json.load(open(path))
+registry["secrets"] = {"default": "WARD KEY"}
+json.dump(registry, open(path, "w"), indent=2)
+PY
+conform check "${CASE}"
+if [ "${STATUS}" -eq 1 ] && grep -q '^::error::secrets:' "${OUT}"; then
+  pass "conform prints the secrets error for an invalid secrets key"
+else
+  fail "conform prints the secrets error for an invalid secrets key: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
 
 echo "# ref"
 new_case r
@@ -642,7 +678,6 @@ for pair in bool:true string:'"10"' decimal:2.5 zero:0 sixtyone:61; do
   CASE="${WORK}/case-timeout-${name}"
   rm -rf "${CASE}"
   mkdir -p "${CASE}/.github"
-  cp -R "${FIXTURE}/.ward" "${CASE}/.ward"
   printf '{"shared": [".github/"], "modules": {"solo": {"code": {"timeout_minutes": %s}}}}\n' "${value}" > "${CASE}/.github/modules.json"
   conform check "${CASE}"
   want='::error::timeout_minutes: modules.solo.code.timeout_minutes must be an integer from 1 to 60'

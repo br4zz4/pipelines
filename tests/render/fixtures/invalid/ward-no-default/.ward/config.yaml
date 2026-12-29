@@ -1,3 +1,0 @@
-vaults:
-  - name: has_warranty::restricted
-    path: .ward/vaults/restricted

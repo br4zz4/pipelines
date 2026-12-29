@@ -26,7 +26,6 @@ jobs:
         uses: br4zz4/pipelines/actions/conform@v5
         with:
           mode: check
-          vault: has_warranty
   detect:
     name: detect
     runs-on: ubuntu-24.04
@@ -83,9 +82,8 @@ jobs:
     with:
       module: core
       code_dir: modules/core/code
-      vault: has_warranty
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   warm-engine:
     name: warm / engine
     needs: [ conform, detect ]
@@ -94,9 +92,8 @@ jobs:
     with:
       module: engine
       code_dir: modules/engine/code
-      vault: has_warranty
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   warm-events:
     name: warm / events
     needs: [ conform, detect ]
@@ -105,9 +102,8 @@ jobs:
     with:
       module: events
       code_dir: services/events
-      vault: has_warranty
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   warm-gateway:
     name: warm / gateway
     needs: [ conform, detect ]
@@ -116,9 +112,8 @@ jobs:
     with:
       module: gateway
       code_dir: modules/gateway/code
-      vault: has_warranty
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   split:
     name: build / split
     needs: [ conform, detect, warm-core, warm-engine, warm-events, warm-gateway ]
