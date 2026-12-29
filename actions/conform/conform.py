@@ -174,6 +174,16 @@ def check_hooks(root, directory, side, module, promote=False):
     return problems
 
 
+def diff_test_warnings(root, project):
+    """pr and build run run/test.diff. A warning, not an error: inside v6 a passing project stays passing."""
+    return [
+        f"module {module['name']}: {module['code']}/run/test.diff is missing; pr and build run it, "
+        "so the test step will fail when this code changes"
+        for module in project["modules"]
+        if not os.path.isfile(os.path.join(root, module["code"], "run", "test.diff"))
+    ]
+
+
 def check_modules(root, project):
     problems = []
     for module in project["modules"]:
@@ -233,6 +243,8 @@ def main(argv=None):
     problems += check_reserved_job(root, project)
     problems += check_modules(root, project)
     problems += check_no_seed(root, project)
+    for warning in diff_test_warnings(root, project):
+        print(f"::warning::{warning}")
     for problem in problems:
         print(f"::error::{problem}")
     if problems:

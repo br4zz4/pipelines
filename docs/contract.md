@@ -93,7 +93,7 @@ A module name matches `[a-z][a-z0-9_]*`: it is the tag prefix and part of a job 
 - The `test` hook of a pull request receives `BASE_SHA`, the merge-base with the base branch; it is empty on `main`
   and on dispatch, and an empty value means run everything. What counts as impacted is the project's decision.
   The `diff_only` input of `checks.yml` (default `true`) picks the script: `true` runs `run/test.diff`, mandatory (a
-  missing file fails the step); `false` runs `run/test`. `regression` and `e2e` are not affected.
+  missing file fails the step, and `conform` warns about it ahead of time); `false` runs `run/test`. `regression` and `e2e` are not affected.
   `modules.<m>.code.timeout_minutes` (default `5`, at most `60`) caps each of `lint`, `audit` and `test` of the
   module; a job past it is cancelled and fails the check. `pr.yml` and `build / prepare` pass it to the
   `timeout_minutes` input of `checks.yml`; the workflows are generated, so the registry is the only place to raise it.

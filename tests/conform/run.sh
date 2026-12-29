@@ -50,7 +50,8 @@ build_project() {
   mkdir -p "${proj}"
   cp -R "${FIXTURE}/." "${proj}/"
   module_dirs | while read -r _ code infra; do
-    mkdir -p "${proj}/${code}/ci/checks" "${proj}/${infra}/ci/checks" "${proj}/${infra}/ci/deploy"
+    mkdir -p "${proj}/${code}/ci/checks" "${proj}/${code}/run" "${proj}/${infra}/ci/checks" "${proj}/${infra}/ci/deploy"
+    printf '#!/bin/sh\nset -eu\n' > "${proj}/${code}/run/test.diff"
     for hook in ${CODE_CHECKS}; do
       printf '#!/bin/sh\nset -eu\n' > "${proj}/${code}/ci/checks/${hook}.sh"
     done
@@ -100,6 +101,16 @@ if [ "${STATUS}" -eq 0 ]; then
   pass "conformant project exits 0"
 else
   fail "conformant project exits 0: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+
+new_case diff
+rm "${CASE}/modules/core/code/run/test.diff"
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ] && grep -q '^::warning::module core: modules/core/code/run/test.diff is missing' "${OUT}" \
+  && [ "$(grep -c '^::warning::' "${OUT}")" -eq 1 ]; then
+  pass "a module without run/test.diff passes with one warning"
+else
+  fail "a module without run/test.diff passes with one warning: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
 fi
 
 echo "# a: committed workflow differs from render"
