@@ -1316,10 +1316,17 @@ print("restricted_required=" + str(c["secrets"]["WARD_KEY_RESTRICTED"].get("requ
   uses=$(grep -c "secrets.WARD_KEY_RESTRICTED" "${DEPLOY_WORKFLOW}")
   guarded=$(grep "secrets.WARD_KEY_RESTRICTED" "${DEPLOY_WORKFLOW}" | grep -c "inputs.environment == 'production'")
   if [ "${uses}" -ge 6 ]; then ok "deploy reads WARD_KEY_RESTRICTED in preflight and every job"; else ko "deploy reads WARD_KEY_RESTRICTED in preflight and every job: ${uses}"; fi
-  if [ "${guarded}" -eq $(( uses - 2 )) ]; then ok "every job use is guarded by the production environment, except preflight and platform-deploy"; else ko "every job use is guarded by the production environment, except preflight and platform-deploy: ${guarded}/${uses}"; fi
+  if [ "${guarded}" -eq $(( uses - 1 )) ]; then ok "every job use is guarded by the production environment, except preflight"; else ko "every job use is guarded by the production environment, except preflight: ${guarded}/${uses}"; fi
   unguarded=$(grep "secrets.WARD_KEY_RESTRICTED" "${DEPLOY_WORKFLOW}" | grep -vc "inputs.environment == 'production'")
-  platform_use=$(grep -c "restricted-key: \${{ secrets.WARD_KEY_RESTRICTED }}" "${DEPLOY_WORKFLOW}")
-  if [ "${unguarded}" -eq 2 ] && [ "${platform_use}" -eq 1 ]; then ok "platform-deploy reads the restricted key in every environment"; else ko "platform-deploy reads the restricted key in every environment: unguarded=${unguarded} platform=${platform_use}"; fi
+  if [ "${unguarded}" -eq 1 ]; then ok "only the preflight reads the restricted key outside production"; else ko "only the preflight reads the restricted key outside production: unguarded=${unguarded}"; fi
+  check_lacks "deploy knows no platform-deploy action" "${DEPLOY_WORKFLOW}" "platform-deploy"
+  check_lacks "deploy knows no platform-publish action" "${DEPLOY_WORKFLOW}" "platform-publish"
+  check_lacks "deploy knows no brazza-deploy runner" "${DEPLOY_WORKFLOW}" "brazza-deploy"
+  check_lacks "deploy knows no registry.brazza.tech" "${DEPLOY_WORKFLOW}" "registry.brazza.tech"
+  check_lacks "deploy has no platform preflight output" "${DEPLOY_WORKFLOW}" "outputs.platform"
+  check_lacks "deploy has no tenant input" "${DEPLOY_WORKFLOW}" "inputs.tenant"
+  check_has "deployment job runs on the runners input with the default runner" "${DEPLOY_WORKFLOW}" "runs-on: \${{ fromJSON(inputs.runners).deployment || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}"
+  check_lacks "deploy.yml declares no tenant input" "${declared}" "tenant"
 }
 
 deploy_optional_job() {
@@ -2991,7 +2998,12 @@ build_workflow_shape() {
   build_dump
   d="${WORK}/build-dump"
   # assert
-  check_has "build declares the literal jobs" "${d}" "jobs=reuse-code reuse-infra code infra image platform release"
+  check_has "build declares the literal jobs" "${d}" "jobs=reuse-code reuse-infra code infra image release"
+  check_lacks "build has no platform job" "${d}" " platform "
+  check_lacks "build declares no tenant input" "${d}" "tenant"
+  check_lacks "build workflow never mentions platform-publish" "${BUILD_WORKFLOW}" "platform-publish"
+  check_lacks "build workflow never mentions tenant" "${BUILD_WORKFLOW}" "tenant"
+  if [ ! -e "${ROOT}/actions/platform-publish" ] && [ ! -e "${ROOT}/actions/platform-deploy" ]; then ok "platform-publish and platform-deploy actions are gone"; else ko "platform-publish and platform-deploy actions are gone"; fi
   check_has "build code needs reuse-code" "${d}" "code_needs=reuse-code"
   check_has "build infra needs reuse-infra" "${d}" "infra_needs=reuse-infra"
   if [ "$(grep '^code_needs=' "${d}" | cut -d= -f2)" != "$(grep '^infra_needs=' "${d}" | cut -d= -f2)" ]; then ok "build code and infra have different needs"; else ko "build code and infra have different needs: $(grep '_needs=' "${d}")"; fi
