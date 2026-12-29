@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """render — write a project's pr, main, build and deploy workflows from its registry.
 
-Reads <root>/.github/modules.json and <root>/.ward/config.yaml, and writes
+Reads <root>/.github/modules.json and writes
 pr.yml, main.yml, build.yml and deploy.yml. The output is deterministic: modules are
 sorted and nothing depends on the clock or the environment. A project with
 `promote` also gets promote.yml.
@@ -61,65 +61,28 @@ def read_json(path):
         raise RenderError(f"{path}: invalid JSON ({error})")
 
 
-def ward_vaults(path):
-    try:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-    except FileNotFoundError:
-        raise RenderError(f"missing {path}")
-    names, in_vaults = [], False
-    for line in text.splitlines():
-        if re.match(r"^vaults:\s*$", line):
-            in_vaults = True
-            continue
-        if in_vaults and line.strip() and not line[0].isspace() and not line.startswith("-"):
-            in_vaults = False
-        if not in_vaults:
-            continue
-        match = re.match(r"^\s*-?\s*name:\s*['\"]?([^'\"\s#]+)", line)
-        if match:
-            names.append(match.group(1))
-    return names
-
-
-def namespace(vaults):
-    """Return (namespace, has_restricted). The project namespace is the default
-    vault that has a `::restricted` pair; without any pair, the only default."""
-    defaults = {}
-    for name in vaults:
-        if name.endswith("::restricted"):
-            continue
-        base = name[: -len("::default")] if name.endswith("::default") else name
-        if "::" in base:
-            continue
-        if base in defaults:
-            raise RenderError(f".ward/config.yaml declares vault '{base}' twice (default and ::default)")
-        defaults[base] = name
-    paired = sorted(ns for ns in defaults if f"{ns}::restricted" in vaults)
-    if len(paired) > 1:
-        raise RenderError(f".ward/config.yaml declares more than one project namespace: {', '.join(paired)}")
-    if paired:
-        return paired[0], True
-    if len(defaults) == 1:
-        return next(iter(defaults)), False
-    if not defaults:
-        raise RenderError(".ward/config.yaml must declare a default vault <ns> (or <ns>::default)")
-    raise RenderError(
-        ".ward/config.yaml declares several default vaults without a ::restricted pair to pick the project: "
-        + ", ".join(sorted(defaults))
-    )
-
-
-def key_name(ns, restricted=False):
-    base = "WARD_KEY_" + re.sub(r"[^A-Za-z0-9]", "_", ns).upper()
-    return base + "_RESTRICTED" if restricted else base
-
-
 DEFAULT_SECRET_NAMES = ("WARD_KEY_DEFAULT", "WARD_KEY_RESTRICTED")
 
 
+SECRET_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
 def secret_names(registry):
-    return DEFAULT_SECRET_NAMES
+    if "secrets" not in registry:
+        return DEFAULT_SECRET_NAMES
+    config = registry["secrets"]
+    if not isinstance(config, dict):
+        raise RenderError("secrets: must be an object with optional 'default' and 'restricted'")
+    for key in config:
+        if key not in ("default", "restricted"):
+            raise RenderError(f"secrets: unknown key '{key}' (allowed: default, restricted)")
+    names = []
+    for key, fallback in zip(("default", "restricted"), DEFAULT_SECRET_NAMES):
+        value = config.get(key, fallback)
+        if not isinstance(value, str) or not SECRET_NAME.match(value):
+            raise RenderError(f"secrets.{key}: must be a secret name matching [A-Za-z_][A-Za-z0-9_]*")
+        names.append(value)
+    return tuple(names)
 
 
 def promote_config(registry, environments):
@@ -300,7 +263,7 @@ def validate_cache_env(module, cache_env):
 
 def load_project(root):
     registry = read_json(os.path.join(root, ".github", "modules.json"))
-    ns, restricted = namespace(ward_vaults(os.path.join(root, ".ward", "config.yaml")))
+    secrets = secret_names(registry)
     for key in REMOVED_KEYS:
         if key in registry:
             raise RenderError(f"'{key}' was removed in v3: delete it from .github/modules.json")
@@ -338,8 +301,7 @@ def load_project(root):
             {"name": name, "services": services, "code": code, "infra": infra, "timeout_minutes": timeout, "cache": cache}
         )
     return {
-        "ns": ns,
-        "restricted": restricted,
+        "secrets": secrets,
         "modules": result,
         "extra": list(registry.get("extra_workflows") or []),
         "shared": list(registry.get("shared") or []),
@@ -364,7 +326,6 @@ def checkout(extra=None):
 
 
 def conform_job(project, ref):
-    ns = project["ns"]
     lines = ["  conform:", "    name: conform", f"    runs-on: {job_runner(project, 'conform')}", "    timeout-minutes: 5", "    steps:"]
     lines += checkout(["persist-credentials: false"])
     lines += [
@@ -372,7 +333,6 @@ def conform_job(project, ref):
         f"        uses: {PIPELINES}/actions/conform@{ref}",
         "        with:",
         "          mode: check",
-        f"          vault: {ns}",
     ]
     return lines
 
@@ -413,7 +373,7 @@ def services_value(module):
 
 
 def lane_job(project, module, side, ref):
-    ns, name = project["ns"], module["name"]
+    name = module["name"]
     needs = f"{name}-changes" if side == "code" else f"[ {name}-changes, detect ]"
     lines = [
         f"  {name}-{side}:",
@@ -423,7 +383,6 @@ def lane_job(project, module, side, ref):
         f"    uses: {PIPELINES}/.github/workflows/{side}.yml@{ref}",
         "    with:",
         f"      module: {name}",
-        f"      vault: {ns}",
         f"      {side}_dir: {module[side]}",
     ]
     if side == "code":
@@ -431,7 +390,7 @@ def lane_job(project, module, side, ref):
         if module["timeout_minutes"] != DEFAULT_TIMEOUT_MINUTES:
             lines.append(f"      timeout_minutes: {module['timeout_minutes']}")
     lines += runner_inputs(project)
-    lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}"]
+    lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{project['secrets'][0]} }}}}"]
     return lines
 
 
@@ -527,7 +486,6 @@ def cache_lookup_steps(module, project, ref):
 
 
 def warm_jobs(project, ref):
-    ns = project["ns"]
     lines = []
     for module in warmed_modules(project):
         name = module["name"]
@@ -540,12 +498,11 @@ def warm_jobs(project, ref):
             "    with:",
             f"      module: {name}",
             f"      code_dir: {module['code']}",
-            f"      vault: {ns}",
         ]
         if module["timeout_minutes"] != DEFAULT_TIMEOUT_MINUTES:
             lines.append(f"      timeout_minutes: {module['timeout_minutes']}")
         lines += runner_inputs(project)
-        lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}"]
+        lines += ["    secrets:", f"      WARD_KEY: ${{{{ secrets.{project['secrets'][0]} }}}}"]
     return lines
 
 
@@ -592,7 +549,6 @@ def target_job(project, ref):
 
 
 def build_job(project, ref):
-    ns = project["ns"]
     t = "needs.target.outputs"
     lines = [
         "  build:",
@@ -610,7 +566,6 @@ def build_job(project, ref):
         f"    uses: {PIPELINES}/.github/workflows/build.yml@{ref}",
         "    with:",
         f"      module: ${{{{ {t}.module }}}}",
-        f"      vault: {ns}",
         f"      tag: ${{{{ {t}.tag }}}}",
         f"      code_dir: ${{{{ {t}.code_dir }}}}",
         f"      infra_dir: ${{{{ {t}.infra_dir }}}}",
@@ -627,7 +582,7 @@ def build_job(project, ref):
     lines += runner_inputs(project)
     lines += [
         "    secrets:",
-        f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}",
+        f"      WARD_KEY: ${{{{ secrets.{project['secrets'][0]} }}}}",
     ]
     return lines
 
@@ -671,7 +626,6 @@ def releases_job(project, ref):
 
 
 def deploy_job(project, ref):
-    ns = project["ns"]
     rs = "needs.release-start.outputs"
     lines = [
         "  deploy:",
@@ -684,7 +638,6 @@ def deploy_job(project, ref):
         f"    uses: {PIPELINES}/.github/workflows/deploy.yml@{ref}",
         "    with:",
         f"      module: ${{{{ {rs}.module }}}}",
-        f"      vault: {ns}",
         f"      tag: ${{{{ fromJSON({rs}.releases)[{rs}.module] }}}}",
         f"      environment: ${{{{ {rs}.environment }}}}",
         f"      code_dir: ${{{{ {rs}.code_dir }}}}",
@@ -698,10 +651,9 @@ def deploy_job(project, ref):
     lines += runner_inputs(project)
     lines += [
         "    secrets:",
-        f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}",
+        f"      WARD_KEY: ${{{{ secrets.{project['secrets'][0]} }}}}",
     ]
-    if project["restricted"]:
-        lines.append(f"      WARD_KEY_RESTRICTED: ${{{{ secrets.{key_name(ns, True)} }}}}")
+    lines.append(f"      WARD_KEY_RESTRICTED: ${{{{ secrets.{project['secrets'][1]} }}}}")
     return lines
 
 
@@ -775,7 +727,6 @@ def promote_target_job(project, ref):
 
 
 def promote_job(project, ref):
-    ns = project["ns"]
     return [
         "  promote:",
         "    name: promote",
@@ -786,7 +737,6 @@ def promote_job(project, ref):
         f"    uses: {PIPELINES}/.github/workflows/promote.yml@{ref}",
         "    with:",
         "      module: ${{ needs.target.outputs.module }}",
-        f"      vault: {ns}",
         "      tag: ${{ needs.target.outputs.tag }}",
         "      code_dir: ${{ needs.target.outputs.code_dir }}",
         "      services: ${{ needs.target.outputs.services }}",
@@ -796,7 +746,7 @@ def promote_job(project, ref):
         *promote_route_inputs(project, "      "),
         *runner_inputs(project),
         "    secrets:",
-        f"      WARD_KEY: ${{{{ secrets.{key_name(ns)} }}}}",
+        f"      WARD_KEY: ${{{{ secrets.{project['secrets'][0]} }}}}",
     ]
 
 
