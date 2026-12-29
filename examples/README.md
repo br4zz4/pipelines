@@ -34,7 +34,7 @@ file.
 2. `code/ci/checks/*.sh` into `modules/<module>/code/ci/checks/`,
    `infra/ci/checks/*.sh` into `modules/<module>/infra/ci/checks/`, and
    `infra/ci/deploy/*.sh` into `modules/<module>/infra/ci/deploy/`.
-   The vocabulary is closed and every hook is mandatory; a module with nothing
+   The vocabulary is closed and every hook is mandatory except `migrate`, `rollout` and `notify`; a module with nothing
    to do keeps a script that prints why and exits 0:
 
 | side | context | hook | job (GitHub UI) | what it does |
@@ -46,6 +46,9 @@ file.
 | infra | `deploy` | `apply` | `deploy / apply` | make the infrastructure match the release; "nothing to apply" is valid |
 | infra | `deploy` | `deployment` | `deploy / deployment` | release the image; never touches infrastructure |
 | infra | `deploy` | `verify` | `deploy / verify` | check the environment as it runs; writes `url=<url>` |
+| infra | `deploy` | `migrate` | `deploy / migrate` | optional; run migrations, `skipping` without the script |
+| infra | `deploy` | `rollout` | `deploy / rollout` | optional; shift traffic, `skipping` without the script |
+| infra | `deploy` | `notify` | `deploy / notify` | optional; tell whoever must know, `skipping` without the script |
 
    These examples cover the platform side (infra hooks and `build`). The language
    hooks (`lint`, `audit`, `test`) live with the language: see `examples/polyglot` in
@@ -122,7 +125,7 @@ just the final stage. `--mount=type=cache` in the Dockerfile is a local daemon
 cache: effective on a laptop, useless on ephemeral GitHub Actions runners.
 
 One output crosses the pipeline boundary through `$GITHUB_OUTPUT`: `verify` writes
-`url=<url>`; `record` stores it and `notify` prints it. There is no rollback hook: a
+`url=<url>`; `record` stores it and the optional `notify` hook receives `DEPLOY_RESULT` (`success`, `rolled back` or `failed`). There is no rollback hook: a
 failed deploy dispatches a deploy of the last release recorded green, which runs the
 same hooks, so `deployment` only has to be able to raise any release.
 

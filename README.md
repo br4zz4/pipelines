@@ -223,7 +223,7 @@ everywhere else it only reports.
 
 Actions: `conform` (and `render.py`), `detect`, `split`, `target`, `releases`, `rollback`, `reuse`, `step`
 (toolchain → cache → packages → setup → hook), `hook`, `tag` (next name), `stamp` (publish the release tag),
-`requirements`, `resolve`, `record`, `notify`, `gate`, `promote`.
+`requirements`, `resolve`, `record`, `gate`, `promote`.
 
 ## Requirements
 
