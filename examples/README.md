@@ -125,7 +125,7 @@ just the final stage. `--mount=type=cache` in the Dockerfile is a local daemon
 cache: effective on a laptop, useless on ephemeral GitHub Actions runners.
 
 One output crosses the pipeline boundary through `$GITHUB_OUTPUT`: `verify` writes
-`url=<url>`; `record` stores it and the optional `notify` hook receives `DEPLOY_RESULT` (`success`, `rolled back` or `failed`). There is no rollback hook: a
+`url=<url>`; `record` stores it and the optional `notify` hook receives `DEPLOY_RESULT` (`success` or `failure`) and `NOTIFY_STATUS` (`ok`, `rolled back` or `failed`). There is no rollback hook: a
 failed deploy dispatches a deploy of the last release recorded green, which runs the
 same hooks, so `deployment` only has to be able to raise any release.
 
