@@ -429,66 +429,23 @@ for pair in promote-zero:max_per_day promote-unknown-key:bogus_key; do
   fi
 done
 
-echo "# sentry: key adds the sentry inputs to build and deploy"
-SENTRY="${FIXTURES}/sentry"
-status=0
-python3 "${RENDER}" --root "${SENTRY}" --out "${WORK}/sentry" >/dev/null 2>"${WORK}/err-sentry" || status=$?
-if [ "${status}" -eq 0 ]; then
-  pass "sentry fixture renders with exit 0"
-else
-  fail "sentry fixture renders with exit 0 (status=${status})"
-fi
-for f in pr.yml main.yml build.yml deploy.yml; do
-  if [ -f "${WORK}/sentry/${f}" ] && cmp -s "${WORK}/sentry/${f}" "${SENTRY}/expected/${f}"; then
-    pass "sentry fixture ${f} matches the expected bytes"
+echo "# sentry key was removed in v3"
+for case in object empty invalid; do
+  case "${case}" in
+    object) value='{"org": "brazza-tech", "project": "has_warranty"}' ;;
+    empty) value='{}' ;;
+    invalid) value='{"project": "has_warranty", "bogus_key": true}' ;;
+  esac
+  mkdir -p "${WORK}/sentry-removed-${case}/.github"
+  cp -R "${FIXTURES}/single-module/.ward" "${WORK}/sentry-removed-${case}/.ward"
+  printf '{"modules": {"solo": {}}, "sentry": %s}\n' "${value}" > "${WORK}/sentry-removed-${case}/.github/modules.json"
+  status=0
+  "${PY}" "${RENDER}" --root "${WORK}/sentry-removed-${case}" --out "${WORK}/sentry-removed-${case}-out" \
+    >/dev/null 2>"${WORK}/err-sentry-removed-${case}" || status=$?
+  if [ "${status}" -eq 2 ] && [ "$(head -n 1 "${WORK}/err-sentry-removed-${case}")" = "render: 'sentry' was removed in v3: delete it from .github/modules.json" ] && [ -z "$(ls "${WORK}/sentry-removed-${case}-out" 2>/dev/null)" ]; then
+    pass "sentry ${case} exits 2 with the removal message and writes nothing"
   else
-    fail "sentry fixture ${f} matches the expected bytes"
-    diff "${SENTRY}/expected/${f}" "${WORK}/sentry/${f}" 2>&1 | head -10 || true
-  fi
-done
-if [ "$(ls "${WORK}/sentry" 2>/dev/null | tr '\n' ' ')" = "build.yml deploy.yml main.yml pr.yml " ]; then
-  pass "sentry writes no extra workflow"
-else
-  fail "sentry writes no extra workflow"
-fi
-if grep -q '^      sentry_url: https://sentry.io$' "${WORK}/sentry/build.yml" "${WORK}/sentry/deploy.yml"; then
-  pass "sentry.url defaults to https://sentry.io"
-else
-  fail "sentry.url defaults to https://sentry.io"
-fi
-SENTRY_URL="${FIXTURES}/sentry-url"
-status=0
-python3 "${RENDER}" --root "${SENTRY_URL}" --out "${WORK}/sentry-url" >/dev/null 2>&1 || status=$?
-for f in pr.yml main.yml build.yml deploy.yml; do
-  if [ "${status}" -eq 0 ] && [ -f "${WORK}/sentry-url/${f}" ] && cmp -s "${WORK}/sentry-url/${f}" "${SENTRY_URL}/expected/${f}"; then
-    pass "sentry-url fixture ${f} matches the expected bytes"
-  else
-    fail "sentry-url fixture ${f} matches the expected bytes"
-  fi
-done
-python3 "${RENDER}" --root "${SENTRY}" --out "${WORK}/sentry2" >/dev/null 2>&1 || true
-same=1
-for f in pr.yml main.yml build.yml deploy.yml; do
-  cmp -s "${WORK}/sentry/${f}" "${WORK}/sentry2/${f}" || same=0
-done
-if [ "${same}" -eq 1 ] && [ -f "${WORK}/sentry/build.yml" ]; then
-  pass "sentry render is deterministic"
-else
-  fail "sentry render is deterministic"
-fi
-python3 "${RENDER}" --root "${SENTRY}" --out "${WORK}/sentry-beta" --ref v1-beta >/dev/null 2>&1 || true
-if [ -f "${WORK}/sentry-beta/build.yml" ] \
-  && grep -q 'br4zz4/pipelines/.github/workflows/build.yml@v1-beta' "${WORK}/sentry-beta/build.yml" \
-  && grep -q '^      sentry_org: brazza-tech$' "${WORK}/sentry-beta/build.yml"; then
-  pass "sentry inputs survive --ref"
-else
-  fail "sentry inputs survive --ref"
-fi
-for f in pr.yml main.yml; do
-  if [ -f "${WORK}/sentry/${f}" ] && ! grep -q 'sentry' "${WORK}/sentry/${f}"; then
-    pass "sentry never reaches ${f}"
-  else
-    fail "sentry never reaches ${f}"
+    fail "sentry ${case} exits 2 with the removal message and writes nothing (status=${status})"
   fi
 done
 
@@ -499,20 +456,6 @@ for fx in four-modules single-module no-restricted promote; do
     pass "${fx} renders no sentry input"
   else
     fail "${fx} renders no sentry input"
-  fi
-done
-
-echo "# invalid sentry config"
-for pair in sentry-no-org:org sentry-empty-project:project sentry-http-url:url sentry-unknown-key:bogus_key; do
-  case="${pair%%:*}"
-  key="${pair##*:}"
-  status=0
-  python3 "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
-    >/dev/null 2>"${WORK}/err-${case}" || status=$?
-  if [ "${status}" -eq 2 ] && grep -q "sentry" "${WORK}/err-${case}" && grep -q "${key}" "${WORK}/err-${case}" && [ ! -e "${WORK}/inv-${case}/build.yml" ]; then
-    pass "invalid ${case} exits 2 citing ${key}"
-  else
-    fail "invalid ${case} exits 2 citing ${key} (status=${status})"
   fi
 done
 
@@ -768,7 +711,7 @@ else
 fi
 
 echo "# runners: without the key nothing changes"
-for fx in four-modules single-module no-restricted promote sentry; do
+for fx in four-modules single-module no-restricted promote; do
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/norunners-${fx}" >/dev/null 2>&1 || true
   if [ -f "${WORK}/norunners-${fx}/pr.yml" ] && ! grep -rqE 'runner_|runners:' "${WORK}/norunners-${fx}"; then
     pass "${fx} renders no runner_ and no runners input"
