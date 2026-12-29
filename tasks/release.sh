@@ -21,6 +21,13 @@ case "${TAG}" in
   *) echo "release: tag must look like v2 or v3-beta, got '${TAG}'" >&2; exit 2 ;;
 esac
 
+case "${TAG}" in
+  v4 | v5-beta)
+    echo "release: ${TAG} is frozen; main is the v5 line" >&2
+    exit 1
+    ;;
+esac
+
 if [ -n "$(git status --porcelain)" ]; then
   echo "release: the working tree is not clean" >&2
   exit 1
