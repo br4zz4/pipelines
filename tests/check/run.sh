@@ -325,11 +325,10 @@ neutral_ok "https://api.github.com is allowed" "${NEUTRAL_SCRIPT}" "curl https:/
 neutral_bad "kubectl in an action script is barred" "${NEUTRAL_SCRIPT}" \
   "kubectl rollout status deploy/app" '.*kubectl'
 
-for rel in examples/zz-neutral/deploy.sh; do
-  neutral_ok "examples may name a stack tool" "${rel}" "kubectl apply -f x.yaml"
-  neutral_ok "examples may name a foreign host" "${rel}" "curl https://registry.example.com/x"
-  neutral_ok "examples may use a foreign action" "${rel}" "uses: some-org/some-action@v1"
-done
+EXAMPLE_SCRIPT="examples/zz-neutral/deploy.sh"
+neutral_ok "examples may name a stack tool" "${EXAMPLE_SCRIPT}" "kubectl apply -f x.yaml"
+neutral_ok "examples may name a foreign host" "${EXAMPLE_SCRIPT}" "curl https://registry.example.com/x"
+neutral_ok "examples may use a foreign action" "${EXAMPLE_SCRIPT}" "uses: some-org/some-action@v1"
 neutral_ok "tests may name a stack tool" "tests/zz-neutral/case.sh" "kubectl apply -f x.yaml"
 neutral_ok "docs may name a foreign host" "docs/zz-neutral.md" "see https://registry.example.com/x"
 
