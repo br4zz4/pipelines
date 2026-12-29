@@ -6,7 +6,7 @@
 Subcommands:
   target  --tag T --event E --modules JSON [--from F] [--to D]
           Validates the release tag, finds its module and reads the record in F.
-          Output (GITHUB_OUTPUT): module, tag, code_dir, services, release_url.
+          Output (GITHUB_OUTPUT): module, tag, code_dir, infra_dir, services, release_url.
   decide  --tag T --module M --max-per-day N [--from F] [--to D]
           Runs after regression and e2e passed. First match wins:
             superseded  a newer tag is green in F, or D already has a newer one
@@ -128,6 +128,7 @@ def target(args):
     emit("module", module)
     emit("tag", args.tag)
     emit("code_dir", spec.get("code", ""))
+    emit("infra_dir", spec.get("infra") or f"modules/{module}/infra")
     emit("services", spec.get("services", ""))
     emit("release_url", release_url)
 

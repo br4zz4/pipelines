@@ -694,7 +694,7 @@ def render_deploy(project, ref):
 
 
 def modules_json(project):
-    modules = {m["name"]: {"code": m["code"], "services": ",".join(m["services"])} for m in project["modules"]}
+    modules = {m["name"]: {"code": m["code"], "infra": m["infra"], "services": ",".join(m["services"])} for m in project["modules"]}
     return json.dumps(modules, sort_keys=True, separators=(",", ":"))
 
 
