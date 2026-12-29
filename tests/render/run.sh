@@ -386,6 +386,13 @@ else
   fail "promote deploy.yml has the force input and passes require_promoted"
 fi
 
+if grep -q '^      infra_dir: ${{ steps.target.outputs.infra_dir }}$' "${WORK}/promote/promote.yml" \
+  && grep -q '^      infra_dir: ${{ needs.target.outputs.infra_dir }}$' "${WORK}/promote/promote.yml"; then
+  pass "promote.yml carries infra_dir from target to the promote job"
+else
+  fail "promote.yml carries infra_dir from target to the promote job"
+fi
+
 echo "# max_per_day is 0 when promote has no limit"
 mkdir -p "${WORK}/nolimit/.github"
 printf '{"modules": {"solo": {}}, "promote": {}}\n' > "${WORK}/nolimit/.github/modules.json"

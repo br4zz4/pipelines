@@ -182,6 +182,25 @@ if [ "${STATUS}" -eq 0 ]; then
 else
   fail "infra migrate.sh and rollout.sh are accepted: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
 fi
+new_case opt4
+rm -f "${CASE}/modules/core/infra/ci/deploy/notify.sh"
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ]; then
+  pass "infra without notify.sh is accepted"
+else
+  fail "infra without notify.sh is accepted: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+new_case opt5
+printf '#!/bin/sh\n' > "${CASE}/modules/core/infra/ci/deploy/notify.sh"
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ]; then
+  pass "infra notify.sh is accepted"
+else
+  fail "infra notify.sh is accepted: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+new_case opt6
+printf '#!/bin/sh\n' > "${CASE}/modules/core/code/ci/checks/notify.sh"
+expect_violation "notify.sh in a code dir is rejected" "${CASE}" "notify.sh"
 new_case opt2
 printf '#!/bin/sh\n' > "${CASE}/modules/core/infra/ci/deploy/outro.sh"
 expect_violation "unknown deploy hook outro.sh is still rejected" "${CASE}" "outro.sh"
