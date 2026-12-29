@@ -14,10 +14,6 @@ on:
         description: Directory of the code side
         required: true
         type: string
-      vault:
-        description: Ward namespace of the project
-        required: true
-        type: string
       timeout_minutes:
         description: Minutes the deps job may run before it is cancelled
         required: false
@@ -41,6 +37,8 @@ jobs:
     name: deps
     runs-on: ${{ fromJSON(inputs.runners).warm || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
+    env:
+      WARD_KEY: ${{ secrets.WARD_KEY }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -54,5 +52,3 @@ jobs:
           dir: ${{ inputs.code_dir }}
           step: deps
           environment: test
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}

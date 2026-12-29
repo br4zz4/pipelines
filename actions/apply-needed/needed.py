@@ -7,7 +7,7 @@ environment, it only costs a job. This script answers `needed=false` only when i
 prove that:
 
   FORCE=true           always `true` (a rollback re-applies what the release it returns to expects)
-  production           always `true` (the image is promoted and the restricted vault read)
+  production           always `true` (the release is promoted to production)
   no previous release  `true`
   previous == tag      `true` (a re-run)
   otherwise            the `infra` side of MODULE, as `detect` computes it for each commit step

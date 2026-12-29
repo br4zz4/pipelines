@@ -21,7 +21,6 @@ jobs:
     with:
       environment: production
       module: core
-      vault: app
       tag: v1
       code_dir: modules/app/code
       infra_dir: modules/app/infra

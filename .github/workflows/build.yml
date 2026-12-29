@@ -14,10 +14,6 @@ on:
         description: Module name
         required: true
         type: string
-      vault:
-        description: Ward namespace of the project
-        required: true
-        type: string
       tag:
         description: Release tag the build publishes, `<module>.YYYY-MM-DD.NNN`
         required: true
@@ -128,7 +124,6 @@ jobs:
     uses: br4zz4/pipelines/.github/workflows/code.yml@v5
     with:
       module: ${{ inputs.module }}
-      vault: ${{ inputs.vault }}
       code_dir: ${{ inputs.code_dir }}
       services: ${{ inputs.services }}
       skip_lint: ${{ inputs.reuse == 'true' && needs.reuse-code.outputs.lint || 'false' }}
@@ -148,7 +143,6 @@ jobs:
     uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
     with:
       module: ${{ inputs.module }}
-      vault: ${{ inputs.vault }}
       infra_dir: ${{ inputs.infra_dir }}
       skip_validate: ${{ inputs.reuse == 'true' && needs.reuse-infra.outputs.validate || 'false' }}
       skip_plan: ${{ inputs.reuse == 'true' && needs.reuse-infra.outputs.plan || 'false' }}
@@ -164,6 +158,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      WARD_KEY: ${{ secrets.WARD_KEY }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -178,9 +174,6 @@ jobs:
           dir: ${{ inputs.code_dir }}
           step: build
           environment: staging
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}
-          scopes: ${{ inputs.vault }}:secrets.${{ inputs.module }}.infra.staging
           tag: ${{ inputs.tag }}
   release:
     name: release

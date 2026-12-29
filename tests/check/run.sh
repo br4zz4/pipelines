@@ -76,6 +76,7 @@ expect_ok green-node24-actions
 expect_ok green-checkout-v4-only
 expect_ok green-node-above-limit
 expect_ok green-contents-write-allowed
+expect_ok green-restricted-job-env-guarded
 
 expect_violation bad-name-expr-job ci.yml 'ci.yml#core'
 expect_violation bad-name-expr-step ci.yml 'ci.yml#core'
@@ -87,6 +88,8 @@ expect_violation bad-deploy-environment-always deploy.yml 'deploy.yml#deploy'
 expect_violation bad-restricted-other-file ci.yml 'ci.yml'
 expect_violation bad-restricted-no-production deploy.yml 'deploy.yml'
 expect_violation bad-restricted-caller-other-file build.yml 'build.yml'
+expect_violation bad-restricted-guard-not-equal deploy.yml 'deploy.yml'
+expect_violation bad-restricted-job-env-unguarded deploy.yml 'deploy.yml'
 expect_violation bad-gate-missing pr.yml 'pr.yml'
 expect_violation bad-gate-no-always pr.yml 'pr.yml'
 expect_violation bad-gate-always pr.yml 'pr.yml'
@@ -220,6 +223,20 @@ else
   fail "a reusable without the runners input fails, got ${status}"
   cat "${WORK}/out" "${WORK}/err"
 fi
+
+echo "# the pipeline workflows hand out no secret wholesale"
+for name in bad-secrets-inherit bad-secrets-tojson; do
+  fresh_repo
+  cp "${FIXTURES}/${name}/deploy.yml" "${REPO}/.github/workflows/deploy.yml"
+  status=0
+  "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  if [ "${status}" -eq 1 ] && grep -q '^::error::.*deploy.yml.*hands out every secret' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+    pass "${name}"
+  else
+    fail "${name}: expected exit 1 with 'hands out every secret' on deploy.yml, got ${status}"
+    cat "${WORK}/out" "${WORK}/err"
+  fi
+done
 
 echo "# internal references must be @v5 when check.py scans this repository"
 fresh_repo

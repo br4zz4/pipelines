@@ -24,7 +24,6 @@ jobs:
         uses: br4zz4/pipelines/actions/conform@v5
         with:
           mode: check
-          vault: has_warranty
   target:
     name: target
     runs-on: ubuntu-24.04
@@ -65,7 +64,6 @@ jobs:
     uses: br4zz4/pipelines/.github/workflows/build.yml@v5
     with:
       module: ${{ needs.target.outputs.module }}
-      vault: has_warranty
       tag: ${{ needs.target.outputs.tag }}
       code_dir: ${{ needs.target.outputs.code_dir }}
       infra_dir: ${{ needs.target.outputs.infra_dir }}
@@ -75,4 +73,4 @@ jobs:
       reuse: ${{ needs.target.outputs.reuse }}
       base: ${{ needs.target.outputs.base }}
     secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_HAS_WARRANTY }}
+      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}

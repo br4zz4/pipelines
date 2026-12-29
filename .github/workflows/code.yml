@@ -11,10 +11,6 @@ on:
         description: Module name
         required: true
         type: string
-      vault:
-        description: Ward namespace of the project
-        required: true
-        type: string
       code_dir:
         description: Directory of the code side
         required: true
@@ -68,6 +64,8 @@ jobs:
     if: ${{ inputs.skip_lint != 'true' }}
     runs-on: ${{ fromJSON(inputs.runners).lint || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
+    env:
+      WARD_KEY: ${{ secrets.WARD_KEY }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -81,13 +79,13 @@ jobs:
           dir: ${{ inputs.code_dir }}
           step: lint
           environment: test
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}
   audit:
     name: audit
     if: ${{ inputs.skip_audit != 'true' }}
     runs-on: ${{ fromJSON(inputs.runners).audit || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
+    env:
+      WARD_KEY: ${{ secrets.WARD_KEY }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -101,8 +99,6 @@ jobs:
           dir: ${{ inputs.code_dir }}
           step: audit
           environment: test
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}
   test:
     name: test
     if: ${{ inputs.skip_test != 'true' }}
@@ -122,6 +118,8 @@ jobs:
         ports:
           - 6379:6379
         options: --health-cmd="redis-cli ping" --health-interval=2s --health-timeout=5s --health-retries=30
+    env:
+      WARD_KEY: ${{ secrets.WARD_KEY }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -147,8 +145,5 @@ jobs:
           dir: ${{ inputs.code_dir }}
           step: test
           environment: test
-          vault: ${{ inputs.vault }}
-          key: ${{ secrets.WARD_KEY }}
-          scopes: ${{ inputs.vault }}:secrets.ci.test
           base-sha: ${{ steps.base.outputs.sha }}
           diff-only: ${{ inputs.diff_only }}
