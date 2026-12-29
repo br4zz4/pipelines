@@ -115,6 +115,13 @@ def key_name(ns, restricted=False):
     return base + "_RESTRICTED" if restricted else base
 
 
+DEFAULT_SECRET_NAMES = ("WARD_KEY_DEFAULT", "WARD_KEY_RESTRICTED")
+
+
+def secret_names(registry):
+    return DEFAULT_SECRET_NAMES
+
+
 def promote_config(registry, environments):
     if "promote" not in registry:
         return None
