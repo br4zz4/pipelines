@@ -263,5 +263,85 @@ else
   cat "${WORK}/out" "${WORK}/err"
 fi
 
+echo "# neutrality: the pipeline carries no consumer, org, host or stack"
+inject() {
+  rel="${1}"
+  body="${2}"
+  fresh_repo
+  mkdir -p "$(dirname "${REPO}/${rel}")"
+  printf '%s\n' "${body}" >> "${REPO}/${rel}"
+  status=0
+  "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
+}
+
+neutral_bad() {
+  scenario="${1}"
+  rel="${2}"
+  body="${3}"
+  rule="${4}"
+  inject "${rel}" "${body}"
+  if [ "${status}" -eq 1 ] \
+    && grep -qE "^::error::${rel}:[0-9]+: neutrality: ${rule}" "${WORK}/out" \
+    && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+    pass "${scenario}"
+  else
+    fail "${scenario}: expected exit 1 with ::error::${rel}:<line>: neutrality: ${rule}, got ${status}"
+    cat "${WORK}/out" "${WORK}/err"
+  fi
+}
+
+neutral_ok() {
+  scenario="${1}"
+  rel="${2}"
+  body="${3}"
+  inject "${rel}" "${body}"
+  if [ "${status}" -eq 0 ] && ! grep -q 'neutrality' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err"; then
+    pass "${scenario}"
+  else
+    fail "${scenario}: expected exit 0 without neutrality, got ${status}"
+    cat "${WORK}/out" "${WORK}/err"
+  fi
+}
+
+NEUTRAL_ACTION="actions/zz-neutral/action.yml"
+NEUTRAL_SCRIPT="actions/zz-neutral/run.sh"
+
+neutral_bad "github.repository_owner in an action is barred" "${NEUTRAL_ACTION}" \
+  "if: github.repository_owner == 'x'" '.*repository_owner'
+neutral_bad "github.repository_owner in a workflow is barred" ".github/workflows/code.yml" \
+  "# if: github.repository_owner == 'x'" '.*repository_owner'
+neutral_bad "an external uses outside the allowlist is barred" "${NEUTRAL_ACTION}" \
+  "      uses: some-org/some-action@v1" '.*some-org/some-action'
+neutral_ok "jdx/mise-action@v4 passes" "${NEUTRAL_ACTION}" "      uses: jdx/mise-action@v4"
+neutral_ok "actions/checkout@v7 passes" "${NEUTRAL_ACTION}" "      uses: actions/checkout@v7"
+neutral_ok "the local setup action passes" "${NEUTRAL_ACTION}" "      uses: ./.github/actions/setup"
+neutral_ok "a br4zz4 action passes" "${NEUTRAL_ACTION}" "      uses: br4zz4/pipelines/actions/gate@v5"
+neutral_bad "an unknown host in a yml action is barred" "${NEUTRAL_ACTION}" \
+  "      run: curl https://registry.example.com/x" '.*registry\.example\.com'
+neutral_bad "an unknown host in a sh script is barred" "${NEUTRAL_SCRIPT}" \
+  "curl https://registry.example.com/x" '.*registry\.example\.com'
+neutral_ok "https://github.com is allowed" "${NEUTRAL_SCRIPT}" "curl https://github.com/x"
+neutral_ok "https://api.github.com is allowed" "${NEUTRAL_SCRIPT}" "curl https://api.github.com"
+neutral_bad "kubectl in an action script is barred" "${NEUTRAL_SCRIPT}" \
+  "kubectl rollout status deploy/app" '.*kubectl'
+
+for rel in examples/zz-neutral/deploy.sh; do
+  neutral_ok "examples may name a stack tool" "${rel}" "kubectl apply -f x.yaml"
+  neutral_ok "examples may name a foreign host" "${rel}" "curl https://registry.example.com/x"
+  neutral_ok "examples may use a foreign action" "${rel}" "uses: some-org/some-action@v1"
+done
+neutral_ok "tests may name a stack tool" "tests/zz-neutral/case.sh" "kubectl apply -f x.yaml"
+neutral_ok "docs may name a foreign host" "docs/zz-neutral.md" "see https://registry.example.com/x"
+
+echo "# cross-platform: no GNU-only tokens in the scripts"
+for token in 'sed -i ' 'sed -i$' 'readlink -f' 'date -d'; do
+  hits="$(grep -nE -- "${token}" "${ROOT}"/actions/*/*.sh "${ROOT}"/tasks/*.sh 2>/dev/null | grep -vE "sed -i ?['\"]?\.[a-z]|sed -i ''" || true)"
+  if [ -z "${hits}" ]; then
+    pass "no '${token}' in actions/*/*.sh and tasks/*.sh"
+  else
+    fail "no '${token}' in actions/*/*.sh and tasks/*.sh: ${hits}"
+  fi
+done
+
 echo "${PASSED} passed, ${FAILED} failed"
 [ "${FAILED}" -eq 0 ]
