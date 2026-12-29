@@ -88,7 +88,7 @@ jobs:
         with:
           submodules: recursive
       - name: lint
-        uses: br4zz4/pipelines/actions/step@v6
+        uses: br4zz4/pipelines/actions/step@v6-beta
         with:
           module: ${{ inputs.module }}
           side: code
@@ -108,7 +108,7 @@ jobs:
         with:
           submodules: recursive
       - name: audit
-        uses: br4zz4/pipelines/actions/step@v6
+        uses: br4zz4/pipelines/actions/step@v6-beta
         with:
           module: ${{ inputs.module }}
           side: code
@@ -154,7 +154,7 @@ jobs:
             echo "sha=" >> "${GITHUB_OUTPUT}"
           fi
       - name: test
-        uses: br4zz4/pipelines/actions/step@v6
+        uses: br4zz4/pipelines/actions/step@v6-beta
         with:
           module: ${{ inputs.module }}
           side: code
@@ -176,7 +176,7 @@ jobs:
         with:
           submodules: recursive
       - name: validate
-        uses: br4zz4/pipelines/actions/step@v6
+        uses: br4zz4/pipelines/actions/step@v6-beta
         timeout-minutes: 25
         with:
           module: ${{ inputs.module }}
@@ -186,7 +186,7 @@ jobs:
           environment: test
       - name: plan
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: br4zz4/pipelines/actions/step@v6
+        uses: br4zz4/pipelines/actions/step@v6-beta
         timeout-minutes: 25
         with:
           module: ${{ inputs.module }}

@@ -24,7 +24,7 @@ runs:
   steps:
     - name: deployment
       if: inputs.command == 'run'
-      uses: br4zz4/pipelines/actions/step@v6
+      uses: br4zz4/pipelines/actions/step@v6-beta
       with:
         mode: setup
         module: ${{ inputs.module }}
@@ -37,7 +37,7 @@ runs:
 
     - name: migrate
       if: inputs.command == 'run'
-      uses: br4zz4/pipelines/actions/step@v6
+      uses: br4zz4/pipelines/actions/step@v6-beta
       with:
         mode: setup
         module: ${{ inputs.module }}

@@ -107,7 +107,7 @@ runs:
 
     - name: packages
       if: steps.present.outputs.present == 'true'
-      uses: br4zz4/pipelines/actions/packages@v6
+      uses: br4zz4/pipelines/actions/packages@v6-beta
       with:
         module: ${{ inputs.module }}
         hooks: ${{ inputs.step }}
@@ -150,7 +150,7 @@ runs:
     - name: hook
       id: hook
       if: steps.present.outputs.present == 'true' && inputs.mode == 'run'
-      uses: br4zz4/pipelines/actions/hook@v6
+      uses: br4zz4/pipelines/actions/hook@v6-beta
       env:
         TEST_WORKERS: ${{ steps.workers.outputs.value }}
         MODULE: ${{ inputs.module }}

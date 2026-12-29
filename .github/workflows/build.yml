@@ -53,16 +53,16 @@ jobs:
           fetch-tags: true
           persist-credentials: false
       - name: conform
-        uses: br4zz4/pipelines/actions/conform@v6
+        uses: br4zz4/pipelines/actions/conform@v6-beta
         with:
           mode: check
       - name: target
         id: target
-        uses: br4zz4/pipelines/actions/target@v6
+        uses: br4zz4/pipelines/actions/target@v6-beta
       - name: code
         id: code
         if: steps.target.outputs.reuse == 'true' && steps.target.outputs.code == 'true'
-        uses: br4zz4/pipelines/actions/reuse@v6
+        uses: br4zz4/pipelines/actions/reuse@v6-beta
         with:
           module: ${{ steps.target.outputs.module }}
           steps: lint,audit,test
@@ -73,7 +73,7 @@ jobs:
       - name: infra
         id: infra
         if: steps.target.outputs.reuse == 'true' && steps.target.outputs.infra == 'true'
-        uses: br4zz4/pipelines/actions/reuse@v6
+        uses: br4zz4/pipelines/actions/reuse@v6-beta
         with:
           module: ${{ steps.target.outputs.module }}
           steps: plan
@@ -88,7 +88,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: br4zz4/pipelines/.github/workflows/checks.yml@v6
+    uses: br4zz4/pipelines/.github/workflows/checks.yml@v6-beta
     with:
       module: ${{ needs.prepare.outputs.module }}
       code_dir: ${{ needs.prepare.outputs.code_dir }}
@@ -124,7 +124,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: image
-        uses: br4zz4/pipelines/actions/step@v6
+        uses: br4zz4/pipelines/actions/step@v6-beta
         timeout-minutes: 30
         with:
           module: ${{ needs.prepare.outputs.module }}
@@ -135,7 +135,7 @@ jobs:
           tag: ${{ needs.prepare.outputs.tag }}
           scrub-token: 'true'
       - name: release
-        uses: br4zz4/pipelines/actions/stamp@v6
+        uses: br4zz4/pipelines/actions/stamp@v6-beta
         with:
           tag: ${{ needs.prepare.outputs.tag }}
           build_tag: build/${{ needs.prepare.outputs.tag }}
