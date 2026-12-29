@@ -144,7 +144,7 @@ Anything else the hook needs is exported by the project's `setup`.
 |---|---|---|
 | `lint` | style and static checks | read-only |
 | `audit` | security and dependency audit | read-only |
-| `test` | the tests the change touches | needs two files: `run/test.diff` is what `pr` and `build` run, and `conform` also requires `run/test` (the whole suite); unit and integration only, no browser |
+| `test` | the tests the change touches | needs two files: `run/test.diff` is what `pr` and `build` run; `conform` also requires `run/test`, the whole suite, which the generated workflows do not run (it is for running locally); unit and integration only, no browser |
 | `deps` | install dependencies | optional; without `run/deps` the `warm` job runs `lint` |
 | `validate` | format and validate the infrastructure | no credentials; also runs on forks |
 | `plan` | show what the release would change | never changes anything |
