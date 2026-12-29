@@ -17,7 +17,7 @@ use the same vocabulary of hooks; only what the scripts call differs.
 
 ```json
 {
-  "shared": [".github/", ".ward/", "Makefile"],
+  "shared": [".github/", "Makefile"],
   "modules": {
     "<module>": { "services": ["postgres"] }
   }
@@ -39,7 +39,7 @@ file.
 
 | side | context | hook | job (GitHub UI) | what it does |
 |---|---|---|---|---|
-| code | `checks` | `lint`, `audit`, `test` | `<module> / code / lint`, `… / audit`, `… / test` | read-only gates; run with the `test` ward environment |
+| code | `checks` | `lint`, `audit`, `test` | `<module> / code / lint`, `… / audit`, `… / test` | read-only gates; run in the `test` environment |
 | code | `checks` | `build` | `<module> / code / build` | the image of the release; only `main` builds |
 | infra | `checks` | `validate` | `<module> / infra / validate` | format and validate, no credentials |
 | infra | `checks` | `plan` | `<module> / infra / plan` | what the release would change in the real environment; read-only |
@@ -58,22 +58,26 @@ file.
    toolchain of each side. The pipeline runs `mise` there, so it never knows a
    language.
 
-4. `setup-action.yml` into `.github/actions/setup/action.yml` — the project owns
-   the authentication only. It reads the credentials the ward scope exported.
+4. `setup-action.yml` into `.github/actions/setup/action.yml` — the project's one extension
+   point. It runs before every hook with `dir`, `module`, `side`, `environment` and `step`, and
+   receives the env `WARD_KEY` and, only in production, `WARD_KEY_RESTRICTED` (the two GitHub
+   secrets the registry's `secrets` key names). Each example authenticates to its own provider
+   from them; the pipeline reads neither.
 
 ## Scripts
 
 Every script runs with its own side directory as the working directory and is
 parametrized by environment variables. The pipeline sets `MODULE`,
-`ENVIRONMENT` and (in deploy) `TAG`; the rest comes from the ward scope
-`secrets.<module>.<code|infra>.<environment>` and `secrets.ci.<environment>`
-(production reads the restricted vault).
+`ENVIRONMENT` and (in deploy) `TAG`; the rest is whatever the project's `setup`
+action exported to the job (credentials, endpoints) from `WARD_KEY` and, in
+production, `WARD_KEY_RESTRICTED`.
 
 | variable | used by | meaning |
 |---|---|---|
 | `MODULE`, `ENVIRONMENT`, `TAG`, `CI_CACHE_DIR` | all | set by the pipeline |
 | `PREFIX`, `SOURCE_IMAGE`, `TF_DIR`, `TF_BUCKET`, `TF_STATE_PREFIX`, `TF_VARS` | gcp-cloudrun | service prefix, image to promote, terraform root, state backend and variables |
 | `WIF_PROVIDER`, `DEPLOY_SA` | gcp-cloudrun setup | workload identity |
+| `WARD_KEY`, `WARD_KEY_RESTRICTED` | every `setup` | opaque secrets; the restricted one only in production |
 | `OVERLAY`, `NAMESPACE`, `DEPLOYMENT`, `KUBE_CONFIG` | k8s | kustomize overlay, rollout target, base64 kubeconfig |
 | `HEROKU_APP`, `SOURCE_APP`, `HEROKU_CONFIG`, `HEROKU_API_KEY` | heroku | app, staging app to promote from, config vars (JSON), credential |
 | `CLUSTER`, `SERVICE`, `CONTAINER`, `IMAGE`, `TF_STATE_KEY`, `ROLE_ARN`, `AWS_REGION` | aws-ecs | ECS target, image, state key, role and region |
