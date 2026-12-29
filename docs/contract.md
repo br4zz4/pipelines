@@ -38,6 +38,7 @@ modules/<m>/infra/ci/deploy/{apply,deployment,migrate,rollout,verify}.sh
 | key | meaning |
 |---|---|
 | `shared` | paths that count as a change for every module |
+| `tenant` | optional string `^[a-z][a-z0-9-]*$`; the platform tenant when it differs from the ward namespace (e.g. `has_warranty` → `has-warranty`, since it becomes `tenant-<tenant>` and the registry path). When present, every call to `build.yml` and `deploy.yml` passes `tenant: <value>` right after `vault`; absent renders byte for byte as before. Anything else is a render error |
 | `extra_workflows` | files allowed next to `pr`, `main`, `build` and `deploy` in `.github/workflows/`; default `[]` |
 | `modules.<m>.services` | subset of `postgres` and `redis`; only `<module> / code / test` starts them (`build / code / test` too; `deploy / verify` runs without services) |
 | `modules.<m>.code.dir`, `modules.<m>.infra.dir` | default `modules/<m>/code` and `modules/<m>/infra` |
