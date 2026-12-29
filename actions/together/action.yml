@@ -1,0 +1,62 @@
+name: together
+description: Run the deployment and migrate hooks of one module at the same time, in one job. Both are set up before either starts, so a setup never rewrites credentials under a running hook. `run` fails when the deployment fails; `report` shows the migrate output and exits with its code.
+inputs:
+  command:
+    description: run | report
+    required: true
+  module:
+    description: Module name; needed by run
+    default: ''
+  dir:
+    description: Directory of the infra side, relative to the workspace; needed by run
+    default: ''
+  environment:
+    description: staging | production; needed by run
+    default: ''
+  tag:
+    description: Release tag, exported to the hooks as TAG
+    default: ''
+  previous-tag:
+    description: Last release recorded green in the environment, exported to the hooks as PREVIOUS_TAG
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: deployment
+      if: inputs.command == 'run'
+      uses: br4zz4/pipelines/actions/step@v6
+      with:
+        mode: setup
+        module: ${{ inputs.module }}
+        side: infra
+        dir: ${{ inputs.dir }}
+        step: deployment
+        environment: ${{ inputs.environment }}
+        tag: ${{ inputs.tag }}
+        previous-tag: ${{ inputs.previous-tag }}
+
+    - name: migrate
+      if: inputs.command == 'run'
+      uses: br4zz4/pipelines/actions/step@v6
+      with:
+        mode: setup
+        module: ${{ inputs.module }}
+        side: infra
+        dir: ${{ inputs.dir }}
+        step: migrate
+        environment: ${{ inputs.environment }}
+        tag: ${{ inputs.tag }}
+        previous-tag: ${{ inputs.previous-tag }}
+
+    - name: run
+      if: inputs.command == 'run'
+      shell: bash
+      working-directory: ${{ inputs.dir }}
+      run: exec python3 "${{ github.action_path }}/together.py" run
+
+    - name: report
+      if: inputs.command != 'run'
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+      run: python3 "${{ github.action_path }}/together.py" "${COMMAND}"

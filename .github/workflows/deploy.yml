@@ -3,46 +3,21 @@
 # and production only raises what staging recorded. A project without staging
 # deploys production on the tag push (`default_environment: production`). It never builds.
 #
-#   preflight ─► apply ─► deployment ∥ migrate ─► rollout ─► verify ─► record ─► notify
+#   prepare ─► ship ─► record
 #
-# `record` also dispatches this same workflow on the failed ref with `rollback_to`
-# when the release failed: the deploy then raises the last release recorded green,
-# through the same jobs.
+# `ship` runs apply, deployment with migrate, rollout and verify in one job, so its
+# runner must reach everything those hooks need. A release older than the newest one
+# recorded in the environment is deployed without `apply`, and the run says so.
+# Nothing rolls back by itself: dispatch the deploy of an older release by hand.
 name: deploy
 
 on:
   workflow_call:
     inputs:
-      module:
-        description: Module name
-        required: true
-        type: string
-      tag:
-        description: Release tag, `<module>.YYYY-MM-DD.NNN`
-        required: true
-        type: string
       environment:
         description: staging | production
         required: true
         type: string
-      services:
-        description: 'Deprecated, ignored: verify runs without services'
-        required: false
-        type: string
-        default: ''
-      code_dir:
-        description: Directory of the code side
-        required: true
-        type: string
-      infra_dir:
-        description: Directory of the infra side
-        required: true
-        type: string
-      rollback_of:
-        description: Release this deploy rolls back from; set by `releases` when the dispatch carries rollback_to, empty for a plain deploy
-        required: false
-        type: string
-        default: ''
       staging_wait:
         description: Seconds to poll for the staging record before giving up (production only)
         required: false
@@ -69,12 +44,17 @@ on:
         type: string
         default: '{}'
       timeout_verify:
-        description: Minutes the verify job may run before it is cancelled
+        description: Minutes the verify step may run before it is cancelled
+        required: false
+        type: number
+        default: 15
+      timeout_deployment:
+        description: Minutes deployment and migrate, which run together, may take
         required: false
         type: number
         default: 15
       timeout_steps:
-        description: Minutes each of apply, deployment, migrate and rollout may run before it is cancelled
+        description: Minutes each of apply and rollout may run before it is cancelled
         required: false
         type: number
         default: 10
@@ -91,167 +71,78 @@ permissions:
   id-token: write
 
 jobs:
-  preflight:
-    name: preflight
-    environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
-    runs-on: ${{ fromJSON(inputs.runners).preflight || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
+  prepare:
+    name: prepare
+    runs-on: ${{ fromJSON(inputs.runners).prepare || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
       contents: read
       deployments: read
     outputs:
-      apply: ${{ steps.apply.outputs.needed }}
+      module: ${{ steps.releases.outputs.module }}
+      tag: ${{ steps.releases.outputs.tag }}
+      code_dir: ${{ steps.releases.outputs.code_dir }}
+      infra_dir: ${{ steps.releases.outputs.infra_dir }}
       previous: ${{ steps.apply.outputs.previous }}
+      apply: ${{ steps.apply.outputs.needed }}
+      older: ${{ steps.apply.outputs.older }}
+      newest: ${{ steps.apply.outputs.newest }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
         with:
-          submodules: recursive
-          ref: ${{ inputs.tag }}
           fetch-depth: 0
           fetch-tags: true
-      - name: requirements
-        uses: br4zz4/pipelines/actions/requirements@v5
+      - name: conform
+        uses: br4zz4/pipelines/actions/conform@v6
         with:
-          tag: ${{ inputs.tag }}
-          strict: ${{ inputs.rollback_of == '' }}
-      - name: staging record
+          mode: check
+      - name: releases
+        id: releases
+        uses: br4zz4/pipelines/actions/releases@v6
+        with:
+          environment: ${{ inputs.environment }}
+          default_environment: ${{ inputs.default_environment }}
+      - name: requirements
+        uses: br4zz4/pipelines/actions/requirements@v6
+        with:
+          tag: ${{ steps.releases.outputs.tag }}
+      - name: staged
         if: inputs.environment == 'production' && inputs.default_environment != 'production'
-        uses: br4zz4/pipelines/actions/resolve@v5
+        uses: br4zz4/pipelines/actions/resolve@v6
         with:
           environment: ${{ inputs.require_promoted && 'promoted' || 'staging' }}
-          module: ${{ inputs.module }}
-          tag: ${{ inputs.tag }}
+          module: ${{ steps.releases.outputs.module }}
+          tag: ${{ steps.releases.outputs.tag }}
           wait: ${{ inputs.staging_wait }}
       - name: forced
         if: inputs.environment == 'production' && inputs.promote_enabled && !inputs.require_promoted
-        run: echo "forced - promote skipped for ${{ inputs.tag }}" >> "${GITHUB_STEP_SUMMARY}"
-      - name: rollback target
-        if: inputs.rollback_of != ''
-        uses: br4zz4/pipelines/actions/resolve@v5
-        with:
-          environment: ${{ inputs.environment }}
-          module: ${{ inputs.module }}
-          tag: ${{ inputs.tag }}
-      - name: apply needed
-        id: apply
-        uses: br4zz4/pipelines/actions/apply-needed@v5
-        with:
-          force: ${{ inputs.rollback_of != '' }}
-          environment: ${{ inputs.environment }}
-          module: ${{ inputs.module }}
-          tag: ${{ inputs.tag }}
-  apply:
-    name: apply
-    environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
-    needs: preflight
-    if: ${{ needs.preflight.outputs.apply == 'true' && inputs.rollback_of == '' }}
-    runs-on: ${{ fromJSON(inputs.runners).apply || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ inputs.timeout_steps }}
-    env:
-      WARD_KEY: ${{ secrets.WARD_KEY }}
-      WARD_KEY_RESTRICTED: ${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          ref: ${{ inputs.tag }}
+        env:
+          TAG: ${{ steps.releases.outputs.tag }}
+        run: echo "forced - promote skipped for ${TAG}" >> "${GITHUB_STEP_SUMMARY}"
       - name: apply
-        uses: br4zz4/pipelines/actions/step@v5
+        id: apply
+        uses: br4zz4/pipelines/actions/apply-needed@v6
         with:
-          module: ${{ inputs.module }}
-          side: infra
-          dir: ${{ inputs.infra_dir }}
-          step: apply
           environment: ${{ inputs.environment }}
-          tag: ${{ inputs.tag }}
-          previous-tag: ${{ needs.preflight.outputs.previous }}
-  deployment:
-    name: deployment
+          module: ${{ steps.releases.outputs.module }}
+          tag: ${{ steps.releases.outputs.tag }}
+      - name: warning
+        if: steps.apply.outputs.older == 'true'
+        env:
+          TAG: ${{ steps.releases.outputs.tag }}
+          NEWEST: ${{ steps.apply.outputs.newest }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          message="${TAG} is older than ${NEWEST}, the newest release deployed to ${ENVIRONMENT}. The infrastructure stays as ${NEWEST} left it and the database is not reverted."
+          echo "::warning title=infra not applied::${message}"
+          echo "${message}" >> "${GITHUB_STEP_SUMMARY}"
+  ship:
+    name: ship
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
-    needs: [ preflight, apply ]
-    if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ fromJSON(inputs.runners).deployment || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ inputs.timeout_steps }}
-    env:
-      WARD_KEY: ${{ secrets.WARD_KEY }}
-      WARD_KEY_RESTRICTED: ${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          ref: ${{ inputs.tag }}
-      - name: deployment
-        uses: br4zz4/pipelines/actions/step@v5
-        with:
-          module: ${{ inputs.module }}
-          side: infra
-          dir: ${{ inputs.infra_dir }}
-          step: deployment
-          environment: ${{ inputs.environment }}
-          tag: ${{ inputs.tag }}
-          previous-tag: ${{ needs.preflight.outputs.previous }}
-  migrate:
-    name: migrate
-    environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
-    needs: [ preflight, apply ]
-    if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ fromJSON(inputs.runners).migrate || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ inputs.timeout_steps }}
-    env:
-      WARD_KEY: ${{ secrets.WARD_KEY }}
-      WARD_KEY_RESTRICTED: ${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          ref: ${{ inputs.tag }}
-      - name: migrate
-        uses: br4zz4/pipelines/actions/step@v5
-        with:
-          module: ${{ inputs.module }}
-          side: infra
-          dir: ${{ inputs.infra_dir }}
-          step: migrate
-          environment: ${{ inputs.environment }}
-          tag: ${{ inputs.tag }}
-          previous-tag: ${{ needs.preflight.outputs.previous }}
-  rollout:
-    name: rollout
-    environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
-    needs: [ preflight, apply, deployment, migrate ]
-    if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ fromJSON(inputs.runners).rollout || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ inputs.timeout_steps }}
-    env:
-      WARD_KEY: ${{ secrets.WARD_KEY }}
-      WARD_KEY_RESTRICTED: ${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          ref: ${{ inputs.tag }}
-      - name: rollout
-        uses: br4zz4/pipelines/actions/step@v5
-        with:
-          module: ${{ inputs.module }}
-          side: infra
-          dir: ${{ inputs.infra_dir }}
-          step: rollout
-          environment: ${{ inputs.environment }}
-          tag: ${{ inputs.tag }}
-          previous-tag: ${{ needs.preflight.outputs.previous }}
-  verify:
-    name: verify
-    environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
-    needs: [ preflight, apply, deployment, migrate, rollout ]
-    if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ fromJSON(inputs.runners).verify || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ inputs.timeout_verify }}
+    needs: prepare
+    runs-on: ${{ fromJSON(inputs.runners).ship || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
+    timeout-minutes: 60
     outputs:
       url: ${{ steps.verify.outputs.url }}
       release_url: ${{ steps.verify.outputs.release_url }}
@@ -263,64 +154,96 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
-          ref: ${{ inputs.tag }}
+          ref: ${{ needs.prepare.outputs.tag }}
+      - name: apply
+        if: needs.prepare.outputs.apply == 'true'
+        timeout-minutes: ${{ inputs.timeout_steps }}
+        uses: br4zz4/pipelines/actions/step@v6
+        with:
+          module: ${{ needs.prepare.outputs.module }}
+          side: infra
+          dir: ${{ needs.prepare.outputs.infra_dir }}
+          step: apply
+          environment: ${{ inputs.environment }}
+          tag: ${{ needs.prepare.outputs.tag }}
+          previous-tag: ${{ needs.prepare.outputs.previous }}
+      - name: deployment
+        id: deployment
+        timeout-minutes: ${{ inputs.timeout_deployment }}
+        uses: br4zz4/pipelines/actions/together@v6
+        with:
+          command: run
+          module: ${{ needs.prepare.outputs.module }}
+          dir: ${{ needs.prepare.outputs.infra_dir }}
+          environment: ${{ inputs.environment }}
+          tag: ${{ needs.prepare.outputs.tag }}
+          previous-tag: ${{ needs.prepare.outputs.previous }}
+      - name: migrate
+        if: ${{ !cancelled() && (steps.deployment.outcome == 'success' || steps.deployment.outcome == 'failure') }}
+        timeout-minutes: 2
+        uses: br4zz4/pipelines/actions/together@v6
+        with:
+          command: report
+      - name: rollout
+        timeout-minutes: ${{ inputs.timeout_steps }}
+        uses: br4zz4/pipelines/actions/step@v6
+        with:
+          module: ${{ needs.prepare.outputs.module }}
+          side: infra
+          dir: ${{ needs.prepare.outputs.infra_dir }}
+          step: rollout
+          environment: ${{ inputs.environment }}
+          tag: ${{ needs.prepare.outputs.tag }}
+          previous-tag: ${{ needs.prepare.outputs.previous }}
       - name: verify
         id: verify
-        uses: br4zz4/pipelines/actions/step@v5
+        timeout-minutes: ${{ inputs.timeout_verify }}
+        uses: br4zz4/pipelines/actions/step@v6
         with:
-          module: ${{ inputs.module }}
+          module: ${{ needs.prepare.outputs.module }}
           side: infra
-          dir: ${{ inputs.infra_dir }}
+          dir: ${{ needs.prepare.outputs.infra_dir }}
           step: verify
           environment: ${{ inputs.environment }}
-          tag: ${{ inputs.tag }}
-          previous-tag: ${{ needs.preflight.outputs.previous }}
+          tag: ${{ needs.prepare.outputs.tag }}
+          previous-tag: ${{ needs.prepare.outputs.previous }}
       - name: artifacts
-        if: failure()
+        if: failure() && steps.verify.outcome == 'failure'
         uses: actions/upload-artifact@v6
         with:
-          name: verify-${{ inputs.module }}-${{ inputs.environment }}-${{ inputs.tag }}
-          path: ${{ inputs.code_dir }}/tmp/artifacts
+          name: verify-${{ needs.prepare.outputs.module }}-${{ inputs.environment }}-${{ needs.prepare.outputs.tag }}
+          path: ${{ needs.prepare.outputs.code_dir }}/tmp/artifacts
           if-no-files-found: ignore
   record:
     name: record
-    needs: [ preflight, apply, deployment, migrate, rollout, verify ]
-    if: ${{ always() && needs.deployment.result != 'skipped' }}
+    needs: [ prepare, ship ]
+    if: ${{ always() && needs.prepare.outputs.module != '' }}
     runs-on: ${{ fromJSON(inputs.runners).record || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       deployments: write
       actions: write
-    outputs:
-      status: ${{ steps.rollback.outputs.status }}
-      target: ${{ steps.rollback.outputs.target }}
-      detail: ${{ steps.rollback.outputs.detail }}
+      id-token: write
+    env:
+      WARD_KEY: ${{ secrets.WARD_KEY }}
+      WARD_KEY_RESTRICTED: ''
     steps:
       - name: record
-        uses: br4zz4/pipelines/actions/record@v5
+        if: needs.ship.result != 'skipped'
+        uses: br4zz4/pipelines/actions/record@v6
         with:
           environment: ${{ inputs.environment }}
-          module: ${{ inputs.module }}
-          tag: ${{ inputs.tag }}
-          state: ${{ needs.verify.result == 'success' && 'success' || 'failure' }}
-          url: ${{ needs.verify.outputs.url }}
-          release_url: ${{ needs.verify.outputs.release_url }}
-      - name: rollback
-        id: rollback
-        if: ${{ !cancelled() && inputs.rollback_of == '' && (needs.deployment.result == 'failure' || needs.migrate.result == 'failure' || needs.rollout.result == 'failure' || needs.verify.result == 'failure') }}
-        uses: br4zz4/pipelines/actions/rollback@v5
-        with:
-          environment: ${{ inputs.environment }}
-          module: ${{ inputs.module }}
-          tag: ${{ inputs.tag }}
-          previous: ${{ needs.preflight.outputs.previous }}
-          token: ${{ github.token }}
+          module: ${{ needs.prepare.outputs.module }}
+          tag: ${{ needs.prepare.outputs.tag }}
+          state: ${{ needs.ship.result == 'success' && 'success' || 'failure' }}
+          url: ${{ needs.ship.outputs.url }}
+          release_url: ${{ needs.ship.outputs.release_url }}
       - name: promote
-        if: ${{ inputs.environment == 'staging' && inputs.promote_enabled && inputs.rollback_of == '' && needs.verify.result == 'success' }}
+        if: ${{ inputs.environment == 'staging' && inputs.promote_enabled && needs.ship.result == 'success' && needs.prepare.outputs.older != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
           deadline=$(( $(date +%s) + 30 ))
@@ -328,65 +251,58 @@ jobs:
             [ "$(date +%s)" -lt "${deadline}" ] || { echo "::error::promote dispatch failed for 30s"; exit 1; }
             sleep 3
           done
-  notify:
-    name: notify
-    environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
-    needs: [ preflight, apply, deployment, migrate, rollout, verify, record ]
-    if: ${{ always() }}
-    runs-on: ${{ fromJSON(inputs.runners).notify || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
-    timeout-minutes: 5
-    env:
-      WARD_KEY: ${{ secrets.WARD_KEY }}
-      WARD_KEY_RESTRICTED: ${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}
-      DEPLOY_RESULT: ${{ needs.verify.result == 'success' && 'success' || 'failure' }}
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      RELEASE_URL: ${{ needs.verify.outputs.release_url }}
-      NOTIFY_KIND: deploy
-    steps:
+      - name: outcome
+        id: outcome
+        if: always()
+        env:
+          SHIP: ${{ needs.ship.result }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          PREVIOUS: ${{ needs.prepare.outputs.previous }}
+          OLDER: ${{ needs.prepare.outputs.older }}
+          NEWEST: ${{ needs.prepare.outputs.newest }}
+        run: |
+          status=ok
+          detail=""
+          if [ "${SHIP}" != "success" ]; then
+            status=failed
+            detail="no earlier green release"
+            if [ -n "${PREVIOUS}" ]; then
+              detail="last green release: ${PREVIOUS}"
+            fi
+            if [ -n "${PREVIOUS}" ] && [ "${PREVIOUS}" != "${TAG}" ]; then
+              echo "To deploy the last green release: \`gh workflow run deploy.yml --ref ${PREVIOUS} -f environment=${ENVIRONMENT}\`" >> "${GITHUB_STEP_SUMMARY}"
+            fi
+          elif [ "${OLDER}" = "true" ]; then
+            detail="infra not applied: older than ${NEWEST}"
+          fi
+          echo "status=${status}" >> "${GITHUB_OUTPUT}"
+          echo "detail=${detail}" >> "${GITHUB_OUTPUT}"
+          {
+            echo "NOTIFY_STATUS=${status}"
+            echo "NOTIFY_DETAIL=${detail}"
+          } >> "${GITHUB_ENV}"
       - name: checkout
+        if: always()
         uses: actions/checkout@v7
         with:
           submodules: recursive
-          ref: ${{ inputs.tag }}
-      - name: outcome
-        id: outcome
-        env:
-          VERIFY: ${{ needs.verify.result }}
-          ROLLBACK_OF: ${{ inputs.rollback_of }}
-          TAG: ${{ inputs.tag }}
-          ROLLBACK_DETAIL: ${{ needs.record.outputs.detail }}
-          ROLLBACK_STATUS: ${{ needs.record.outputs.status }}
-          ROLLBACK_EXPECTED: ${{ needs.deployment.result == 'failure' || needs.migrate.result == 'failure' || needs.rollout.result == 'failure' || needs.verify.result == 'failure' }}
-        run: |
-          if [ "${VERIFY}" = "success" ]; then
-            if [ -n "${ROLLBACK_OF}" ]; then
-              echo "status=rolled back" >> "${GITHUB_OUTPUT}"
-              echo "detail=${TAG} after ${ROLLBACK_OF} failed" >> "${GITHUB_OUTPUT}"
-            else
-              echo "status=ok" >> "${GITHUB_OUTPUT}"
-              echo "detail=" >> "${GITHUB_OUTPUT}"
-            fi
-          else
-            echo "status=failed" >> "${GITHUB_OUTPUT}"
-            if [ -n "${ROLLBACK_OF}" ]; then
-              echo "detail=rollback of ${ROLLBACK_OF} failed" >> "${GITHUB_OUTPUT}"
-            elif [ "${ROLLBACK_EXPECTED}" = "true" ] && [ -z "${ROLLBACK_STATUS}" ]; then
-              echo "detail=rollback dispatch failed" >> "${GITHUB_OUTPUT}"
-            else
-              echo "detail=${ROLLBACK_DETAIL}" >> "${GITHUB_OUTPUT}"
-            fi
-          fi
-          {
-            echo "NOTIFY_STATUS=$(sed -n 's/^status=//p' "${GITHUB_OUTPUT}" | tail -n 1)"
-            echo "NOTIFY_DETAIL=$(sed -n 's/^detail=//p' "${GITHUB_OUTPUT}" | tail -n 1)"
-          } >> "${GITHUB_ENV}"
+          ref: ${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
       - name: notify
-        uses: br4zz4/pipelines/actions/step@v5
+        if: always()
+        uses: br4zz4/pipelines/actions/step@v6
+        env:
+          DEPLOY_RESULT: ${{ needs.ship.result == 'success' && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RELEASE_URL: ${{ needs.ship.outputs.release_url }}
+          NOTIFY_KIND: deploy
         with:
-          module: ${{ inputs.module }}
+          module: ${{ needs.prepare.outputs.module }}
           side: infra
-          dir: ${{ inputs.infra_dir }}
+          dir: ${{ needs.prepare.outputs.infra_dir }}
           step: notify
           environment: ${{ inputs.environment }}
-          tag: ${{ inputs.tag }}
-          previous-tag: ${{ needs.preflight.outputs.previous }}
+          scrub-token: 'true'
+          tag: ${{ needs.prepare.outputs.tag }}
+          previous-tag: ${{ needs.prepare.outputs.previous }}

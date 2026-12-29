@@ -1,6 +1,6 @@
 # Contract
 
-What a repository must provide for `br4zz4/pipelines@v5` to run it, and what the
+What a repository must provide for `br4zz4/pipelines@v6` to run it, and what the
 pipelines guarantee in return. Everything is convention plus one file:
 `.github/modules.json`.
 
@@ -37,23 +37,23 @@ modules/<m>/infra/ci/deploy/{apply,deployment,migrate,rollout,verify}.sh
 |---|---|
 | `shared` | paths that count as a change for every module |
 | `extra_workflows` | files allowed next to `pr`, `main`, `build` and `deploy` in `.github/workflows/`; default `[]` |
-| `modules.<m>.services` | subset of `postgres` and `redis`; only `<module> / code / test` starts them (`build / code / test` too; `deploy / verify` runs without services) |
+| `modules.<m>.services` | subset of `postgres` and `redis`; only `<module> / test` starts them (`build / checks / test` too; the deploy hooks run without services) |
 | `modules.<m>.code.dir`, `modules.<m>.infra.dir` | default `modules/<m>/code` and `modules/<m>/infra` |
 | `modules.<m>.code.test_workers` | integer ≥ 1, default `4`; exported to every hook of the module as `TEST_WORKERS` (`1` means serial). Read by `actions/step` at run time, so no generated workflow changes. Anything else is a conform error |
-| `modules.<m>.code.timeout_minutes` | integer from 1 to 60, default `5`; the `timeout-minutes` of the module's `lint`, `audit` and `test` jobs, in the pull request (`pr.yml` passes it to `code.yml`) and in the Build (`build.yml` passes it through the `build.yml` reusable to `code.yml`). The render writes it only for a value other than 5, so the default leaves the workflows byte for byte the same. Anything else is a render error starting with `timeout_minutes:` |
-| `modules.<m>.cache` | `"local"` or absent. `"local"` declares that the runner keeps the tool cache on disk (`CI_LOCAL_CACHE`), so `main.yml` renders no `warm / <module>` job for the module. Anything else is a render error starting with `cache:` |
+| `modules.<m>.code.timeout_minutes` | integer from 1 to 60, default `5`; the `timeout-minutes` of the module's `lint`, `audit` and `test` jobs, in the pull request (`pr.yml` passes it to `checks.yml`) and in the Build (`build / prepare` reads it from the registry and passes it to `checks.yml`). The render writes it only for a value other than 5, so the default leaves the workflows byte for byte the same. Anything else is a render error starting with `timeout_minutes:` |
+| `modules.<m>.cache` | `"local"` or absent. `"local"` declares that the runner keeps the tool cache on disk (`CI_LOCAL_CACHE`), so `main.yml` renders no `<module> / warm` job for the module. Anything else is a render error starting with `cache:` |
 | `modules.<m>.code.packages` | object hook → non-empty list of apt package names (hooks: `lint`, `audit`, `test`, `regression`, `e2e`, `build`). `actions/packages` installs the ones missing on the runner before the hook, with an `actions/cache` keyed by the declared list; a cold or broken cache falls back to `apt-get update`. A hook with no entry installs nothing. `test` also covers `test.diff` |
 | `modules.<m>.cache_env` | object variable → subfolder of `CI_CACHE_DIR`, or `null`; adds to or replaces the tool cache table for the check hooks of the module, and `null` turns a variable off (see Tool caches). A name outside `[A-Za-z_][A-Za-z0-9_]*`, an empty or absolute subfolder or one with `..` is a render error starting with `cache_env:`. Read by `actions/step` at run time, so no generated workflow changes |
 | `modules.<m>.agent` | accepted and ignored: no error, no effect on any generated workflow. The render never generates `agent-image.yml` |
 | `cancel` | list of `build`, `deploy` and `promote`; default `[]`. By default the concurrency groups of the Build (`build-<module>`), the Deploy (`deploy-<module>-<environment>`) and the Promote (`promote-<module>-<tag>`) render `cancel-in-progress: false` and `queue: max`: runs wait in a queue (up to 100) and run in order, none is cancelled or replaced. A workflow listed here renders `cancel-in-progress: true` instead, without `queue`: the newest run cancels the one in progress. Anything else is a render error starting with `cancel:`. The `pr` workflow keeps its own cancel of superseded pushes |
-| `runners` | object of job key -> runner label `[A-Za-z0-9][A-Za-z0-9._-]*`, every key optional. `*` covers every job not named; without `*` those jobs run on `ubuntu-24.04`. Keys (the job names): `conform`, `detect`, `changes`, `gate` (`check/pr` and `check/main`), `split`, `target`, `warm`, `reuse` (`reuse / code`, `reuse / infra`), `lint`, `audit`, `test`, `validate`, `plan`, `build` (the `image` job), `release` (the build `release` and the deploy `release / start`), `preflight`, `apply`, `deployment`, `migrate`, `rollout`, `verify`, `record`, `notify` (deploy and promote), `regression`, `e2e` and `promote`. The same job runs on the same label in every workflow and environment, a production Deploy included, so the project decides where `apply` and the other deploy jobs run and which runner runs it. The jobs written in the project's own workflows (`conform`, `detect`, `changes`, `gate`, `split`, `target`, `release / start`) get the label in `runs-on`; every call to a reusable workflow ends its `with:` with `runners: '<json>'`, the declared map with sorted keys, and each reusable job picks `runners[job]`, then `runners['*']`, then `ubuntu-24.04`. Absent `runners` renders byte for byte as before and passes no input. `small`, `mid`, `large`, `nano`, `production` and `fallback` were removed: declaring one is a render error (`runners: '<key>' was removed: use '*' for every job and job keys to override`), as is an unknown key or a bad label |
+| `runners` | object of job key -> runner label `[A-Za-z0-9][A-Za-z0-9._-]*`, every key optional. `*` covers every job not named; without `*` those jobs run on `ubuntu-24.04`. The keys and what each one covers are in [Runners](#runners). `small`, `mid`, `large`, `nano`, `production` and `fallback` were removed, and the keys of `v5` were replaced: declaring either is a render error that says what to use, as is an unknown key or a bad label |
 | `environments` | ordered list of the environments a release goes through; the first is the **default environment**, the one the release tag deploys. Only `["staging", "production"]` (the default; absent means this, byte for byte) and `["production"]` are accepted. With `["production"]` the release tag deploys production directly (environment `production`, restricted secret): no staging deploy, no wait for a staging record, and a dispatch only accepts `production`. An empty list, a repeated or unknown name, `["production", "staging"]`, `["staging"]` or anything not a list is a render error (`environments: …`, naming the accepted `[staging, production]` and `[production]`); `promote` with `["production"]` is a render error too (`environments: promote needs staging …`) |
 | `promote` | object; its presence turns on the generated `promote.yml` (see Promote); absent changes nothing |
 | `promote.max_per_day` | integer ≥ 1, promotions allowed per 24 hours; absent means no limit. An unknown key is a render error |
 | `promote.production` | `auto` (default) or `manual`; with `manual` the promote records the release as `promoted` but does not dispatch the production deploy (anything else is a render error). The rendered promote.yml passes `production: manual` only in that case |
 | `promote.from`, `promote.to` | environment the promote takes the release from (default: the first of `environments`, `staging`) and the one it deploys it to (default: the last, `production`). Each must be an environment of the project (`promote: from "<x>" is not an environment of this project ([staging, production])`) and `from` must come before `to` (`promote: from '<a>' must come before to '<b>' in environments [staging, production]`); anything else exits 2. The rendered promote.yml passes `from:` (to the `target` step and the reusable) and `to:` (to the reusable) only when they differ from the defaults, so declaring the defaults renders the same bytes |
 
-A module name matches `[a-z][a-z0-9_]*`: it is the tag prefix and a job id.
+A module name matches `[a-z][a-z0-9_]*`: it is the tag prefix and part of a job id. `prepare`, `check` and `split` are reserved (`module '<m>' is reserved: it is the name of a job`): a skipped module job publishes a check under the module's name, and a skipped `check` could satisfy the required one.
 
 | key | meaning |
 |---|---|
@@ -64,17 +64,18 @@ A module name matches `[a-z][a-z0-9_]*`: it is the tag prefix and a job id.
 
 | side | hook | job (GitHub UI) | environment |
 |---|---|---|---|
-| code | `lint`, `audit`, `test` | `<module> / code / lint`, `… / audit`, `… / test` | `test` |
-| code | `deps` | `warm / <module>` (main only; optional: falls back to `run/lint`) | `test` |
+| code | `lint`, `audit`, `test` | `<module> / lint`, `… / audit`, `… / test`; in the Build `build / checks / <hook>` | `test` |
+| code | `deps` | `<module> / warm` (main only; optional: falls back to `run/lint`) | `test` |
 | code | `regression` | `promote / regression` (promote only) | `test` |
 | code | `e2e` | `promote / e2e` (promote only) | `staging` |
-| code | `build` | `<module> / code / build` (main only) | `staging` |
-| infra | `validate` | `<module> / infra / validate` | `test` |
-| infra | `plan` | `<module> / infra / plan` | `staging` |
-| infra | `apply`, `deployment`, `verify` | `deploy / apply`, `… / deployment`, `… / verify` | `staging` or `production` |
-| infra | `migrate`, `rollout`, `notify` (optional) | `deploy / migrate`, `… / rollout`, `… / notify` | `staging` or `production` |
+| code | `build` | `build / image` | `staging` |
+| infra | `validate` | step of `<module> / plan` (`build / checks / plan`) | `test` |
+| infra | `plan` | step of `<module> / plan` (`build / checks / plan`) | `staging` |
+| infra | `apply`, `deployment`, `verify` | steps of `deploy / ship` | `staging` or `production` |
+| infra | `migrate`, `rollout` (optional) | steps of `deploy / ship` | `staging` or `production` |
+| infra | `notify` (optional) | step of `deploy / record` and of `promote / notify` | `staging` or `production` |
 
-- **Every hook is mandatory, except `migrate`, `rollout` and `notify`.** Those three are optional: without the script the job prints `skipping` and passes, so a project whose `deployment` does everything keeps working.
+- **Every hook is mandatory, except `migrate`, `rollout` and `notify`.** Those three are optional: without the script the step prints `skipping` and passes, with no toolchain nor `setup`, so a project whose `deployment` does everything keeps working.
 - **Every other hook is mandatory.** A missing script fails the step
   (`::error::missing ci/checks/<hook>.sh`, or `missing run/<hook> or ci/checks/<hook>.sh` for lint/audit/test, or `ci/deploy/<hook>.sh`). A module with nothing to do keeps a script
   that prints why and exits 0.
@@ -91,16 +92,16 @@ A module name matches `[a-z][a-z0-9_]*`: it is the tag prefix and a job id.
   masked and truncated to 20 000 characters, into the Critical issue. `tmp/artifacts/` exists only on the runner.
 - The `test` hook of a pull request receives `BASE_SHA`, the merge-base with the base branch; it is empty on `main`
   and on dispatch, and an empty value means run everything. What counts as impacted is the project's decision.
-  The `diff_only` input of `code.yml` (default `true`) picks the script: `true` runs `run/test.diff`, mandatory (a
+  The `diff_only` input of `checks.yml` (default `true`) picks the script: `true` runs `run/test.diff`, mandatory (a
   missing file fails the step); `false` runs `run/test`. `regression` and `e2e` are not affected.
   `modules.<m>.code.timeout_minutes` (default `5`, at most `60`) caps each of `lint`, `audit` and `test` of the
-  module; a job past it is cancelled and fails the check. The generated `pr.yml` and `build.yml` pass it to the
-  `timeout_minutes` input of `code.yml`; the workflows are generated, so the registry is the only place to raise it.
+  module; a job past it is cancelled and fails the check. `pr.yml` and `build / prepare` pass it to the
+  `timeout_minutes` input of `checks.yml`; the workflows are generated, so the registry is the only place to raise it.
 - Every hook also receives `TEST_WORKERS` (see `modules.<m>.code.test_workers`, default 4): how many processes or threads its tests may use. The pipeline knows no language; the project's script turns the number into its runner's option (minitest `parallelize(workers:)`, pytest `-n`, `go test -p`, Jest `--maxWorkers`). A script that ignores it keeps running as before. 
 - `verify` writes `url=<url>` to `$GITHUB_OUTPUT`; with `promote` on it also writes `release_url=<url>`, the address
-  that serves that release (required in staging; a provider without one writes its default environment URL). There is no `rollback` hook and no rollback
-  point (retired in v2): a failed deploy dispatches a deploy of the previous release.
-  conform rejects a leftover `ci/deploy/rollback.sh`.
+  that serves that release (required in staging; a provider without one writes its default environment URL). There is no `rollback` hook and no automatic
+  rollback: a failed deploy stays as it failed until someone acts (see deploy). conform rejects a leftover
+  `ci/deploy/rollback.sh` (`rollback.sh is not a hook: dispatch the deploy of an older release by hand`).
 - The hook is the implementation. `make <module>.<step>` from `br4zz4/commons` runs the
   same script locally, with the same working directory and variables.
 
@@ -140,44 +141,67 @@ step saves (or the runner's `CI_LOCAL_CACHE`) already holds the gems, packages a
 
 The pipeline knows jobs, never machine sizes. The project picks the runner label of each job in `runners`, all keys optional:
 
-- `runners[job]` is the label of that job (the keys are listed in the `runners` row of the registry table);
+- `runners[job]` is the label of that job;
 - `runners['*']` covers every job the project did not name;
 - without either, the job runs on `ubuntu-24.04`.
 
-The same job takes the same label in every workflow and environment. The project owns the Docker rule: a `test`, `build` or `e2e` that needs Docker (`services`, local image build) must point to a label whose runner has it.
+| key | job |
+|---|---|
+| `prepare` | `prepare` of `pr` and `promote`, `build / prepare`, `deploy / prepare` |
+| `lint`, `audit`, `test`, `plan` | the check job of the same name (`plan` runs `validate` and `plan`) |
+| `check` | the gate of `pr` |
+| `split` | `main` |
+| `warm` | `<module> / warm` |
+| `image` | `build / image` |
+| `ship` | `deploy / ship`: `apply`, `deployment`, `migrate`, `rollout` and `verify` |
+| `record` | `deploy / record` and `promote / notify` |
+| `regression`, `e2e`, `promote` | the jobs of `promote` with those names |
 
-The `test` job never uses a browser: unit, integration, view and helper tests only. A test that drives a browser is an e2e test; it runs in the `e2e` job against a deployed environment, not in `test`.
+The same job takes the same label in every workflow and environment, a production Deploy included. The jobs written in
+the project's own workflows (`prepare`, `check`, `split`) get the label in `runs-on`; every call to a reusable workflow
+ends its `with:` with `runners: '<json>'`, the declared map with sorted keys. Without `runners` no input is passed.
+
+The keys of `v5` are a render error that names the new one: `conform`, `detect`, `changes`, `target`, `reuse` and
+`preflight` are now `prepare`; `gate` is `check`; `validate` is `plan`; `build` and `release` are `image`; `apply`,
+`deployment`, `migrate`, `rollout` and `verify` are `ship`; `notify` is `record`.
+
+**A runner with special access** (inside a cluster or a private network) goes in `ship`, and only there. All five
+deploy hooks run on it, so it needs the tools, the access and the memory of all of them. A slow hook holds that runner
+for the whole deploy, and a project with many modules needs as many `ship` runners as deploys it wants in parallel.
+
+The project owns the Docker rule: a `test`, `build` or `e2e` that needs Docker (`services`, local image build) must
+point to a label whose runner has it. The `test` job never uses a browser: unit, integration, view and helper tests
+only. A test that drives a browser is an e2e test; it runs in the `e2e` job against a deployed environment.
 
 ### pr
 
 ```
-conform ─┐
-         ├─► core / changes ─┬─► core / code  : lint ∥ audit ∥ test ─┬─► check/pr
-detect ──┘                   └─► core / infra : validate ∥ plan     │
-                  gateway / changes ─► gateway / code, gateway / infra … ┘ (skipped when unchanged)
+prepare ─► core / lint ∥ core / audit ∥ core / test ∥ core / plan ─► check
+           gateway … (skipped when unchanged)
 ```
 
-`conform` and `detect` run in parallel. Each module has a small `<module> / changes` job
-(`needs: [ conform, detect ]`, so a failing `conform` runs nothing) that publishes which sides
-changed (`target` plays that role in the build). Each side is its own job calling `code.yml` or
-`infra.yml`. GitHub draws one box per distinct set of `needs`, so the `code` lane needs only
-that job and the `infra` lane needs it and `detect`: that is what keeps `core / code`,
-`core / infra`, `checkout / code` and `checkout / infra` as four boxes in the graph instead of
-one. `check / plan` is skipped on a pull request from a fork (it needs credentials).
+`prepare` runs `conform` and `detect`. Each module is one job named after it that calls `checks.yml`, so the checks
+read `core / lint`, `core / plan`; `lint`, `audit` and `test` run when the code side changed, `plan` when the infra
+side did, all of them at once. A module that did not change is skipped and uses no runner. The `plan` job runs the
+`validate` hook and then the `plan` hook; on a pull request from a fork only `validate` runs (`plan` needs credentials).
 
 ### main
 
 ```
-conform ─┐
-detect ──┴─► warm / <module> ─► split ──► build/core.2026-11-21.001 …   (one tag per changed module, each starts build.yml)
-                    └────────────────────────────► check/main (sums up every job)
+split ─► <module> / warm (only when the cache key is missing)
+  └─► build/core.2026-11-21.001 …   (one tag per changed module, each starts build.yml)
 ```
 
-`detect` also looks up, for each module without `"cache": "local"`, the cache key the `step` action uses (`<module>-code-<hash of mise.toml, *.lock and go.sum>`) with `actions/cache/restore` in `lookup-only` mode. `warm / <module>` is a plain job that runs only when the module's code side changed **and** that key is missing: it runs the `deps` hook (`run/deps`, else `run/lint`, else `ci/checks/lint.sh`) so the toolchain and dependency caches land in the scope of the default branch, the only one every pull request and build tag can restore from. When the key exists the job is skipped and uses no runner. `split` waits for `warm / <module>` (`!cancelled()`, so a failed warm never blocks the release; `check/main` shows it red). A module with `"cache": "local"` (a runner that keeps its cache on disk) gets no `warm` job.
+`split` is one job: `conform`, `detect`, the push of the build tags, then the cache lookups. A failing `conform`
+creates no tag. For each module without `"cache": "local"` it looks up the cache key the `step` action uses
+(`<module>-code-<hash of mise.toml, *.lock and go.sum>`) with `actions/cache/restore` in `lookup-only` mode, and
+`<module> / warm` runs only when the module's code side changed **and** that key is missing: it runs the `deps` hook
+(`run/deps`, else `run/lint`, else `ci/checks/lint.sh`) so the toolchain and dependency caches land in the scope of the
+default branch, the only one every pull request and build tag can restore from. It runs after the tags, so it never
+delays a build; the first build after a new lockfile may install from scratch. A module with `"cache": "local"` gets no
+`warm` job. The status of the commit on `main` is the status of the run.
 
-`check/main` is the single status of the commit on main: success and skipped pass, failure and cancelled fail (the same `actions/gate` as `check/pr`).
-
-`main` has no track and no `concurrency` (its single job reads `build / split` in the graph) (a cancelled pending run would lose its `before..HEAD`). `split`
+`main` has no track and no `concurrency` (a cancelled pending run would lose its `before..HEAD`). `split`
 computes the release name of every module `detect` reports as changed (a name is taken when the release tag
 **or** its build tag `build/<name>` exists, locally or on the remote), pushes the annotated build tag with the
 run's `GITHUB_TOKEN`, never forced, and starts the build with `gh workflow run build.yml --ref build/<name>`: a tag pushed
@@ -189,9 +213,9 @@ not stop the others; the job fails at the end naming it. No changed module is `n
 `main.yml` also accepts `workflow_dispatch` with an optional `base` input: `detect` then compares `base..HEAD` (a missing or
 unknown `base` means every module changed). That is the **recovery run**: GitHub refuses a tag whose commit differs from the
 default branch tip in `.github/workflows` unless the pusher has the `workflows` permission, which `GITHUB_TOKEN` cannot have. When
-`split` or `release` sees that refusal (`refusing to allow a GitHub App to create or update workflow`), it dispatches `main.yml` on
-the default branch with the `base` of the work it could not tag; the new run builds the tip, where the push is accepted. The run that
-was refused ends green with `superseded` in its summary.
+`split` or the `release` step of the build sees that refusal (`refusing to allow a GitHub App to create or update workflow`),
+it dispatches `main.yml` on the default branch with the `base` of the work it could not tag; the new run builds the tip, where
+the push is accepted. The run that was refused ends green with `superseded` in its summary.
 
 ### build
 
@@ -199,100 +223,103 @@ Started by `split` (`gh workflow run build.yml --ref build/<name>`, a dispatch o
 a person starts it too. A dispatch on a branch fails in `target`: the run needs a build tag ref.
 
 ```
-build/core.2026-11-21.001 ─► conform ─┐
-                            target  ──┴─► build: reuse / code  ─► code  : lint ∥ audit ∥ test ─┬─► image ─► release
-                                          reuse / infra ─► infra : validate ∥ plan     ┘
+build / prepare ─► build / checks / {lint, audit, test, plan} (only without proof) ─► build / image
 ```
 
-The run is named by its build tag, and `concurrency: build-<module>` with `cancel-in-progress: false` and `queue: max`
-queues the builds of a module and runs them in order: no build cancels another. A project that wants the newest
-build to cancel the older one declares `"cancel": ["build"]`. The build tag of a run that was cancelled or failed stays.
+The run is named by its build tag, and `concurrency: build-<module>` (the module is read from the tag name, before any
+job runs) with `cancel-in-progress: false` and `queue: max` queues the builds of a module and runs them in order. A
+project that wants the newest build to cancel the older one declares `"cancel": ["build"]`. The build tag of a run that
+was cancelled or failed stays.
 
-- `target` reads the module from the tag, its directories and services from the registry, and the sides to check from
-  `detect` over `last release..HEAD` (the newest release tag of the module that is an ancestor of the commit; without
-  one, or on any error, both sides). A failed build is therefore re-checked by the next one.
-- `reuse` asks whether the merged pull request already proved each check. It runs as two jobs, `reuse / code`
-  (`check_prefix: <module> / code`) and `reuse / infra` (`check_prefix: <module> / infra`), so `code` and `infra`
-  have different `needs` and the graph draws them in separate boxes. `target` answers `reuse` whenever a last release
-  exists and passes it as `base`; the reuse then reads every first-parent commit of `base..sha`. A commit that does
-  not touch the side directory is ignored; a commit that does must have landed through a merged pull request that was
-  green on every check with the same content, and one commit without that proof makes every check run. Each job queries
-  GitHub check runs whose name starts with the prefix. A check counts as proved only when the pull request was green
-  on it, the merge happened and every file of the merged commit has the blob the pull request tested. A doubt, an error or other content answers `false` and the check runs.
-  It never compares shas: a squash or rebase merge writes a new commit. The result
-  reaches the lanes as `skip_<check>`.
-- `image` runs the `build` hook under the release name (it receives `TAG`) when no side failed. `release` publishes the
-  release tag only when `image` succeeded (so a tag always has an image), starts the staging deploy with
-  `gh workflow run deploy.yml --ref <release tag>` (it skips the dispatch when a deploy run of that tag already exists) and
-  deletes the build tag; failing to delete it is a warning. When the release tag is refused for a workflow change on the
-  default branch, `release` dispatches the recovery run of `main.yml` (see `main`), deletes the build tag, writes
-  `superseded` and publishes no release (`released=false`).
+- `prepare` runs `conform`, `target` and `reuse`. `target` reads the module from the tag, its directories, services,
+  timeout and commit, and the sides to check from `detect` over `last release..HEAD` (the newest release tag of the
+  module that is an ancestor of the commit; without one, or on any error, both sides). A failed build is therefore
+  re-checked by the next one.
+- `reuse` asks whether the merged pull request already proved each check (`<module> / lint`, `/ audit`, `/ test`,
+  `/ plan`). `target` answers `reuse` whenever a last release exists and passes it as `base`; the reuse then reads every
+  first-parent commit of `base..sha`. A commit that does not touch the side directory is ignored; a commit that does must
+  have landed through a merged pull request that was green on the check with the same content, and one commit without that
+  proof makes every check of that side run. A doubt, an error or other content answers `false`. It never compares shas: a
+  squash or rebase merge writes a new commit. A `plan` of a pull request from a fork (or from a deleted repository) is
+  never proof, because that pull request is green without having run it.
+- `checks` is skipped as a whole, using no runner, when everything changed is proved. Otherwise it calls `checks.yml`
+  with the proved checks skipped. `test` runs `run/test.diff`, as in the pull request: the build adds no full suite.
+- `image` runs when the checks passed or were not needed. It runs the `build` hook under the release name (`TAG`), then
+  the `release` step publishes the release tag on the commit `prepare` read (never a commit the hook made, with the git
+  hooks of the checkout off), starts the staging deploy with `gh workflow run deploy.yml --ref <release tag>` (skipped
+  when a run of that tag already exists) and deletes the build tag; failing to delete it is a warning. When the release
+  tag is refused for a workflow change on the default branch it dispatches the recovery run of `main.yml` (see `main`),
+  deletes the build tag, writes `superseded` and publishes no release.
+- **Re-running `image`** after a failed publication runs the `build` hook again with the same `TAG`. The hook must
+  accept that: when the artifact of `TAG` already exists, exit 0.
 - A failing track never stops the others.
 
 ### deploy
 
 ```
-conform ─┐
-releases ┴─► core: preflight ─► apply ─┬─► deployment ─┬─► rollout ─► verify ─► record ─► notify
-                                       └─► migrate ─┘
-        record's rollback step = gh workflow run deploy.yml --ref <failed> -f environment=<env> -f rollback_to=<previous>
+deploy / prepare ─► deploy / ship ─► deploy / record
+                    apply ─► deployment ∥ migrate ─► rollout ─► verify
 ```
 
 | event | environment | releases |
 |---|---|---|
 | push of a tag | `staging` | that tag, in the module its prefix names |
 | dispatch on a tag | `staging` (default) or `production` | that tag, in the module its prefix names |
-| dispatch on a branch | ❌ always fails — select a tag ref | — |
+| dispatch on a branch | always fails: select a tag ref | — |
 
 `staging` above is the default environment, the first of `environments`. With `"environments": ["production"]` a push
-of a tag deploys `production`, a dispatch accepts only `production` (`releases` fails on `staging`), the rendered
-`deploy.yml` passes `default_environment: production` to `releases` and to the reusable, never mentions staging, and
-the run is named `production · <tag>`.
+of a tag deploys `production`, a dispatch accepts only `production`, the rendered `deploy.yml` passes
+`default_environment: production`, never mentions staging, and the run is named `production · <tag>`.
 
-- `apply` runs only when it can matter: `preflight` runs `apply-needed`, which answers `false` only in staging, with a previous release recorded green, when the `infra` side of the module (infra dir and `shared` paths, documentation ignored) did not change in any commit between that release and this tag (each commit of the range is evaluated, not the net difference, so an infra change that was applied and later reverted still counts; more than 40 commits answer `true`). Production, a first deploy, a re-run and any doubt answer `true`. When `apply` is skipped the jobs after it still run.
-- `preflight` checks the tag shape, that it exists and that it points at the commit of the run.
-  In production it also waits for the release to be recorded green in staging, polling for
-  up to `staging_wait` seconds (default `600`; set via `inputs.staging_wait` in the dispatch),
-  unless the project has no staging (`default_environment: production`, from `"environments": ["production"]`).
-  The preflight job has `timeout-minutes: 15`, which safely covers the default wait; lower it
-  only when `staging_wait` is also lowered. `verify` has `timeout-minutes: ${{ inputs.timeout_verify }}` (default `15`) and `apply`, `deployment`, `migrate` and `rollout` have `${{ inputs.timeout_steps }}` (default `10`), so a stuck release does not hold the deploy queue.
-- The deploy never builds. A track per module runs in parallel, and the concurrency
-  group `deploy-<module>-<environment>` never cancels by default and queues the releases (`queue: max`).
-- `migrate` and `rollout` are optional hooks that split the release in steps: `deployment` creates the new revisions without traffic, `migrate` runs the schema change in parallel with it, and `rollout` moves the traffic only after both passed, so the new code never serves against the old schema. A project that provides `rollout` must keep its `deployment` from moving traffic; a project without it keeps everything in `deployment`.
-- The `rollback` step of `record` runs when `deployment`, `migrate`, `rollout` or `verify` failed, and only in a plain
-  deploy (there is no `rollback` job). It writes its outcome to the job summary and dispatches
-  `deploy.yml` on the failed ref with `rollback_to=<previous>` (the last release recorded green in the environment):
-  the workflow is the failed ref's (already conformed) and the content is the previous release's, because every job checks
-  out `inputs.tag`. Nothing is dispatched when there is no earlier release, or when a newer release of the module is queued
-  for the environment (it is the fix forward and a dispatch would cancel it). A failed `apply` does not roll back: nothing went live.
-- A rollback run is named `<env> · rollback · <P> (from <X>)`. `releases` validates `rollback_to` (a release of the same module as
-  the ref) and exposes `rollback_of`; `preflight` runs `requirements` with `strict: false`, requires `<P>` recorded green in the
-  environment and skips `apply`: a rollback swaps the revision (image and schema) and never touches the infrastructure, because the
-  previous release's Terraform does not know what the failed release added and would destroy it; `record` and `notify` work as for any deploy (`rolled back` or
-  `failed`). A rollback that fails never dispatches another.
-- `record` runs when `apply` ran and records `success` (verify passed) or `failure`
-  in GitHub Deployments, with `{module, tag}` (and `release_url` when `verify` wrote one) in the payload and the `url` from
-  `verify`. Production reads those records; with `promote` on it reads the `promoted` environment instead of `staging`
-  (`require_promoted`), and a manual dispatch passes `force: true` to fall back to the staging record
-  (the run summary says `forced - promote skipped`).
-- `notify` always runs: `ok`, `rolled back` or `failed`, in the run summary, as an annotation (`::error` for `failed`, `::notice`
-  otherwise, shown at the top of the run page) and through the optional `notify` hook (see Skeleton). A notification never reverts a deploy.
-- On a `verify` failure `<code.dir>/tmp/artifacts` is uploaded as
-  `verify-<module>-<environment>-<tag>`.
+The deploy never builds. A track per module runs in parallel; the concurrency group `deploy-<module>-<environment>`
+never cancels by default and queues the releases (`queue: max`).
+
+- **`prepare`** (no `environment:`) runs `conform` and `releases`, checks the tag (shape, exists, points at the commit of
+  the run), in production waits for the release to be recorded green in staging (up to `staging_wait` seconds, default
+  `600`), and decides whether `apply` runs. It runs inside the queue, so it reads records that are already closed.
+- **`ship`** (the only job with `environment:`, so there is one approval per deploy; 60 minutes) runs the hooks in one
+  job. `apply` runs only when it can matter: it is skipped on an older release (below), and in staging when the `infra`
+  side (infra dir and `shared` paths, documentation ignored) did not change in any commit since the last green release
+  (more than 40 commits, or any doubt, runs it). `deployment` and `migrate` start together after both `setup` runs ended;
+  `rollout` runs only when both passed, so the new code never serves against the old schema. A project that provides
+  `rollout` keeps its `deployment` from moving traffic. The `migrate` step shows the log and the result of the migrate
+  hook; its running time counts inside the `deployment` step. `apply`, `migrate` and `rollout` have `timeout_steps`
+  (default 10 minutes; `migrate` runs within `timeout_deployment`, default 15) and `verify` has `timeout_verify`
+  (default 15). On a `verify` failure `<code.dir>/tmp/artifacts` is uploaded as `verify-<module>-<environment>-<tag>`.
+- **`record`** (no `environment:`) writes `success` or `failure` in GitHub Deployments with `{module, tag}` (and
+  `release_url`) whenever `ship` was not skipped, dispatches `promote.yml` after a green staging deploy, writes the
+  outcome and runs the `notify` hook. It records before it notifies.
+
+**Older releases.** A release is *older* when a greater release of the same module has any record, green or failed, in
+the environment (compared by date, then `NNN` as an integer, never by the order of the records). Deploying it never
+runs `apply`: the infrastructure stays as the newest release left it and the database is **not** reverted.
+`deployment`, `migrate`, `rollout` and `verify` run, the run shows a `::warning` and a summary line saying so, and no
+promote is dispatched. If the records cannot be read the deploy stops before touching anything.
+
+**When a deploy fails**, nothing else is dispatched and the environment stays as the failure left it (in a project
+without a `rollout` hook, a `verify` failure means the new version is live). The run summary shows the command that
+deploys the last green release:
+
+```sh
+gh workflow run deploy.yml --ref <previous release> -f environment=<env>
+```
+
+Production reads the records of `staging`; with `promote` on it reads the `promoted` environment instead
+(`require_promoted`), and a manual dispatch passes `force: true` to fall back to the staging record (the run summary
+says `forced - promote skipped`).
 
 ### promote
 
 Generated only when the registry has the `promote` key.
 
 ```
-workflow_dispatch(tag) ─► target ─► promote.yml: regression ∥ e2e ─► promote ─► notify
+workflow_dispatch(tag) ─► prepare ─► promote / regression ∥ promote / e2e ─► promote / promote ─► promote / notify
 ```
 
 - The `record` job of `deploy` dispatches `promote.yml` with the `tag` input only after a staging deploy verified
-  green (`promote_enabled`, not a rollback). A failed staging deploy dispatches nothing, so no promote run exists.
-  `promote.yml` has no `workflow_run` trigger: `workflow_dispatch` is the only way in.
-- `target` reads the `tag` input, checks its shape and module, and takes the
-  `release_url` from the green staging record; without one it fails with `verify wrote no release_url for <tag>`.
+  green (not an older release). A failed staging deploy dispatches nothing. `workflow_dispatch` is the only way in.
+- `prepare` runs `conform`, reads the `tag` input, checks its shape and module, and takes the `release_url` from the
+  green staging record; without one it fails with `verify wrote no release_url for <tag>`.
 - `regression` and `e2e` run in parallel. The concurrency group is `promote-<module>-<tag>` with `cancel-in-progress: false`: a promote never cancels another, each release runs in its own group, and the `superseded` check below discards the older one when a newer release is already green in staging.
 - `promote` runs only when both passed, and the first match wins: `superseded` (the newest green release in staging is
   not this tag, or production already runs a newer one, compared as date then integer `NNN`), `capped` (`max_per_day`
@@ -311,6 +338,9 @@ workflow_dispatch(tag) ─► target ─► promote.yml: regression ∥ e2e ─�
 `cache` (`<dir>/.ci-cache`, keyed by `mise.toml`, lockfiles and `go.sum`) →
 `packages` (the registry's system packages for the hook, cached) →
 `setup` (the project's action, the only extension point) → `workers` (`TEST_WORKERS`) → `cache-env` (the module's `cache_env`) → the hook. They are bundled in `actions/step`.
+A job that runs several hooks of a side (`plan`, `ship`) runs the toolchain and the cache once; `packages`, `setup` and the
+rest run for every hook, so `setup` runs several times in the same job and must accept that. What it writes to
+`$GITHUB_ENV` for one hook stays visible to the next hooks of the job.
 The project's `setup` action receives `dir`, `module`, `side`, `environment` and `step` (the hook name, e.g. `plan`
 or `build`), so it can skip what a hook does not use, such as the cloud CLI for a plan. A project
 action that does not declare an input just ignores it. `WARD_KEY` and `WARD_KEY_RESTRICTED` reach it as job env (see Secrets).
@@ -321,21 +351,22 @@ For `regression` and `e2e`, `actions/hook` tees the output of the hook to its ow
 `<code_dir>/tmp/artifacts/output.log` after replacing every environment value of 8 or more characters whose name matches
 `PASSWORD|PASS|PWD|SECRET|TOKEN|KEY|URL|DSN|CREDENTIAL|AUTH|COOKIE|PRIVATE` (except `GITHUB_SERVER_URL`, `GITHUB_API_URL`, `GITHUB_GRAPHQL_URL`) with `<redacted>`; the exit code of the hook is kept. The artifacts `failures-<hook>` carry it, for whoever investigates the failed run.
 
-## Gate — `check/pr`
+## Gate — `check`
 
-The generated `pr.yml` ends with a job whose name is exactly `check/pr`:
-`if: ${{ !cancelled() }}`, `needs` every other job, no reusable. It fails when any needed job
+The generated `pr.yml` ends with a job whose name is exactly `check`:
+`if: ${{ !cancelled() }}`, `needs` every other job, no reusable, no permissions. It fails when any needed job
 `failed` or was `cancelled`; `skipped` passes. A run superseded by a newer push is cancelled as a whole, so the gate is skipped and no red job appears. It exists because a pull request that
-touches no module skips every track, and a check that is never created blocks a
-merge forever. `check/pr` is the only status check a project's ruleset requires.
-It is the one declared exception to the `<module> / <job>` naming.
+touches no module skips every module job, and a check that is never created blocks a
+merge forever. `check` is the only status check a project's ruleset requires, so no job of an `extra_workflows`
+file may publish that name (a job id `check` without `name:`, or `name: check`).
 
 ## Conform
 
-First job of every run. It renders the workflows from the registry and compares them with the committed ones. It fails when:
+The first step of the first job of every run. It renders the workflows from the registry and compares them with the committed ones. It fails when:
 
 - a generated workflow differs from the render;
 - `.github/workflows/` holds a file outside `pr`, `main`, `build`, `deploy`, the optional `promote` the registry turns on, and `extra_workflows`;
+- a file of `extra_workflows` has a job that would publish the check `check` (`job name 'check' is reserved for the pr workflow`);
 - the restricted secret (`WARD_KEY_RESTRICTED` or the name declared in `secrets.restricted`) is mentioned outside `deploy.yml`;
 - a module lacks a hook, has a script outside the vocabulary or has no `mise.toml`;
 - `.github/actions/setup/action.yml` is missing;
@@ -356,23 +387,28 @@ the version in use (`python3 conform.py --root . --mode write`). The `fix` mode 
 The pipelines own the **order** of the jobs and what each one must **achieve**; the hooks of the project own **how**. The pipeline
 names no provider, no registry and no secret store.
 
-Deploy jobs, in order: `preflight` → `apply` → `deployment` ∥ `migrate` → `rollout` → `verify` → `record` → `notify`.
+Deploy order: `prepare` → `ship` (`apply` → `deployment` ∥ `migrate` → `rollout` → `verify`) → `record`.
 
-| job | hook | what it must achieve |
+| step | hook | what it must achieve |
 |---|---|---|
-| `preflight` | — | the tag is a release, points at the commit of the run, and (production) is recorded green in the previous environment |
-| `apply` | `apply` | the infrastructure matches the release's infra side; "nothing to apply" is a success |
-| `deployment` | `deployment` | the environment points at `TAG`. In a Rollback `TAG` is the previous green release, so the environment goes back to it. It must be able to raise any release, and it runs before `verify` |
-| `migrate` | `migrate` (optional) | the schema is ready for `TAG`, in parallel with `deployment` |
+| `prepare` | — | the tag is a release, points at the commit of the run, and (production) is recorded green in the previous environment |
+| `apply` | `apply` | the infrastructure matches the release's infra side; "nothing to apply" is a success. Never runs on an older release |
+| `deployment` | `deployment` | the environment points at `TAG`. It must be able to raise any release, older ones included, and it runs before `verify` |
+| `migrate` | `migrate` (optional) | the schema is ready for `TAG`, in parallel with `deployment`; does nothing when the database is ahead of `TAG` |
 | `rollout` | `rollout` (optional) | traffic moves to `TAG`, only after `deployment` and `migrate` passed |
 | `verify` | `verify` | proves the environment serves `TAG`, then writes `url=<url>` (and `release_url=<url>` with `promote`) to `$GITHUB_OUTPUT` |
-| `record` | — | marks the release green (or failed) in GitHub Deployments with `{module, tag}`; a failed deploy dispatches the Rollback |
+| `record` | — | marks the release green or failed in GitHub Deployments with `{module, tag}` |
 | `notify` | `notify` (optional) | tells whoever must know; it never reverts a deploy |
 
-`notify` runs always, after the other jobs, as `ci/deploy/notify.sh` of the infra side. It receives `DEPLOY_RESULT` (`success` or
+`deployment` and `migrate` share a directory, `HOME` and runner: they must not write the same file nor wait for the
+same lock. Every deploy hook receives `PREVIOUS_TAG`, the last green release of the environment, which can be **greater**
+than `TAG` when an older release is deployed. Migrations must stay compatible with the previous release, because the
+database is never reverted: removing a column or a table belongs to a release after the one that stopped using it.
+
+`notify` runs always, as `ci/deploy/notify.sh` of the infra side. It receives `DEPLOY_RESULT` (`success` or
 `failure`), `TAG`, `ENVIRONMENT`, `RUN_URL`, `RELEASE_URL` (empty when `verify` wrote none), `NOTIFY_KIND` (`deploy`, or the kind of
-the promote run), `NOTIFY_STATUS` (`ok`, `rolled back`, `failed`; for a promote `promoted`, `superseded`, `capped`, `failed`) and
-`NOTIFY_DETAIL` (a short sentence, may be empty). Without the script the job prints `skipping` and passes.
+the promote run), `NOTIFY_STATUS` (`ok`, `failed`; for a promote `promoted`, `superseded`, `capped`, `failed`) and
+`NOTIFY_DETAIL` (a short sentence, may be empty: `infra not applied: older than <newest>`, `last green release: <tag>`).
 
 ## Secrets
 
@@ -381,13 +417,16 @@ The pipeline does not know ward, a vault or any secret store. It moves two opaqu
 - The `secrets` key of the registry names the two repository secrets: `default` (default name `WARD_KEY_DEFAULT`) and `restricted`
   (default name `WARD_KEY_RESTRICTED`). The generated callers pass them to the reusable workflows as `WARD_KEY` and
   `WARD_KEY_RESTRICTED`.
-- Every job that runs a hook gets the env `WARD_KEY` (the default secret) and `WARD_KEY_RESTRICTED`. The restricted one holds
-  a value **only when `environment == 'production'`** and is empty everywhere else.
-- The restricted secret reaches only `deploy.yml`, in the jobs that run a hook and in `notify`: the generated caller passes it on a dispatch (or on the tag push
-  of a project whose `environments` is `["production"]`) because the secrets of an `environment:` are not visible inside a
-  reusable workflow. `build`, `code`, `infra`, `warm` and `promote` never receive it, and conform rejects any other mention of it.
-- `record` and `preflight` receive neither key.
-- Those jobs of `deploy.yml` need the `environment:` of production to read the secret, and only as
+- Every job that runs a hook gets the env `WARD_KEY` (the default secret). `deploy / ship` also gets
+  `WARD_KEY_RESTRICTED`, which holds a value **only when `environment == 'production'`** and is empty everywhere else.
+- The restricted secret reaches only `deploy.yml`, and in it only `ship`: the generated caller passes it on a dispatch (or
+  on the tag push of a project whose `environments` is `["production"]`) because the secrets of an `environment:` are not
+  visible inside a reusable workflow. `build`, `checks`, `warm` and `promote` never receive it, and conform rejects any
+  other mention of it.
+- `prepare` and `check` receive neither key. `record` runs without `environment:` (a required reviewer would hold the
+  record of a release already live), so its `notify` hook gets `WARD_KEY` and an **empty** `WARD_KEY_RESTRICTED`, in
+  production too, and its OIDC token has no `environment:` subject.
+- `ship` needs the `environment:` of production to read the secret, and only as
   `${{ inputs.environment == 'production' && 'production' || 'staging' }}`, so every other deploy runs in
   `staging`. Rendered workflows never use `environment:`.
 - What the keys unlock is the project's business. The only place to use them is the project's `./.github/actions/setup`.
@@ -441,13 +480,17 @@ runs:
 
 Permissions of the generated workflows:
 
-- `GITHUB_TOKEN` permissions are declared by the generated workflows: `contents: read`
-  and `id-token: write`, `checks: read` and `pull-requests: read` on build for `reuse`,
-  `deployments: write` and `actions: write` on deploy for `record` and the rollback dispatch. Only three jobs write:
-  `split` (`main.yml`), `build` (`build.yml`, which hands the permission to the reusable) and `release` (the reusable), each with
-  `contents: write` and `actions: write`; `tasks/check.py` rejects `contents: write` anywhere else. A tag pushed with
-  `GITHUB_TOKEN` does not start workflows, so the pipeline starts the next workflow with a `workflow_dispatch`. There is no
-  PAT, GitHub App or any secret besides the two keys above: `GH_PIPELINES_TOKEN` was removed in v4 and `tasks/check.py` rejects it.
+- `GITHUB_TOKEN` permissions are declared by the generated workflows: `contents: read` and `id-token: write`;
+  `checks: read` and `pull-requests: read` on build for `reuse`; `deployments: write` and `actions: write` on deploy for
+  `record`. Only two jobs can write contents: `split` (`main.yml`) and `image` (`build.yml`, whose caller `build` hands
+  it the permission); `tasks/check.py` rejects `contents: write` anywhere else. A tag pushed with `GITHUB_TOKEN` does
+  not start workflows, so the pipeline starts the next workflow with a `workflow_dispatch`. There is no PAT, GitHub App
+  or any secret besides the two keys above.
+- **The `build` hook runs in a job whose token can write** (`image` also publishes). The checkout keeps no credential,
+  only the `release` step is given the token, the token the toolchain exports is emptied before the hook, and the
+  release is the commit `prepare` read. What is left: the project's `setup` action can read `github.token`, and code that
+  runs on the same runner can reach the memory of the runner process. The `notify` hook of `deploy / record` also runs
+  in a job with a token that can write deployments and actions.
 
 ## Tags
 
@@ -456,8 +499,8 @@ Permissions of the generated workflows:
 - The module is the prefix: `${TAG%%.*}`. The tag alone says what to deploy.
 - The day is `America/Sao_Paulo`; `NNN` is the day's count for the module plus one,
   zero-padded to three digits and growing past three when needed.
-- Release tags are annotated, `release <tag>`, named by `split` (as the build tag `build/<tag>`) and published by the `release` job of the build after the image was built.
-- Only this shape is a release. `preflight` rejects a tag that does not point at the
+- Release tags are annotated, `release <tag>`, named by `split` (as the build tag `build/<tag>`) and published by the `release` step of `build / image` after the image was built.
+- Only this shape is a release. `deploy / prepare` rejects a tag that does not point at the
   commit of the run: a release is a commit already built, never a tag moved later.
 
 ## Detection
@@ -476,7 +519,7 @@ Documentation never counts: `*.md`, `docs/` and `.project/docs/` are dropped fro
 change set first, so a documentation-only change touches no module (no checks, build or deploy).
 The single output is `changes`:
 `{"core": {"any": true, "code": true, "infra": false}, ...}` with every module of
-the registry, read as `fromJSON(needs.detect.outputs.changes).core.any`.
+the registry, read as `fromJSON(needs.prepare.outputs.changes).core.any`.
 
 ## Limits
 
@@ -484,7 +527,7 @@ the registry, read as `fromJSON(needs.detect.outputs.changes).core.any`.
   GitHub's limit.
 - A job-level `if` reads only `github`, `needs`, `inputs` and `vars`.
 - Relative `uses:` resolve against the caller's repository, so internal references are
-  absolute (`br4zz4/pipelines/...@v5`). The one exception is `./.github/actions/setup`,
+  absolute (`br4zz4/pipelines/...@v6`). The one exception is `./.github/actions/setup`,
   which must resolve in the project.
 - A reusable workflow cannot read `secrets` in a composite action, so actions take
   tokens as inputs.
@@ -492,10 +535,34 @@ the registry, read as `fromJSON(needs.detect.outputs.changes).core.any`.
   `tasks/check.py` enforces it, together with the naming rules, the closed workflow
   set and the retired names.
 - `examples/` is static documentation; a project copies and owns what it needs.
-- **Versioning:** the published tag is `v5`. The format of the generated workflows
-  does not change inside `v5`; a change to it is a new major version. `v4`, `v3` and `v2` are frozen at their last commit with no
-  maintenance branch. A project migrates from `v4` by regenerating with `--ref v5` (`python3 conform.py --root . --mode write --ref v5`
-  with the `conform.py` and `render.py` of `v5`), removing from the registry the keys the render now rejects (it names them) and moving what they did into its own hooks and `setup` action.
-  The `v3` migration (`--ref v4`, deleting `GH_PIPELINES_TOKEN`) is historical: those references name the frozen `v4` and `v3` tags.
-  A project migrates from `v2` by regenerating with `--ref v3` and deleting the `autofix` and `fix` keys of
-  `.github/modules.json` (`conform` flags `autofix.yml`, `fix.yml` and other leftovers as outside the standard, so delete them). A dispatch on a tag from before the migration runs the `deploy.yml` of that tag.
+- **Versioning:** the published tag is `v6`. The format of the generated workflows does not change inside `v6`; a
+  change to it is a new major version. `v5`, `v4`, `v3` and `v2` are frozen at their last commit with no maintenance
+  branch. A dispatch on a release tag runs the `deploy.yml` of that tag, so a release of an older version runs that
+  version's pipeline.
+
+## Migration
+
+From `v5` to `v6`:
+
+1. In `modules.json`, rename the keys of `runners`; the render names the new one of each. The runner with access to the
+   deploy environment goes in `ship`.
+2. Regenerate with `python3 conform.py --root . --mode write --ref v6` (the `conform.py` and `render.py` of `v6`) and
+   commit.
+3. Change the required check of the ruleset from `check/pr` to `check` **when that pull request is merged**: the
+   migration pull request publishes `check`, never `check/pr`. Pull requests opened before must update their branch.
+4. Check `./.github/actions/setup`: it runs several times in the same job (`apply`, `deployment`, `migrate`, `rollout`,
+   `verify`) and must accept that; with `step: notify` in production `WARD_KEY_RESTRICTED` is empty and the OIDC token
+   has no `environment:` subject.
+5. Check the hooks: `deployment` and `migrate` share directory, `HOME` and runner, so they must not write the same file
+   nor wait for the same lock; `build` accepts running again with the same `TAG`; `migrate` does nothing when the
+   database is ahead of `TAG`; `rollback.sh` does not exist and `NOTIFY_STATUS` is never `rolled back`.
+6. Keep migrations compatible with the previous release: the database is never reverted, and removing a column or a
+   table belongs to a release after the one that stopped using it.
+7. A release of the `v5` era runs the `deploy.yml` of its tag, which would apply the old infrastructure with no warning.
+   To go back to one without `apply`, pass `rollback_to` equal to the tag itself (the release must be green in the
+   environment): `gh workflow run deploy.yml --ref <release> -f environment=<env> -f rollback_to=<release>`.
+
+The first Build after the migration may run the checks once more: the pull requests of `v5` published
+`<module> / code / lint` and `v6` looks for `<module> / lint`.
+
+Older migrations (`v4` and before) are in the contract of those tags.

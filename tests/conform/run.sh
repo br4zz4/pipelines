@@ -123,6 +123,37 @@ else
   fail "build.yml is not an undeclared extra workflow: status=${STATUS}"
 fi
 
+echo "# b: no extra workflow takes the name of the required check"
+extra_job() {
+  new_case "${1}"
+  printf 'name: extra\non: pull_request\njobs:\n%b' "${2}" > "${CASE}/.github/workflows/extra.yml"
+  python3 - "${CASE}/.github/modules.json" <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as handle:
+    data = json.load(handle)
+data["extra_workflows"] = ["extra.yml"]
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(data, handle)
+PY
+}
+RESERVED="extra.yml: job name 'check' is reserved for the pr workflow"
+extra_job check-id '  check:\n    runs-on: ubuntu-24.04\n'
+expect_violation "an extra job with id check and no name is refused" "${CASE}" "${RESERVED}"
+extra_job check-name '  other:\n    name: check\n    runs-on: ubuntu-24.04\n'
+expect_violation "an extra job named check is refused" "${CASE}" "${RESERVED}"
+extra_job check-quoted '# c\n  other:\n    runs-on: ubuntu-24.04\n    name: "check" # gate\n'
+expect_violation "a quoted name check with a comment is refused" "${CASE}" "${RESERVED}"
+extra_job check-renamed '  check:\n    name: check / docs\n    runs-on: ubuntu-24.04\n    steps:\n      - name: check\n        run: true\n'
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ]; then
+  pass "a job id check with another name and a step named check are accepted"
+else
+  fail "a job id check with another name and a step named check are accepted: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+
 echo "# b: undeclared workflow file"
 new_case b1
 printf 'name: extra\n' > "${CASE}/.github/workflows/extra.yml"
@@ -156,7 +187,7 @@ expect_violation "_RESTRICTED in main.yml is reported" "${CASE}" "restricted"
 echo "# d: missing hooks"
 new_case d1
 printf '#!/bin/sh\n' > "${CASE}/modules/core/infra/ci/deploy/rollback.sh"
-expect_violation "rollback.sh is retired in v2" "${CASE}" "rollback.sh is retired in v2: a failed deploy dispatches a deploy of the previous release"
+expect_violation "rollback.sh is not a hook" "${CASE}" "rollback.sh is not a hook: dispatch the deploy of an older release by hand"
 new_case d2
 rm "${CASE}/services/events/ci/checks/lint.sh"
 expect_violation "missing code hook in custom dir is reported" "${CASE}" "lint.sh"

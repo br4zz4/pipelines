@@ -7,25 +7,16 @@ import yaml
 
 CALLERS = ("pr.yml", "main.yml", "build.yml", "deploy.yml", "promote.yml")
 DEFAULT_LABEL = "ubuntu-24.04"
-REUSABLES = ("code", "infra", "warm", "build", "deploy", "promote")
-DEPLOY_JOBS = ("preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify")
+REUSABLES = ("checks", "warm", "build", "deploy", "promote")
+DEPLOY_JOBS = ("prepare", "ship", "record")
 JOB_OF = {
-    "code": {"lint": "lint", "audit": "audit", "test": "test"},
-    "infra": {"validate": "validate", "plan": "plan"},
-    "warm": {"deps": "warm"},
-    "build": {"reuse-code": "reuse", "reuse-infra": "reuse", "image": "build", "release": "release"},
+    "checks": {job: job for job in ("lint", "audit", "test", "plan")},
+    "warm": {"warm": "warm"},
+    "build": {job: job for job in ("prepare", "image")},
     "deploy": {job: job for job in DEPLOY_JOBS},
-    "promote": {"regression": "regression", "e2e": "e2e", "promote": "promote", "notify": "notify"},
+    "promote": {"regression": "regression", "e2e": "e2e", "promote": "promote", "notify": "record"},
 }
-GENERATED = {
-    "conform": "conform",
-    "detect": "detect",
-    "split": "split",
-    "target": "target",
-    "gate": "gate",
-    "check-main": "gate",
-    "release-start": "release",
-}
+GENERATED = {"prepare": "prepare", "check": "check", "split": "split"}
 TOKEN = re.compile(r"\s*(fromJSON\(inputs\.[A-Za-z0-9_]+\)|needs\.[A-Za-z0-9_.-]+|\.[A-Za-z0-9_-]+|\['[^']*'\]|'[^']*'|\|\||&&|==|\(|\))")
 
 
@@ -168,7 +159,7 @@ def generated(out, fixture):
         for job_id, job in (load(os.path.join(out, name)).get("jobs") or {}).items():
             if "runs-on" not in job:
                 continue
-            key = "changes" if job_id.endswith("-changes") else GENERATED.get(job_id)
+            key = GENERATED.get(job_id)
             if key is None:
                 print(f"{name}#{job_id}: unexpected generated job with runs-on")
                 return 1
@@ -177,7 +168,7 @@ def generated(out, fixture):
             if job["runs-on"] != expected:
                 print(f"{name}#{job_id}: runs-on {job['runs-on']!r}, expected {expected!r}")
                 return 1
-    if not {"conform", "detect", "changes", "gate", "split", "target", "release"} <= seen:
+    if not set(GENERATED.values()) <= seen:
         print(f"generated jobs seen: {sorted(seen)}")
         return 1
     return 0
@@ -207,9 +198,9 @@ def reusables(workflows, fixture):
             want = resolve(runners, key)
             if got != want:
                 problems.append(f"{name}.yml#{job_id}: evaluates to {got!r}, expected {want!r}")
-    forwarded = [job for job in load(os.path.join(workflows, "build.yml"))["jobs"].values() if re.search(r"/(code|infra)\.yml@", str(job.get("uses", "")))]
-    if len(forwarded) != 2 or any((job.get("with") or {}).get("runners") != "${{ inputs.runners }}" for job in forwarded):
-        problems.append("build.yml: does not forward runners: ${{ inputs.runners }} to code.yml and infra.yml")
+    forwarded = [job for job in load(os.path.join(workflows, "build.yml"))["jobs"].values() if re.search(r"/checks\.yml@", str(job.get("uses", "")))]
+    if len(forwarded) != 1 or (forwarded[0].get("with") or {}).get("runners") != "${{ inputs.runners }}":
+        problems.append("build.yml: does not forward runners: ${{ inputs.runners }} to checks.yml")
     print("\n".join(problems))
     return 1 if problems else 0
 

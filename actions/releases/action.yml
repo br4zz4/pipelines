@@ -7,9 +7,6 @@ inputs:
   environment:
     description: Override environment for dispatch (staging | production); empty = auto-detect
     default: ''
-  rollback_to:
-    description: Release to deploy instead of the ref, set by a failed deploy (dispatch only); empty is a plain deploy
-    default: ''
   default_environment:
     description: First environment of the registry (staging | production); a tag push and a dispatch without environment deploy there
     default: staging
@@ -20,9 +17,6 @@ outputs:
   infra_dir:
     description: Directory of the infra side of the module; empty when module is empty
     value: ${{ steps.releases.outputs.infra_dir }}
-  rollback_of:
-    description: The failed release this deploy rolls back from; empty for a plain deploy
-    value: ${{ steps.releases.outputs.rollback_of }}
   releases:
     description: 'JSON {"<module>": "<tag>" or ""} with every module of the registry'
     value: ${{ steps.releases.outputs.releases }}
@@ -50,6 +44,5 @@ runs:
         REF_TYPE: ${{ github.ref_type }}
         REF_NAME: ${{ github.ref_name }}
         ENVIRONMENT_INPUT: ${{ inputs.environment }}
-        ROLLBACK_TO: ${{ inputs.rollback_to }}
         DEFAULT_ENVIRONMENT: ${{ inputs.default_environment }}
       run: sh "${{ github.action_path }}/releases.sh"

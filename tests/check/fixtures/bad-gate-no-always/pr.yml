@@ -8,8 +8,8 @@ jobs:
     steps:
       - name: Conform
         run: make conform
-  gate:
-    name: check/pr
+  check:
+    name: check
     needs: [conform]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:

@@ -13,25 +13,14 @@ permissions:
   contents: read
   id-token: write
 jobs:
-  conform:
-    name: conform
+  split:
+    name: split
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: conform
-        uses: br4zz4/pipelines/actions/conform@v5
-        with:
-          mode: check
-  detect:
-    name: detect
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
     outputs:
-      changes: ${{ steps.detect.outputs.changes }}
       warm_core: ${{ steps.cache-core.outputs.cache-hit != 'true' && fromJSON(steps.detect.outputs.changes).core.code }}
       warm_engine: ${{ steps.cache-engine.outputs.cache-hit != 'true' && fromJSON(steps.detect.outputs.changes).engine.code }}
       warm_events: ${{ steps.cache-events.outputs.cache-hit != 'true' && fromJSON(steps.detect.outputs.changes).events.code }}
@@ -43,12 +32,23 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      - name: conform
+        uses: br4zz4/pipelines/actions/conform@v6
+        with:
+          mode: check
       - name: detect
         id: detect
-        uses: br4zz4/pipelines/actions/detect@v5
+        uses: br4zz4/pipelines/actions/detect@v6
+      - name: split
+        uses: br4zz4/pipelines/actions/split@v6
+        with:
+          changes: ${{ steps.detect.outputs.changes }}
+          token: ${{ github.token }}
+          base: ${{ github.event.before || inputs.base }}
       - name: cache-core
         id: cache-core
         uses: actions/cache/restore@v5
+        continue-on-error: true
         with:
           lookup-only: true
           path: modules/core/code/.ci-cache
@@ -56,6 +56,7 @@ jobs:
       - name: cache-engine
         id: cache-engine
         uses: actions/cache/restore@v5
+        continue-on-error: true
         with:
           lookup-only: true
           path: modules/engine/code/.ci-cache
@@ -63,6 +64,7 @@ jobs:
       - name: cache-events
         id: cache-events
         uses: actions/cache/restore@v5
+        continue-on-error: true
         with:
           lookup-only: true
           path: services/events/.ci-cache
@@ -70,80 +72,48 @@ jobs:
       - name: cache-gateway
         id: cache-gateway
         uses: actions/cache/restore@v5
+        continue-on-error: true
         with:
           lookup-only: true
           path: modules/gateway/code/.ci-cache
           key: gateway-code-${{ hashFiles('modules/gateway/code/mise.toml', 'modules/gateway/code/**/*.lock', 'modules/gateway/code/**/go.sum') }}
   warm-core:
-    name: warm / core
-    needs: [ conform, detect ]
-    if: ${{ needs.detect.outputs.warm_core == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/warm.yml@v5
+    name: core
+    needs: split
+    if: ${{ needs.split.outputs.warm_core == 'true' }}
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v6
     with:
       module: core
       code_dir: modules/core/code
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   warm-engine:
-    name: warm / engine
-    needs: [ conform, detect ]
-    if: ${{ needs.detect.outputs.warm_engine == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/warm.yml@v5
+    name: engine
+    needs: split
+    if: ${{ needs.split.outputs.warm_engine == 'true' }}
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v6
     with:
       module: engine
       code_dir: modules/engine/code
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   warm-events:
-    name: warm / events
-    needs: [ conform, detect ]
-    if: ${{ needs.detect.outputs.warm_events == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/warm.yml@v5
+    name: events
+    needs: split
+    if: ${{ needs.split.outputs.warm_events == 'true' }}
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v6
     with:
       module: events
       code_dir: services/events
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
   warm-gateway:
-    name: warm / gateway
-    needs: [ conform, detect ]
-    if: ${{ needs.detect.outputs.warm_gateway == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/warm.yml@v5
+    name: gateway
+    needs: split
+    if: ${{ needs.split.outputs.warm_gateway == 'true' }}
+    uses: br4zz4/pipelines/.github/workflows/warm.yml@v6
     with:
       module: gateway
       code_dir: modules/gateway/code
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
-  split:
-    name: build / split
-    needs: [ conform, detect, warm-core, warm-engine, warm-events, warm-gateway ]
-    if: ${{ !cancelled() && needs.conform.result == 'success' && needs.detect.result == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      actions: write
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-          persist-credentials: false
-      - name: split
-        uses: br4zz4/pipelines/actions/split@v5
-        with:
-          changes: ${{ needs.detect.outputs.changes }}
-          token: ${{ github.token }}
-          base: ${{ github.event.before || inputs.base }}
-  check-main:
-    name: check/main
-    if: ${{ !cancelled() }}
-    needs: [ conform, detect, warm-core, warm-engine, warm-events, warm-gateway, split ]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: gate
-        uses: br4zz4/pipelines/actions/gate@v5
-        with:
-          results: ${{ toJSON(needs) }}

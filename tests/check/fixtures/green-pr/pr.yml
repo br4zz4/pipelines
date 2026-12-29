@@ -23,8 +23,8 @@ jobs:
     steps:
       - name: Test
         run: make test
-  gate:
-    name: check/pr
+  check:
+    name: check
     if: ${{ !cancelled() }}
     needs: [conform, detect, core]
     runs-on: blacksmith-2vcpu-ubuntu-2404

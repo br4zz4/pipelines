@@ -8,8 +8,8 @@ jobs:
     steps:
       - name: Conform
         run: make conform
-  gate:
-    name: check/pr
+  check:
+    name: check
     if: ${{ !cancelled() }}
     needs: [conform]
-    uses: br4zz4/pipelines/.github/workflows/gate.yml@v5
+    uses: br4zz4/pipelines/.github/workflows/gate.yml@v6

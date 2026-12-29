@@ -8,8 +8,10 @@ on:
         type: string
 
 jobs:
-  reuse:
-    name: reuse
+  prepare:
+    name: prepare
+    permissions:
+      contents: write
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - name: reuse-code
@@ -17,10 +19,8 @@ jobs:
         run: echo ok
   image:
     name: image
-    permissions:
-      contents: write
-    needs: [ reuse ]
-    if: ${{ !failure() && !cancelled() && needs.reuse.result == 'success' }}
+    needs: [ prepare ]
+    if: ${{ !failure() && !cancelled() && needs.prepare.result == 'success' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - name: image

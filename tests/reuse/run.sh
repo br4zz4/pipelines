@@ -76,8 +76,9 @@ code11 = [{"filename": "modules/core/code/b.rb", "sha": "blob11"}]
 docs = [{"filename": "docs/a.md", "sha": "blobdocs"}]
 
 
-def pr(number, head):
-    return [{"number": number, "merged_at": "2026-12-01T00:00:00Z", "head": {"sha": head}}]
+def pr(number, head, repo="acme/app"):
+    source = None if repo is None else {"full_name": repo}
+    return [{"number": number, "merged_at": "2026-12-01T00:00:00Z", "head": {"sha": head, "repo": source}}]
 
 
 config = {"base": "core.2026-11-01.001", "sha": sha["docs"], "range": [], "commits": {}, "pull_files": {}, "checks": {}}
@@ -123,6 +124,13 @@ elif scenario == "infra":
     config["range"] = [sha["pr10"], sha["docs"]]
     commits[sha["pr10"]] = {"parents": ["p0"], "files": code10, "pulls": []}
     commits[sha["docs"]] = {"parents": [sha["pr10"]], "files": docs, "pulls": []}
+elif scenario in ("fork", "deleted-fork"):
+    config["base"] = None
+    config["sha"] = sha["pr10"]
+    source = "someone/app" if scenario == "fork" else None
+    commits[sha["pr10"]] = {"parents": ["p0"], "files": code10, "pulls": pr(10, head10, source)}
+    config["pull_files"]["10"] = code10
+    config["checks"][head10] = green
 elif scenario == "single":
     config["base"] = None
     config["sha"] = sha["pr10"]
@@ -222,6 +230,22 @@ write_config single
 STEPS="${CODE_STEPS}" SIDE_DIR="modules/core/code" BASE="" SHA="${SHA_PR10}"
 run_reuse
 check_all "empty base" true lint audit test
+
+for source in fork deleted-fork; do
+  echo "# a pull request from a ${source} never proves plan"
+  write_config "${source}"
+  STEPS="plan" SIDE_DIR="modules/core/code" BASE="" SHA="${SHA_PR10}"
+  run_reuse
+  check_all "${source} plan" false plan
+  STEPS="lint"
+  run_reuse
+  check_all "${source} lint" true lint
+  STEPS="lint,plan"
+  run_reuse
+  check "${source} mixed" lint true
+  check "${source} mixed" plan false
+  check "${source} mixed" reuse false
+done
 
 echo
 echo "passed=${PASSED} failed=${FAILED}"

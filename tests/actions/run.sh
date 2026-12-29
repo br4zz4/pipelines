@@ -903,6 +903,176 @@ print("env=" + str(a["runs"]["steps"][0]["env"].get("RELEASE_URL")))' "${ROOT}/a
   case "${got}" in *'env=${{ inputs.release_url }}'*) ok "record action passes release_url to RELEASE_URL";; *) ko "record action passes release_url to RELEASE_URL: '${got}'";; esac
 }
 
+# The deploy in three jobs: prepare, ship, record.
+deploy_dump() {
+  PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+on = d.get("on", d.get(True))["workflow_call"]
+print("inputs=" + " ".join(sorted(on["inputs"])))
+print("jobs=" + " ".join(d["jobs"]))
+print("permissions=" + ",".join(k + ":" + v for k, v in sorted(d["permissions"].items())))
+for jid, j in d["jobs"].items():
+    needs = j.get("needs") or []
+    print(jid + ".name=" + j["name"])
+    print(jid + ".needs=" + " ".join(sorted([needs] if isinstance(needs, str) else needs)))
+    print(jid + ".if=" + str(j.get("if")))
+    print(jid + ".environment=" + str(j.get("environment")))
+    print(jid + ".timeout=" + str(j.get("timeout-minutes")))
+    print(jid + ".permissions=" + ",".join(k + ":" + v for k, v in sorted((j.get("permissions") or {}).items())))
+    for k, v in sorted((j.get("env") or {}).items()):
+        print(jid + ".env." + k + "=" + str(v))
+    for k, v in sorted((j.get("outputs") or {}).items()):
+        print(jid + ".output." + k + "=" + str(v))
+    print(jid + ".steps=" + " ".join(str(s.get("name")) for s in j["steps"]))
+    for s in j["steps"]:
+        at = jid + "." + str(s.get("name"))
+        for key in ("uses", "if", "id", "timeout-minutes"):
+            if key in s:
+                print(at + "." + key + "=" + str(s[key]))
+        for k, v in sorted((s.get("with") or {}).items()):
+            print(at + ".with." + k + "=" + str(v))
+        for k, v in sorted((s.get("env") or {}).items()):
+            print(at + ".env." + k + "=" + str(v))' "${DEPLOY_WORKFLOW}" > "${WORK}/deploy-dump" 2>"${WORK}/deploy-dump.err" || true
+}
+
+deploy_has() {
+  if grep -qxF -- "${2}" "${WORK}/deploy-dump"; then ok "${1}"; else ko "${1}: '${2}' not in the deploy dump"; fi
+}
+
+deploy_three_jobs() {
+  deploy_dump
+  deploy_has "deploy has exactly prepare, ship and record" "jobs=prepare ship record"
+  deploy_has "deploy inputs" "inputs=default_environment environment promote_enabled require_promoted runners staging_wait timeout_deployment timeout_steps timeout_verify"
+  deploy_has "deploy workflow permissions are read-only plus id-token" "permissions=contents:read,id-token:write"
+  deploy_has "prepare needs nothing" "prepare.needs="
+  deploy_has "ship needs prepare" "ship.needs=prepare"
+  deploy_has "record needs prepare and ship" "record.needs=prepare ship"
+  deploy_has "record runs after a failure" "record.if=\${{ always() && needs.prepare.outputs.module != '' }}"
+  deploy_has "prepare has no environment" "prepare.environment=None"
+  deploy_has "record has no environment" "record.environment=None"
+  deploy_has "ship declares the environment" "ship.environment=\${{ inputs.environment == 'production' && 'production' || 'staging' }}"
+  deploy_has "prepare only reads" "prepare.permissions=contents:read,deployments:read"
+  deploy_has "record writes deployments and dispatches" "record.permissions=actions:write,contents:read,deployments:write,id-token:write"
+  deploy_has "ship takes the workflow permissions" "ship.permissions="
+  deploy_has "prepare timeout" "prepare.timeout=15"
+  deploy_has "ship timeout" "ship.timeout=60"
+  deploy_has "record timeout" "record.timeout=10"
+  check_lacks "deploy.yml never mentions rollback" "${DEPLOY_WORKFLOW}" "rollback"
+  if [ ! -e "${ROOT}/actions/rollback" ]; then ok "actions/rollback is gone"; else ko "actions/rollback is gone"; fi
+  for job in prepare ship record; do
+    block="${WORK}/deploy-${job}"
+    job_block "${DEPLOY_WORKFLOW}" "${job}" > "${block}"
+    check_has "deploy ${job} runs on its own key of runners, then *, then ubuntu-24.04" "${block}" "runs-on: \${{ fromJSON(inputs.runners).${job} || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}"
+    check_lacks "deploy ${job} has no services" "${block}" "services:"
+  done
+}
+
+deploy_secrets_by_job() {
+  deploy_dump
+  deploy_has "ship gets WARD_KEY" "ship.env.WARD_KEY=\${{ secrets.WARD_KEY }}"
+  deploy_has "ship gets the restricted key only in production" "ship.env.WARD_KEY_RESTRICTED=\${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}"
+  deploy_has "record gets WARD_KEY" "record.env.WARD_KEY=\${{ secrets.WARD_KEY }}"
+  deploy_has "record gets an empty restricted key" "record.env.WARD_KEY_RESTRICTED="
+  check_lacks "prepare has no secret env" "${WORK}/deploy-dump" "prepare.env."
+  if [ "$(grep -c 'secrets\.WARD_KEY_RESTRICTED' "${DEPLOY_WORKFLOW}")" = 1 ]; then ok "the restricted key is read once, by ship"; else ko "the restricted key is read once, by ship"; fi
+}
+
+deploy_prepare() {
+  deploy_dump
+  deploy_has "prepare steps in order" "prepare.steps=checkout conform releases requirements staged forced apply warning"
+  deploy_has "prepare fetches history" "prepare.checkout.with.fetch-depth=0"
+  deploy_has "prepare fetches tags" "prepare.checkout.with.fetch-tags=True"
+  check_lacks "prepare keeps the read credential for git fetch" "${WORK}/deploy-dump" "prepare.checkout.with.persist-credentials"
+  deploy_has "prepare conforms" "prepare.conform.uses=br4zz4/pipelines/actions/conform@v6"
+  deploy_has "conform only checks" "prepare.conform.with.mode=check"
+  deploy_has "releases reads the environment" "prepare.releases.with.environment=\${{ inputs.environment }}"
+  deploy_has "releases reads the default environment" "prepare.releases.with.default_environment=\${{ inputs.default_environment }}"
+  deploy_has "requirements takes the release tag" "prepare.requirements.with.tag=\${{ steps.releases.outputs.tag }}"
+  check_lacks "requirements stays strict" "${WORK}/deploy-dump" "prepare.requirements.with.strict"
+  deploy_has "staged resolves" "prepare.staged.uses=br4zz4/pipelines/actions/resolve@v6"
+  deploy_has "staged uses promoted when required" "prepare.staged.with.environment=\${{ inputs.require_promoted && 'promoted' || 'staging' }}"
+  deploy_has "staged waits" "prepare.staged.with.wait=\${{ inputs.staging_wait }}"
+  deploy_has "staged only in production after staging" "prepare.staged.if=inputs.environment == 'production' && inputs.default_environment != 'production'"
+  deploy_has "apply asks apply-needed" "prepare.apply.uses=br4zz4/pipelines/actions/apply-needed@v6"
+  for o in module tag code_dir infra_dir; do
+    deploy_has "prepare outputs ${o}" "prepare.output.${o}=\${{ steps.releases.outputs.${o} }}"
+  done
+  for o in previous older newest; do
+    deploy_has "prepare outputs ${o}" "prepare.output.${o}=\${{ steps.apply.outputs.${o} }}"
+  done
+  deploy_has "prepare outputs apply" "prepare.output.apply=\${{ steps.apply.outputs.needed }}"
+  deploy_has "the warning only on an older release" "prepare.warning.if=steps.apply.outputs.older == 'true'"
+}
+
+deploy_older_release() {
+  PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+for s in d["jobs"]["prepare"]["steps"]:
+    if s.get("name") == "warning":
+        sys.stdout.write(s["run"])' "${DEPLOY_WORKFLOW}" > "${WORK}/warning.sh" 2>/dev/null || true
+  : > "${WORK}/summary"
+  TAG=core.1 NEWEST=core.2 ENVIRONMENT=staging GITHUB_STEP_SUMMARY="${WORK}/summary" sh "${WORK}/warning.sh" > "${WORK}/warning.out" 2>&1 || true
+  sentence="core.1 is older than core.2, the newest release deployed to staging. The infrastructure stays as core.2 left it and the database is not reverted."
+  check_has "deploy warning annotation" "${WORK}/warning.out" "::warning title=infra not applied::${sentence}"
+  check_has "deploy warning in the summary" "${WORK}/summary" "${sentence}"
+}
+
+deploy_ship() {
+  deploy_dump
+  deploy_has "ship steps in order" "ship.steps=checkout apply deployment migrate rollout verify artifacts"
+  deploy_has "ship checks out the tag" "ship.checkout.with.ref=\${{ needs.prepare.outputs.tag }}"
+  deploy_has "ship checkout has submodules" "ship.checkout.with.submodules=recursive"
+  for s in apply rollout verify; do
+    deploy_has "ship ${s} uses the step action" "ship.${s}.uses=br4zz4/pipelines/actions/step@v6"
+    deploy_has "ship ${s} hook" "ship.${s}.with.step=${s}"
+    deploy_has "ship ${s} side" "ship.${s}.with.side=infra"
+    deploy_has "ship ${s} dir" "ship.${s}.with.dir=\${{ needs.prepare.outputs.infra_dir }}"
+    deploy_has "ship ${s} tag" "ship.${s}.with.tag=\${{ needs.prepare.outputs.tag }}"
+    deploy_has "ship ${s} previous-tag" "ship.${s}.with.previous-tag=\${{ needs.prepare.outputs.previous }}"
+  done
+  deploy_has "apply only when needed" "ship.apply.if=needs.prepare.outputs.apply == 'true'"
+  check_lacks "rollout runs only after every earlier step passed" "${WORK}/deploy-dump" "ship.rollout.if="
+  check_lacks "verify runs only after every earlier step passed" "${WORK}/deploy-dump" "ship.verify.if="
+  deploy_has "deployment runs together with migrate" "ship.deployment.uses=br4zz4/pipelines/actions/together@v6"
+  deploy_has "deployment command" "ship.deployment.with.command=run"
+  deploy_has "deployment id" "ship.deployment.id=deployment"
+  deploy_has "deployment previous-tag" "ship.deployment.with.previous-tag=\${{ needs.prepare.outputs.previous }}"
+  deploy_has "migrate reports" "ship.migrate.with.command=report"
+  deploy_has "migrate reports after a failed deployment too" "ship.migrate.if=\${{ !cancelled() && (steps.deployment.outcome == 'success' || steps.deployment.outcome == 'failure') }}"
+  deploy_has "apply timeout" "ship.apply.timeout-minutes=\${{ inputs.timeout_steps }}"
+  deploy_has "deployment timeout" "ship.deployment.timeout-minutes=\${{ inputs.timeout_deployment }}"
+  deploy_has "migrate report timeout" "ship.migrate.timeout-minutes=2"
+  deploy_has "rollout timeout" "ship.rollout.timeout-minutes=\${{ inputs.timeout_steps }}"
+  deploy_has "verify timeout" "ship.verify.timeout-minutes=\${{ inputs.timeout_verify }}"
+  deploy_has "artifacts only when verify failed" "ship.artifacts.if=failure() && steps.verify.outcome == 'failure'"
+  deploy_has "ship outputs url" "ship.output.url=\${{ steps.verify.outputs.url }}"
+  deploy_has "ship outputs release_url" "ship.output.release_url=\${{ steps.verify.outputs.release_url }}"
+}
+
+deploy_record_job() {
+  deploy_dump
+  deploy_has "record steps in order" "record.steps=record promote outcome checkout notify"
+  deploy_has "a failed apply is recorded too" "record.record.if=needs.ship.result != 'skipped'"
+  deploy_has "record state" "record.record.with.state=\${{ needs.ship.result == 'success' && 'success' || 'failure' }}"
+  deploy_has "outcome always" "record.outcome.if=always()"
+  deploy_has "checkout always" "record.checkout.if=always()"
+  deploy_has "notify always" "record.notify.if=always()"
+  deploy_has "record checks out the tag" "record.checkout.with.ref=\${{ needs.prepare.outputs.tag }}"
+  deploy_has "record checkout has submodules" "record.checkout.with.submodules=recursive"
+  deploy_has "record checkout keeps no credential" "record.checkout.with.persist-credentials=False"
+  deploy_has "notify runs actions/step" "record.notify.uses=br4zz4/pipelines/actions/step@v6"
+  deploy_has "notify hook" "record.notify.with.step=notify"
+  deploy_has "notify scrubs the toolchain token of a job that can write" "record.notify.with.scrub-token=true"
+  deploy_has "notify side" "record.notify.with.side=infra"
+  deploy_has "notify dir" "record.notify.with.dir=\${{ needs.prepare.outputs.infra_dir }}"
+  deploy_has "notify environment" "record.notify.with.environment=\${{ inputs.environment }}"
+  deploy_has "notify DEPLOY_RESULT only success when ship succeeded" "record.notify.env.DEPLOY_RESULT=\${{ needs.ship.result == 'success' && 'success' || 'failure' }}"
+  deploy_has "notify RUN_URL" "record.notify.env.RUN_URL=\${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}"
+  deploy_has "notify RELEASE_URL" "record.notify.env.RELEASE_URL=\${{ needs.ship.outputs.release_url }}"
+  deploy_has "notify NOTIFY_KIND" "record.notify.env.NOTIFY_KIND=deploy"
+  check_lacks "deploy workflow never references actions/notify" "${DEPLOY_WORKFLOW}" "actions/notify"
+}
+
 deploy_declares_promote_inputs() {
   # arrange
   got="$(python3 -I -c 'import sys, yaml
@@ -914,27 +1084,6 @@ for n in ("require_promoted", "promote_enabled"):
   # assert
   case "${got}" in *"require_promoted=boolean False False"*) ok "deploy declares require_promoted boolean false";; *) ko "deploy declares require_promoted boolean false: '${got}'";; esac
   case "${got}" in *"promote_enabled=boolean False False"*) ok "deploy declares promote_enabled boolean false";; *) ko "deploy declares promote_enabled boolean false: '${got}'";; esac
-}
-
-deploy_verify_publishes_release_url() {
-  # arrange
-  got="$(python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-print("release_url=" + str(d["jobs"]["verify"].get("outputs", {}).get("release_url", "MISSING")))' "${DEPLOY_WORKFLOW}" 2>/dev/null)"
-  # assert
-  case "${got}" in *"release_url=\${{ steps."*"outputs.release_url }}"*) ok "deploy verify publishes release_url";; *) ko "deploy verify publishes release_url: '${got}'";; esac
-}
-
-deploy_staging_record_requires_promoted() {
-  # arrange
-  got="$(python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-s = next((s for s in d["jobs"]["preflight"]["steps"] if s.get("name") == "staging record"), {})
-print("uses=" + str(s.get("uses")))
-print("environment=" + str((s.get("with") or {}).get("environment")))' "${DEPLOY_WORKFLOW}" 2>/dev/null)"
-  # assert
-  case "${got}" in *"uses=br4zz4/pipelines/actions/resolve@v5"*) ok "deploy staging record resolves";; *) ko "deploy staging record resolves: '${got}'";; esac
-  case "${got}" in *"environment=\${{ inputs.require_promoted && 'promoted' || 'staging' }}"*) ok "deploy staging record uses promoted when require_promoted";; *) ko "deploy staging record uses promoted when require_promoted: '${got}'";; esac
 }
 
 
@@ -958,31 +1107,6 @@ job_block() {
     /^[^ ]/ { current = "" }
     current == job { print }
   ' "${1}"
-}
-
-deploy_lean_job() {
-  job="${1}"
-  # arrange
-  block="${WORK}/deploy-${job}"
-  job_block "${DEPLOY_WORKFLOW}" "${job}" > "${block}"
-  # assert
-  if [ -s "${block}" ]; then ok "deploy.yml declares ${job}"; else ko "deploy.yml declares ${job}"; fi
-  check_lacks "deploy ${job} has no services" "${block}" "services:"
-  check_has "deploy ${job} runs on its own key of runners, then *, then ubuntu-24.04" "${block}" "runs-on: \${{ fromJSON(inputs.runners).${job} || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}"
-  check_lacks "deploy ${job} does not run on 4 vCPU" "${block}" "blacksmith-4vcpu-ubuntu-2404"
-}
-
-deploy_services_input_only() {
-  # arrange
-  matches="${WORK}/services-matches"
-  grep -n 'services:' "${DEPLOY_WORKFLOW}" > "${matches}" || true
-  # assert
-  if [ "$(wc -l < "${matches}" | tr -d ' ')" -eq 1 ]; then ok "deploy.yml declares services only as an input"; else ko "deploy.yml declares services only as an input: $(cat "${matches}")"; fi
-  inputs="${WORK}/deploy-inputs"
-  awk '/^  workflow_call:/{f=1} f{print} /^jobs:/{exit}' "${DEPLOY_WORKFLOW}" > "${inputs}"
-  check_has "deploy services input stays declared" "${inputs}" "services:"
-  check_lacks "deploy services input does not mention rollback" "${inputs}" "ignored: verify and rollback"
-  check_has "deploy services input is marked obsolete" "${inputs}" "Deprecated, ignored: verify runs without services"
 }
 
 STEP_ACTION="${ROOT}/actions/step/action.yml"
@@ -1202,48 +1326,6 @@ for s in j["steps"]:
             print("checkout_" + k + "=" + str(v))' "${1}" > "${2}" 2>/dev/null || true
 }
 
-deploy_notify_runs_the_hook() {
-  # arrange
-  f="${WORK}/deploy-notify"
-  # act
-  notify_job_dump "${DEPLOY_WORKFLOW}" "${f}"
-  # assert
-  check_has "deploy notify runs actions/step" "${f}" "step_found=1"
-  check_lacks "deploy notify no longer uses actions/notify" "${f}" "actions/notify@"
-  check_lacks "deploy workflow never references actions/notify" "${DEPLOY_WORKFLOW}" "actions/notify"
-  check_has "deploy notify side" "${f}" "with_side=infra"
-  check_has "deploy notify dir" "${f}" "with_dir=\${{ inputs.infra_dir }}"
-  check_has "deploy notify step" "${f}" "with_step=notify"
-  check_has "deploy notify environment" "${f}" "with_environment=\${{ inputs.environment }}"
-  check_has "deploy notify module" "${f}" "with_module=\${{ inputs.module }}"
-  check_has "deploy notify tag" "${f}" "with_tag=\${{ inputs.tag }}"
-  check_has "deploy notify checks out the tag" "${f}" "checkout_ref=\${{ inputs.tag }}"
-  check_has "deploy notify checkout has submodules" "${f}" "checkout_submodules=recursive"
-}
-
-deploy_notify_env() {
-  # arrange
-  f="${WORK}/deploy-notify-env"
-  # act
-  notify_job_dump "${DEPLOY_WORKFLOW}" "${f}"
-  # assert
-  check_has "deploy notify DEPLOY_RESULT only success when verify succeeded" "${f}" "env_DEPLOY_RESULT=\${{ needs.verify.result == 'success' && 'success' || 'failure' }}"
-  check_has "deploy notify RUN_URL" "${f}" "actions/runs/\${{ github.run_id }}"
-  check_has "deploy notify RELEASE_URL" "${f}" "env_RELEASE_URL=\${{ needs.verify.outputs.release_url }}"
-  check_lacks "deploy notify job env has no NOTIFY_STATUS" "${f}" "env_NOTIFY_STATUS="
-  check_lacks "deploy notify job env has no NOTIFY_DETAIL" "${f}" "env_NOTIFY_DETAIL="
-  check_has "deploy notify job env keys" "${f}" "job_env_keys=DEPLOY_RESULT,NOTIFY_KIND,RELEASE_URL,RUN_URL"
-  python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-for s in d["jobs"]["notify"]["steps"]:
-    if s.get("id") == "outcome":
-        sys.stdout.write(s["run"])' "${DEPLOY_WORKFLOW}" > "${WORK}/outcome-env.sh" 2>/dev/null || true
-  check_has "deploy outcome writes NOTIFY_STATUS to GITHUB_ENV" "${WORK}/outcome-env.sh" "NOTIFY_STATUS="
-  check_has "deploy outcome writes NOTIFY_DETAIL to GITHUB_ENV" "${WORK}/outcome-env.sh" "NOTIFY_DETAIL="
-  check_has "deploy outcome targets GITHUB_ENV" "${WORK}/outcome-env.sh" 'GITHUB_ENV'
-  check_has "deploy notify NOTIFY_KIND" "${f}" "env_NOTIFY_KIND=deploy"
-}
-
 promote_notify_runs_the_hook() {
   # arrange
   f="${WORK}/promote-notify"
@@ -1341,55 +1423,8 @@ print("restricted_required=" + str(c["secrets"]["WARD_KEY_RESTRICTED"].get("requ
   check_lacks "deploy knows no registry.brazza.tech" "${DEPLOY_WORKFLOW}" "registry.brazza.tech"
   check_lacks "deploy has no platform preflight output" "${DEPLOY_WORKFLOW}" "outputs.platform"
   check_lacks "deploy has no tenant input" "${DEPLOY_WORKFLOW}" "inputs.tenant"
-  check_has "deployment job runs on the runners input with the default runner" "${DEPLOY_WORKFLOW}" "runs-on: \${{ fromJSON(inputs.runners).deployment || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}"
+  check_has "ship runs on the runners input with the default runner" "${DEPLOY_WORKFLOW}" "runs-on: \${{ fromJSON(inputs.runners).ship || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}"
   check_lacks "deploy.yml declares no tenant input" "${declared}" "tenant"
-}
-
-deploy_optional_job() {
-  job="${1}"
-  # arrange
-  block="${WORK}/deploy-${job}"
-  job_block "${DEPLOY_WORKFLOW}" "${job}" > "${block}"
-  # assert
-  if [ -s "${block}" ]; then ok "deploy.yml declares ${job}"; else ko "deploy.yml declares ${job}"; fi
-  check_has "deploy ${job} name" "${block}" "name: ${job}"
-  check_has "deploy ${job} environment" "${block}" "environment: \${{ inputs.environment == 'production' && 'production' || 'staging' }}"
-  check_has "deploy ${job} runs on its own key of runners, then *, then ubuntu-24.04" "${block}" "runs-on: \${{ fromJSON(inputs.runners).${job} || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}"
-  check_has "deploy ${job} checks out submodules" "${block}" "submodules: recursive"
-  check_has "deploy ${job} checks out the tag" "${block}" "ref: \${{ inputs.tag }}"
-  check_has "deploy ${job} uses the step action" "${block}" "uses: br4zz4/pipelines/actions/step@v5"
-  check_has "deploy ${job} step input" "${block}" "step: ${job}"
-  check_has "deploy ${job} side infra" "${block}" "side: infra"
-  check_has "deploy ${job} dir" "${block}" "dir: \${{ inputs.infra_dir }}"
-  check_lacks "deploy ${job} has no vault" "${block}" "vault:"
-  check_lacks "deploy ${job} passes no key to the step" "${block}" "key:"
-  check_lacks "deploy ${job} passes no scopes to the step" "${block}" "scopes:"
-  check_has "deploy ${job} env WARD_KEY" "${block}" "WARD_KEY: \${{ secrets.WARD_KEY }}"
-  check_has "deploy ${job} env WARD_KEY_RESTRICTED only in production" "${block}" "WARD_KEY_RESTRICTED: \${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}"
-  check_has "deploy ${job} tag" "${block}" "tag: \${{ inputs.tag }}"
-}
-
-deploy_restricted_only_where_environment() {
-  # arrange
-  prod_env="environment: \${{ inputs.environment == 'production' && 'production' || 'staging' }}"
-  restricted="WARD_KEY_RESTRICTED: \${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}"
-  # act / assert
-  for job in apply deployment migrate rollout verify notify; do
-    block="${WORK}/restricted-${job}"
-    job_block "${DEPLOY_WORKFLOW}" "${job}" > "${block}"
-    check_has "deploy ${job} declares the production environment expression" "${block}" "${prod_env}"
-    check_has "deploy ${job} reads the restricted key behind the production guard" "${block}" "${restricted}"
-  done
-  for job in preflight record; do
-    block="${WORK}/restricted-${job}"
-    job_block "${DEPLOY_WORKFLOW}" "${job}" > "${block}"
-    check_lacks "deploy ${job} has no WARD_KEY_RESTRICTED" "${block}" "WARD_KEY_RESTRICTED"
-    check_lacks "deploy ${job} has no WARD_KEY" "${block}" "WARD_KEY:"
-  done
-  count="$(job_block "${DEPLOY_WORKFLOW}" "preflight" | grep -c WARD_KEY || true)"
-  total="$(grep -c "WARD_KEY_RESTRICTED: \${{" "${DEPLOY_WORKFLOW}" || true)"
-  check_status "deploy reads the restricted key in exactly 6 jobs" "${total}" 6
-  check_status "deploy preflight mentions no WARD_KEY" "${count}" 0
 }
 
 build_image_hook_runs_the_code_side() {
@@ -1401,140 +1436,11 @@ build_image_hook_runs_the_code_side() {
   check_lacks "build image hook step no longer passes side infra" "${block}" "side: infra"
 }
 
-deploy_job_attr() {
-  PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-j = d["jobs"].get(sys.argv[2])
-if j is None:
-    print("MISSING")
-else:
-    v = j.get(sys.argv[3])
-    print(" ".join(sorted(v)) if isinstance(v, list) else v)' "${DEPLOY_WORKFLOW}" "${1}" "${2}" 2>/dev/null
-}
-
-deploy_needs_case() {
-  job="${1}"
-  want="${2}"
-  # act
-  got="$(deploy_job_attr "${job}" needs)"
-  # assert
-  if [ "${got}" = "${want}" ]; then ok "deploy ${job} needs"; else ko "deploy ${job} needs: want '${want}' got '${got}'"; fi
-}
-
-deploy_graph() {
-  deploy_needs_case migrate "apply preflight"
-  deploy_needs_case deployment "apply preflight"
-  deploy_needs_case rollout "apply deployment migrate preflight"
-  deploy_needs_case verify "apply deployment migrate preflight rollout"
-  deploy_needs_case record "apply deployment migrate preflight rollout verify"
-  deploy_needs_case notify "apply deployment migrate preflight record rollout verify"
-  # assert
-  if [ "$(deploy_job_attr rollback needs)" = "MISSING" ]; then ok "deploy has no rollback job"; else ko "deploy has no rollback job"; fi
-}
-
-deploy_record_step() {
-  PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-steps = d["jobs"]["record"]["steps"]
-step = next((s for s in steps if s.get("id") == sys.argv[2]), {})
-print(step.get(sys.argv[3]))' "${DEPLOY_WORKFLOW}" "${1}" "${2}" 2>/dev/null
-}
-
-deploy_rollback_condition() {
-  # arrange
-  cond="$(deploy_record_step rollback if)"
-  # assert
-  case "${cond}" in *"!cancelled()"*) ok "deploy rollback step keeps !cancelled()";; *) ko "deploy rollback step keeps !cancelled(): '${cond}'";; esac
-  case "${cond}" in *"always()"*) ko "deploy rollback step has no always(): '${cond}'";; *) ok "deploy rollback step has no always()";; esac
-  case "${cond}" in *"inputs.rollback_of == ''"*) ok "deploy rollback never chains";; *) ko "deploy rollback never chains: '${cond}'";; esac
-  for j in deployment migrate rollout verify; do
-    case "${cond}" in *"needs.${j}.result == 'failure'"*) ok "deploy rollback fires on ${j} failure";; *) ko "deploy rollback fires on ${j} failure: '${cond}'";; esac
-  done
-  case "${cond}" in *"needs.apply"*) ko "deploy rollback ignores apply: '${cond}'";; *) ok "deploy rollback ignores apply";; esac
-}
-
-deploy_rollback_job() {
-  # arrange
-  PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-j = d["jobs"]["record"]
-print("workflow_permissions=" + ",".join(k + ":" + v for k, v in sorted(d.get("permissions", {}).items())))
-print("record_permissions=" + ",".join(k + ":" + v for k, v in sorted(j.get("permissions", {}).items())))
-for k, v in sorted(j.get("outputs", {}).items()):
-    print("record_output_" + k + "=" + str(v))
-print("rollback_of_default=" + repr(d.get("on", d.get(True))["workflow_call"]["inputs"]["rollback_of"].get("default")))
-for s in j["steps"]:
-    if s.get("id") == "rollback":
-        print("uses=" + str(s.get("uses")))
-        for k, v in sorted(s.get("with", {}).items()):
-            print("with_" + k + "=" + str(v))
-for n in ("record", "notify"):
-    print(n + "_environment=" + str("environment" in d["jobs"][n]))
-for n, job in d["jobs"].items():
-    print("job_" + n + "_actions_write=" + str(job.get("permissions", {}).get("actions") == "write"))
-    for s in job.get("steps", []):
-        if "rollback" in s.get("with", {}):
-            print("step_input_rollback=" + n)
-        if "actions/step@" in str(s.get("uses")) and s.get("with", {}).get("step") == "rollback":
-            print("hook_rollback=" + n)
-    if "rollback" in job.get("outputs", {}):
-        print("job_output_rollback=" + n)' "${DEPLOY_WORKFLOW}" > "${WORK}/rollback-job" 2>/dev/null || true
-  # assert
-  check_has "deploy record has no environment" "${WORK}/rollback-job" "record_environment=False"
-  check_has "deploy notify declares environment" "${WORK}/rollback-job" "notify_environment=True"
-  check_has "deploy record permissions" "${WORK}/rollback-job" "record_permissions=actions:write,contents:read,deployments:write"
-  check_has "deploy record has actions write" "${WORK}/rollback-job" "job_record_actions_write=True"
-  check_lacks "deploy notify has no actions write" "${WORK}/rollback-job" "job_notify_actions_write=True"
-  check_lacks "deploy verify has no actions write" "${WORK}/rollback-job" "job_verify_actions_write=True"
-  check_lacks "deploy rollout has no actions write" "${WORK}/rollback-job" "job_rollout_actions_write=True"
-  check_has "deploy workflow permissions are read-only plus id-token" "${WORK}/rollback-job" "workflow_permissions=contents:read,id-token:write"
-  check_has "deploy record exposes status output" "${WORK}/rollback-job" "record_output_status=\${{ steps.rollback.outputs.status }}"
-  check_has "deploy record exposes target output" "${WORK}/rollback-job" "record_output_target=\${{ steps.rollback.outputs.target }}"
-  check_has "deploy record exposes detail output" "${WORK}/rollback-job" "record_output_detail=\${{ steps.rollback.outputs.detail }}"
-  check_has "deploy declares rollback_of" "${WORK}/rollback-job" "rollback_of_default=''"
-  check_has "deploy rollback step uses the rollback action" "${WORK}/rollback-job" "uses=br4zz4/pipelines/actions/rollback@v5"
-  check_has "deploy rollback environment" "${WORK}/rollback-job" "with_environment=\${{ inputs.environment }}"
-  check_has "deploy rollback module" "${WORK}/rollback-job" "with_module=\${{ inputs.module }}"
-  check_has "deploy rollback tag" "${WORK}/rollback-job" "with_tag=\${{ inputs.tag }}"
-  check_has "deploy rollback previous" "${WORK}/rollback-job" "with_previous=\${{ needs.preflight.outputs.previous }}"
-  check_has "deploy rollback token" "${WORK}/rollback-job" "with_token=\${{ github.token }}"
-  check_lacks "deploy rollback has no step hook" "${WORK}/rollback-job" "hook_rollback"
-  check_lacks "deploy has no rollback step input" "${WORK}/rollback-job" "step_input_rollback"
-  check_lacks "deploy has no rollback job output named rollback" "${WORK}/rollback-job" "job_output_rollback"
-  check_lacks "deploy has no rollback-point" "${DEPLOY_WORKFLOW}" "rollback-point"
-  check_lacks "deploy has no ROLLBACK_POINT" "${DEPLOY_WORKFLOW}" "ROLLBACK_POINT"
-}
-
-deploy_rollback_preflight() {
-  # arrange
-  PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-for s in d["jobs"]["preflight"]["steps"]:
-    n = s.get("name")
-    if n == "requirements":
-        print("strict=" + str(s["with"].get("strict")))
-    if n == "rollback target":
-        print("target_uses=" + str(s.get("uses")))
-        print("target_if=" + str(s.get("if")))
-        for k, v in sorted(s["with"].items()):
-            print("target_" + k + "=" + str(v))
-    if n == "apply needed":
-        print("force=" + str(s["with"].get("force")))' "${DEPLOY_WORKFLOW}" > "${WORK}/rollback-pre" 2>/dev/null || true
-  # assert
-  check_has "deploy preflight requirements strict" "${WORK}/rollback-pre" "strict=\${{ inputs.rollback_of == '' }}"
-  check_has "deploy rollback target resolves" "${WORK}/rollback-pre" "target_uses=br4zz4/pipelines/actions/resolve@v5"
-  check_has "deploy rollback target runs on rollback_of" "${WORK}/rollback-pre" "target_if=inputs.rollback_of != ''"
-  check_has "deploy rollback target environment" "${WORK}/rollback-pre" "target_environment=\${{ inputs.environment }}"
-  check_has "deploy rollback target module" "${WORK}/rollback-pre" "target_module=\${{ inputs.module }}"
-  check_has "deploy rollback target tag" "${WORK}/rollback-pre" "target_tag=\${{ inputs.tag }}"
-  check_has "deploy apply needed forced on rollback" "${WORK}/rollback-pre" "force=\${{ inputs.rollback_of != '' }}"
-}
-
 deploy_outcome_run() {
   # arrange
   PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
-for s in d["jobs"]["notify"]["steps"]:
+for s in d["jobs"]["record"]["steps"]:
     if s.get("id") == "outcome":
         sys.stdout.write(s["run"])' "${DEPLOY_WORKFLOW}" > "${WORK}/outcome.sh" 2>/dev/null || true
   # assert
@@ -1542,53 +1448,34 @@ for s in d["jobs"]["notify"]["steps"]:
 }
 
 deploy_outcome_case() {
-  label="${1}"; verify="${2}"; of="${3}"; tag="${4}"; rdetail="${5}"; want_status="${6}"; want_detail="${7}"; rstatus="${8:-}"; rexpected="${9:-false}"
+  label="${1}"; verify="${2}"; previous="${3}"; older="${4}"; want_status="${5}"; want_detail="${6}"; want_command="${7}"
   # arrange
   : > "${WORK}/outcome.out"
+  : > "${WORK}/outcome.env"
+  : > "${WORK}/outcome.summary"
   # act
-  env VERIFY="${verify}" ROLLBACK_OF="${of}" TAG="${tag}" ROLLBACK_DETAIL="${rdetail}" ROLLBACK_STATUS="${rstatus}" ROLLBACK_EXPECTED="${rexpected}" GITHUB_OUTPUT="${WORK}/outcome.out" sh "${WORK}/outcome.sh" >/dev/null 2>&1 || true
+  env SHIP="${verify}" TAG=core.2 ENVIRONMENT=staging PREVIOUS="${previous}" OLDER="${older}" NEWEST=core.9 \
+    GITHUB_OUTPUT="${WORK}/outcome.out" GITHUB_ENV="${WORK}/outcome.env" GITHUB_STEP_SUMMARY="${WORK}/outcome.summary" \
+    sh "${WORK}/outcome.sh" >/dev/null 2>&1 || true
   # assert
   if [ "$(grep '^status=' "${WORK}/outcome.out")" = "status=${want_status}" ]; then ok "deploy outcome ${label} status"; else ko "deploy outcome ${label} status: $(cat "${WORK}/outcome.out")"; fi
   if [ "$(grep '^detail=' "${WORK}/outcome.out")" = "detail=${want_detail}" ]; then ok "deploy outcome ${label} detail"; else ko "deploy outcome ${label} detail: $(cat "${WORK}/outcome.out")"; fi
+  check_has "deploy outcome ${label} NOTIFY_STATUS" "${WORK}/outcome.env" "NOTIFY_STATUS=${want_status}"
+  if [ -n "${want_command}" ]; then
+    check_has "deploy outcome ${label} shows the command" "${WORK}/outcome.summary" "${want_command}"
+  else
+    check_lacks "deploy outcome ${label} shows no command" "${WORK}/outcome.summary" "gh workflow run"
+  fi
 }
 
 deploy_outcome() {
   deploy_outcome_run
-  deploy_outcome_case "plain success" success "" core.1 "" ok ""
-  deploy_outcome_case "rollback success" success core.2 core.1 "" "rolled back" "core.1 after core.2 failed"
-  deploy_outcome_case "dispatched uses detail" failure "" core.2 "rolling back to core.1" failed "rolling back to core.1" dispatched true
-  deploy_outcome_case "skipped uses detail" failure "" core.2 "rollback skipped: core.3 is queued" failed "rollback skipped: core.3 is queued" skipped true
-  deploy_outcome_case "none uses detail" failure "" core.2 "no previous release" failed "no previous release" none true
-  deploy_outcome_case "dispatch failed" failure "" core.2 "" failed "rollback dispatch failed" "" true
-  deploy_outcome_case "dispatch failed ignores stale detail" failure "" core.2 "rolling back to core.1" failed "rollback dispatch failed" "" true
-  deploy_outcome_case "apply failure has no detail" failure "" core.2 "" failed "" "" false
-  deploy_outcome_case "skipped verify" skipped "" core.2 "" failed "" "" false
-  deploy_outcome_case "rollback failure" failure core.2 core.1 "" failed "rollback of core.2 failed" "" false
-  deploy_outcome_case "rollback failure ignores expected" failure core.2 core.1 "" failed "rollback of core.2 failed" "" true
-}
-
-deploy_apply_gating() {
-  # arrange
-  PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-pre = d["jobs"]["preflight"]
-step = next((s for s in pre["steps"] if s.get("name") == "apply needed"), {})
-print("step_id=" + str(step.get("id")))
-print("step_uses=" + str(step.get("uses")))
-print("pre_out=" + str(pre.get("outputs", {}).get("apply")))
-print("apply_if=" + str(d["jobs"]["apply"].get("if")))
-for j in ("deployment", "migrate", "rollout", "verify"):
-    print(j + "_if=" + str(d["jobs"][j].get("if")))
-print("record_if=" + str(d["jobs"]["record"].get("if")))' "${DEPLOY_WORKFLOW}" > "${WORK}/gating" 2>/dev/null || true
-  # assert
-  check_has "deploy preflight apply needed step id" "${WORK}/gating" "step_id=apply"
-  check_has "deploy preflight apply needed action" "${WORK}/gating" "step_uses=br4zz4/pipelines/actions/apply-needed@v5"
-  check_has "deploy preflight apply output" "${WORK}/gating" "pre_out=\${{ steps.apply.outputs.needed }}"
-  check_has "deploy apply is conditional and never runs on a rollback" "${WORK}/gating" "apply_if=\${{ needs.preflight.outputs.apply == 'true' && inputs.rollback_of == '' }}"
-  for j in deployment migrate rollout verify; do
-    check_has "deploy ${j} survives skipped apply" "${WORK}/gating" "${j}_if=\${{ !failure() && !cancelled() }}"
-  done
-  check_has "deploy record runs only after a deployment" "${WORK}/gating" "record_if=\${{ always() && needs.deployment.result != 'skipped' }}"
+  deploy_outcome_case "success" success core.1 false ok "" ""
+  deploy_outcome_case "success of an older release" success core.1 true ok "infra not applied: older than core.9" ""
+  deploy_outcome_case "failure" failure core.1 false failed "last green release: core.1" "gh workflow run deploy.yml --ref core.1 -f environment=staging"
+  deploy_outcome_case "failure of the last green release" failure core.2 false failed "last green release: core.2" ""
+  deploy_outcome_case "failure without a green release" failure "" false failed "no earlier green release" ""
+  deploy_outcome_case "skipped verify" skipped "" false failed "no earlier green release" ""
 }
 
 contract_documents_optional_hooks() {
@@ -1655,7 +1542,7 @@ for s in d["runs"]["steps"]:
   got="$(yaml_eval "${expr}" "${APPLY_NEEDED_ACTION}")"
   printf '%s\n' "${got}" > "${WORK}/previous-step"
   # assert
-  check_has "apply-needed resolves the previous release" "${WORK}/previous-step" "uses=br4zz4/pipelines/actions/resolve@v5"
+  check_has "apply-needed resolves the previous release" "${WORK}/previous-step" "uses=br4zz4/pipelines/actions/resolve@v6"
   if grep -qx "if=" "${WORK}/previous-step"; then ok "apply-needed resolves in every environment"; else ko "apply-needed resolves in every environment: $(cat "${WORK}/previous-step")"; fi
 }
 
@@ -1667,8 +1554,8 @@ deploy_record_dispatches_promote_on_staging_success() {
   check_has "record has a promote step" "${step}" "- name: promote"
   check_has "promote step runs only on staging" "${step}" "inputs.environment == 'staging'"
   check_has "promote step requires promote_enabled" "${step}" "inputs.promote_enabled"
-  check_has "promote step skips rollbacks" "${step}" "inputs.rollback_of == ''"
-  check_has "promote step requires verify success" "${step}" "needs.verify.result == 'success'"
+  check_has "promote step skips an older release" "${step}" "needs.prepare.outputs.older != 'true'"
+  check_has "promote step requires ship success" "${step}" "needs.ship.result == 'success'"
   check_has "promote step dispatches promote.yml" "${step}" "gh workflow run promote.yml"
   check_has "promote step passes the tag input" "${step}" '-f tag="${TAG}"'
 }
@@ -1720,7 +1607,7 @@ deploy_promote_step_retries_dispatch() {
   if [ "$(wc -l < "${p}/sleeps" | tr -d ' ')" = "2" ]; then ok "promote step sleeps once per failed attempt"; else ko "promote step sleeps once per failed attempt: $(cat "${p}/sleeps")"; fi
   if grep -qvx 3 "${p}/sleeps"; then ko "promote step sleep is short: $(cat "${p}/sleeps")"; else ok "promote step sleep is short"; fi
   check_has "promote step keeps GH_TOKEN env" "${p}/env" "GH_TOKEN=\${{ github.token }}"
-  check_has "promote step keeps TAG env" "${p}/env" "TAG=\${{ inputs.tag }}"
+  check_has "promote step keeps TAG env" "${p}/env" "TAG=\${{ needs.prepare.outputs.tag }}"
   check_has "promote step keeps REF env" "${p}/env" "REF=\${{ github.event.repository.default_branch }}"
 }
 
@@ -1772,36 +1659,6 @@ for s in d["runs"]["steps"]:
   got="$(yaml_eval "${expr}" "${STEP_ACTION}")"
   # assert
   if [ "${got}" = '${{ inputs.previous-tag }}' ]; then ok "step exports PREVIOUS_TAG to the hook"; else ko "step exports PREVIOUS_TAG to the hook: got '${got}'"; fi
-}
-
-deploy_preflight_outputs_previous() {
-  # arrange
-  expr='import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-print(d["jobs"]["preflight"].get("outputs", {}).get("previous", "MISSING"))'
-  # act
-  got="$(yaml_eval "${expr}" "${DEPLOY_WORKFLOW}")"
-  # assert
-  if [ "${got}" = '${{ steps.apply.outputs.previous }}' ]; then ok "deploy preflight outputs previous"; else ko "deploy preflight outputs previous: got '${got}'"; fi
-}
-
-deploy_jobs_pass_previous_tag() {
-  # arrange
-  expr='import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-for name in ("apply", "deployment", "migrate", "rollout", "verify"):
-    j = d["jobs"][name]
-    vals = [s.get("with", {}).get("previous-tag", "MISSING") for s in j["steps"] if str(s.get("uses", "")).startswith("br4zz4/pipelines/actions/step@")]
-    print(name + "=" + ",".join(vals))
-    print(name + "_needs=" + str("preflight" in j.get("needs", [])))'
-  # act
-  got="$(yaml_eval "${expr}" "${DEPLOY_WORKFLOW}")"
-  printf '%s\n' "${got}" > "${WORK}/previous-jobs"
-  # assert
-  for j in apply deployment migrate rollout verify; do
-    check_has "deploy ${j} passes previous-tag" "${WORK}/previous-jobs" "${j}=\${{ needs.preflight.outputs.previous }}"
-    check_has "deploy ${j} needs preflight" "${WORK}/previous-jobs" "${j}_needs=True"
-  done
 }
 
 contract_documents_previous_tag() {
@@ -2023,9 +1880,9 @@ on = d.get(True, d.get("on"))
 i = on["workflow_call"]["inputs"].get("diff_only")
 print("MISSING" if i is None else str(i.get("type")) + " " + repr(i.get("default")) + " " + str(i.get("required", False)))'
   # act
-  got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/code.yml")"
+  got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/checks.yml")"
   # assert
-  if [ "${got}" = "string 'true' False" ]; then ok "code workflow declares diff_only default true"; else ko "code workflow declares diff_only default true: got '${got}'"; fi
+  if [ "${got}" = "string 'true' False" ]; then ok "checks workflow declares diff_only default true"; else ko "checks workflow declares diff_only default true: got '${got}'"; fi
 }
 
 code_workflow_test_step_passes_diff_only() {
@@ -2040,9 +1897,9 @@ for j in d["jobs"].values():
             out[w.get("step")] = w["diff-only"]
 print(repr(sorted(out.items())))'
   # act
-  got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/code.yml")"
+  got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/checks.yml")"
   # assert
-  if [ "${got}" = "[('test', '\${{ inputs.diff_only }}')]" ]; then ok "code workflow passes diff-only only to the test step"; else ko "code workflow passes diff-only only to the test step: got '${got}'"; fi
+  if [ "${got}" = "[('test', '\${{ inputs.diff_only }}')]" ]; then ok "checks workflow passes diff-only only to the test step"; else ko "checks workflow passes diff-only only to the test step: got '${got}'"; fi
 }
 
 hook_verify_writes_release_url() {
@@ -2431,7 +2288,7 @@ HOOK
 
 stamp_run() {
   stamp_status=0
-  (cd "${1}/work" && env PATH="${1}/bin:${PATH}" FAKE_DIR="${1}" GITHUB_OUTPUT="${1}/gh" TAG_INPUT="core.2026-01-01.001" GH_TOKEN="${STAMP_TOKEN-tok}" HEAL_BASE="${STAMP_BASE-}" GITHUB_REPOSITORY="${STAMP_REPO}" ${2:+BUILD_TAG="${2}"} sh "${STAMP}") >"${1}/out" 2>"${1}/err" || stamp_status=$?
+  (cd "${1}/work" && env PATH="${1}/bin:${PATH}" FAKE_DIR="${1}" GITHUB_OUTPUT="${1}/gh" TAG_INPUT="core.2026-01-01.001" GH_TOKEN="${STAMP_TOKEN-tok}" HEAL_BASE="${STAMP_BASE-}" GITHUB_REPOSITORY="${STAMP_REPO}" COMMIT="${STAMP_COMMIT-$(git rev-parse HEAD)}" ${2:+BUILD_TAG="${2}"} sh "${STAMP}") >"${1}/out" 2>"${1}/err" || stamp_status=$?
 }
 
 stamp_remote_has() {
@@ -2466,7 +2323,7 @@ stamp_empty_build_tag_keeps_it() {
   t="$(stamp_repo empty)"
   # act
   stamp_status=0
-  (cd "${t}/work" && env PATH="${t}/bin:${PATH}" FAKE_DIR="${t}" GITHUB_OUTPUT="${t}/gh" TAG_INPUT="core.2026-01-01.001" GH_TOKEN=tok BUILD_TAG="" GITHUB_REPOSITORY="${STAMP_REPO}" sh "${STAMP}") >"${t}/out" 2>"${t}/err" || stamp_status=$?
+  (cd "${t}/work" && env PATH="${t}/bin:${PATH}" FAKE_DIR="${t}" GITHUB_OUTPUT="${t}/gh" TAG_INPUT="core.2026-01-01.001" GH_TOKEN=tok BUILD_TAG="" GITHUB_REPOSITORY="${STAMP_REPO}" COMMIT="$(git rev-parse HEAD)" sh "${STAMP}") >"${t}/out" 2>"${t}/err" || stamp_status=$?
   # assert
   check_status "stamp with empty BUILD_TAG exits 0" "${stamp_status}" 0
   if stamp_remote_has "${t}" "build/core.2026-01-01.001"; then ok "stamp with empty BUILD_TAG leaves the build tag"; else ko "stamp with empty BUILD_TAG leaves the build tag"; fi
@@ -2483,6 +2340,74 @@ stamp_delete_failure_warns() {
   check_has "stamp warns when the build tag cannot be deleted" "${t}/out" "::warning::could not delete build/core.2026-01-01.001"
   if stamp_remote_has "${t}" "core.2026-01-01.001"; then ok "stamp keeps the release tag when the delete fails"; else ko "stamp keeps the release tag when the delete fails"; fi
   check_lacks "stamp delete failure is not an error" "${t}/out" "::error::"
+}
+
+stamp_publishes_the_commit_not_head() {
+  # arrange
+  t="$(stamp_repo commit)"
+  want="$(git -C "${t}/work" rev-parse HEAD)"
+  git -C "${t}/work" commit -q --allow-empty -m "made by the build hook"
+  STAMP_COMMIT="${want}"
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  unset STAMP_COMMIT
+  # assert
+  check_status "stamp with HEAD past COMMIT exits 0" "${stamp_status}" 0
+  got="$(git -C "${t}/origin.git" rev-parse "refs/tags/core.2026-01-01.001^{commit}" 2>/dev/null || true)"
+  if [ "${got}" = "${want}" ]; then ok "stamp publishes COMMIT, not HEAD"; else ko "stamp publishes COMMIT, not HEAD: '${got}' != '${want}'"; fi
+}
+
+stamp_refuses_a_bad_commit() {
+  # arrange
+  t="$(stamp_repo badcommit)"
+  for bad in "" HEAD abc123; do
+    STAMP_COMMIT="${bad}"
+    # act
+    stamp_run "${t}" "build/core.2026-01-01.001"
+    unset STAMP_COMMIT
+    # assert
+    check_status "stamp with COMMIT '${bad}' exits 1" "${stamp_status}" 1
+    check_has "stamp with COMMIT '${bad}' names COMMIT" "${t}/out" "::error::COMMIT"
+  done
+  if stamp_remote_has "${t}" "core.2026-01-01.001"; then ko "stamp publishes nothing without a commit"; else ok "stamp publishes nothing without a commit"; fi
+}
+
+stamp_runs_no_local_hook() {
+  # arrange
+  t="$(stamp_repo hooks)"
+  for hook in pre-push reference-transaction; do
+    printf '#!/bin/sh\ntouch "%s/ran-%s"\n' "${t}" "${hook}" > "${t}/work/.git/hooks/${hook}"
+    chmod +x "${t}/work/.git/hooks/${hook}"
+  done
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  # assert
+  check_status "stamp with planted git hooks exits 0" "${stamp_status}" 0
+  for hook in pre-push reference-transaction; do
+    if [ -e "${t}/ran-${hook}" ]; then ko "stamp does not run a planted ${hook}"; else ok "stamp does not run a planted ${hook}"; fi
+  done
+}
+
+stamp_writes_no_token_to_the_config() {
+  # arrange
+  t="$(stamp_repo config)"
+  want="$(git -C "${t}/work" config --get remote.origin.url)"
+  # act
+  stamp_run "${t}" "build/core.2026-01-01.001"
+  # assert
+  check_status "stamp leaves the origin url alone" "${stamp_status}" 0
+  got="$(git -C "${t}/work" config --get remote.origin.url)"
+  if [ "${got}" = "${want}" ]; then ok "stamp writes no token to .git/config"; else ko "stamp writes no token to .git/config: ${got}"; fi
+}
+
+stamp_action_requires_commit() {
+  # arrange
+  got="$(python3 -I -c 'import sys, yaml
+a = yaml.safe_load(open(sys.argv[1]))
+print("required=" + str(a["inputs"].get("commit", {}).get("required")))
+print("env=" + str(a["runs"]["steps"][0]["env"].get("COMMIT")))' "${STAMP_ACTION}" 2>/dev/null)"
+  # assert
+  case "${got}" in *"required=True"*'env=${{ inputs.commit }}'*) ok "stamp action requires commit";; *) ko "stamp action requires commit: '${got}'";; esac
 }
 
 stamp_action_declares_build_tag() {
@@ -2639,125 +2564,113 @@ build_dump() {
 d = yaml.safe_load(open(sys.argv[1]))
 j = d["jobs"]
 print("jobs=" + " ".join(j))
-for n in ("code", "infra", "image", "release"):
-    v = j.get(n, {})
+print("inputs=" + " ".join(sorted(d.get("on", d.get(True))["workflow_call"]["inputs"])))
+for n, v in j.items():
     needs = v.get("needs")
     needs = [needs] if isinstance(needs, str) else sorted(needs or [])
+    print(n + "_name=" + str(v.get("name")))
     print(n + "_needs=" + " ".join(needs))
     print(n + "_if=" + str(v.get("if")))
-for n, v in j.items():
+    print(n + "_timeout=" + str(v.get("timeout-minutes")))
+    p = v.get("permissions")
+    print(n + "_perms=" + ("MISSING" if p is None else " ".join(k + "=" + str(x) for k, x in sorted(p.items()))))
     print(n + "_environment=" + str("environment" in v))
     print(n + "_matrix=" + str("matrix" in (v.get("strategy") or {})))
-for k, v in sorted((j["code"].get("with") or {}).items()):
-    print("code_with_" + k + "=" + str(v))
-print("input_reuse_default=" + repr(d.get("on", d.get(True))["workflow_call"]["inputs"].get("reuse", {}).get("default")))
-print("image_persist=" + str(next((s.get("with") or {} for s in j["image"]["steps"] if s.get("uses", "").startswith("actions/checkout")), {}).get("persist-credentials")))
-for k, v in sorted((j["infra"].get("with") or {}).items()):
-    print("infra_with_" + k + "=" + str(v))
-for n in ("reuse-code", "reuse-infra"):
-    print(n + "_name=" + str(j.get(n, {}).get("name")))
-    print(n + "_steps=" + " ".join(str(s.get("id")) for s in j.get(n, {}).get("steps", [])))
-    print(n + "_outputs=" + " ".join(sorted(j.get(n, {}).get("outputs") or {})))
-    for s in j.get(n, {}).get("steps", []):
-        print(n + "_" + str(s.get("id")) + "_prefix=" + str((s.get("with") or {}).get("check_prefix")))
-st = next((s for s in j["release"]["steps"] if s.get("name") == "stamp"), {})
-print("stamp_build_tag=" + str((st.get("with") or {}).get("build_tag")))
-print("stamp_tag=" + str((st.get("with") or {}).get("tag")))' "${BUILD_WORKFLOW}" > "${WORK}/build-dump" 2>/dev/null || true
+    print(n + "_steps=" + " ".join(str(s.get("name")) for s in v.get("steps", [])))
+    for s in v.get("steps", []):
+        key = n + "_" + str(s.get("name"))
+        print(key + "_if=" + str(s.get("if")))
+        print(key + "_step_timeout=" + str(s.get("timeout-minutes")))
+        for k, x in sorted((s.get("with") or {}).items()):
+            print(key + "_with_" + k + "=" + str(x))
+    for k, x in sorted((v.get("with") or {}).items()):
+        print(n + "_with_" + k + "=" + str(x))
+for k, x in sorted(j["prepare"]["outputs"].items()):
+    print("output_" + k + "=" + str(x))' "${BUILD_WORKFLOW}" > "${WORK}/build-dump" 2>/dev/null || true
 }
 
-build_workflow_shape() {
+build_has() {
+  if grep -qxF -- "${2}" "${WORK}/build-dump"; then ok "build ${1}"; else ko "build ${1}: '${2}' not in: $(grep -- "^${2%%=*}=" "${WORK}/build-dump")"; fi
+}
+
+build_three_jobs() {
   # arrange
   build_dump
-  d="${WORK}/build-dump"
   # assert
-  check_has "build declares the literal jobs" "${d}" "jobs=reuse-code reuse-infra code infra image release"
-  check_lacks "build has no platform job" "${d}" " platform "
-  check_lacks "build declares no tenant input" "${d}" "tenant"
-  check_lacks "build workflow never mentions platform-publish" "${BUILD_WORKFLOW}" "platform-publish"
-  check_lacks "build workflow never mentions tenant" "${BUILD_WORKFLOW}" "tenant"
+  build_has "has prepare, checks and image" "jobs=prepare checks image"
+  build_has "takes only runners" "inputs=runners"
+  build_has "prepare has no needs" "prepare_needs="
+  build_has "checks needs prepare" "checks_needs=prepare"
+  build_has "checks runs only without proof" "checks_if=\${{ needs.prepare.outputs.checks == 'true' }}"
+  build_has "image needs prepare and checks" "image_needs=checks prepare"
+  build_has "image runs after green or skipped checks" "image_if=\${{ !cancelled() && needs.prepare.result == 'success' && (needs.checks.result == 'success' || needs.checks.result == 'skipped') }}"
+  build_has "prepare timeout" "prepare_timeout=10"
+  build_has "image timeout" "image_timeout=40"
+  for j in prepare checks image; do
+    build_has "${j} has no environment" "${j}_environment=False"
+    build_has "${j} has no matrix" "${j}_matrix=False"
+  done
   if [ ! -e "${ROOT}/actions/platform-publish" ] && [ ! -e "${ROOT}/actions/platform-deploy" ]; then ok "platform-publish and platform-deploy actions are gone"; else ko "platform-publish and platform-deploy actions are gone"; fi
-  check_has "build code needs reuse-code" "${d}" "code_needs=reuse-code"
-  check_has "build infra needs reuse-infra" "${d}" "infra_needs=reuse-infra"
-  if [ "$(grep '^code_needs=' "${d}" | cut -d= -f2)" != "$(grep '^infra_needs=' "${d}" | cut -d= -f2)" ]; then ok "build code and infra have different needs"; else ko "build code and infra have different needs: $(grep '_needs=' "${d}")"; fi
-  check_has "build reuse-code name" "${d}" "reuse-code_name=reuse / code"
-  check_has "build reuse-infra name" "${d}" "reuse-infra_name=reuse / infra"
-  check_has "build reuse-code steps" "${d}" "reuse-code_steps=reuse"
-  check_has "build reuse-infra steps" "${d}" "reuse-infra_steps=reuse"
-  check_has "build reuse-code outputs" "${d}" "reuse-code_outputs=audit lint test"
-  check_has "build reuse-infra outputs" "${d}" "reuse-infra_outputs=plan validate"
-  check_has "build code runs on inputs.code" "${d}" "code_if=\${{ inputs.code == 'true' }}"
-  check_has "build infra runs on inputs.infra" "${d}" "infra_if=\${{ inputs.infra == 'true' }}"
-  check_has "build code skips lint" "${d}" "code_with_skip_lint=\${{ inputs.reuse == 'true' && needs.reuse-code.outputs.lint || 'false' }}"
-  check_has "build code skips audit" "${d}" "code_with_skip_audit=\${{ inputs.reuse == 'true' && needs.reuse-code.outputs.audit || 'false' }}"
-  check_has "build code skips test" "${d}" "code_with_skip_test=\${{ inputs.reuse == 'true' && needs.reuse-code.outputs.test || 'false' }}"
-  check_has "build infra skips validate" "${d}" "infra_with_skip_validate=\${{ inputs.reuse == 'true' && needs.reuse-infra.outputs.validate || 'false' }}"
-  check_has "build infra skips plan" "${d}" "infra_with_skip_plan=\${{ inputs.reuse == 'true' && needs.reuse-infra.outputs.plan || 'false' }}"
-  check_has "build declares reuse input defaulting to false" "${d}" "input_reuse_default='false'"
-  check_has "build image checkout does not persist credentials" "${d}" "image_persist=False"
-  check_has "build image needs reuse-code, reuse-infra, code and infra" "${d}" "image_needs=code infra reuse-code reuse-infra"
-  check_has "build image survives skipped sides" "${d}" "!failure()"
-  check_has "build image survives cancelled sides" "${d}" "!cancelled()"
-  check_has "build image requires reuse-code success" "${d}" "needs.reuse-code.result == 'success'"
-  check_has "build image requires reuse-infra success" "${d}" "needs.reuse-infra.result == 'success'"
-  check_has "build release needs image" "${d}" "release_needs=image"
-  check_has "build release requires image success" "${d}" "needs.image.result == 'success'"
-  check_has "build release stamps with the build tag" "${d}" "stamp_build_tag=build/\${{ inputs.tag }}"
-  check_has "build release stamps the release tag" "${d}" "stamp_tag=\${{ inputs.tag }}"
-  check_has "build reuse-code prefix" "${d}" "reuse-code_reuse_prefix=\${{ inputs.module }} / code"
-  check_has "build reuse-infra prefix" "${d}" "reuse-infra_reuse_prefix=\${{ inputs.module }} / infra"
-  for j in reuse-code reuse-infra code infra image release; do
-    check_has "build ${j} has no environment" "${d}" "${j}_environment=False"
-    check_has "build ${j} has no matrix" "${d}" "${j}_matrix=False"
-  done
 }
 
-build_release_dump() {
-  python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-j = d["jobs"]
-print("base_input=" + str("base" in d.get("on", d.get(True))["workflow_call"]["inputs"]))
-for n in ("reuse-code", "reuse-infra", "code", "infra", "image", "release"):
-    p = j.get(n, {}).get("permissions")
-    print(n + "_perms=" + ("MISSING" if p is None else " ".join(k + "=" + str(v) for k, v in sorted(p.items()))))
-steps = j["release"]["steps"]
-sec = next((s for s in steps if s.get("name") == "secrets"), {})
-print("secrets_if=" + str(sec.get("if")))
-st = next((s for s in steps if s.get("name") == "stamp"), {})
-print("stamp_id=" + str(st.get("id")))
-print("stamp_token=" + str((st.get("with") or {}).get("token")))
-print("stamp_base=" + str((st.get("with") or {}).get("base")))
-print("steps=" + " ".join(str(x.get("name")) for x in steps))' "${BUILD_WORKFLOW}" > "${WORK}/build-release" 2>/dev/null || true
-  python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-print(yaml.dump(d["jobs"]["release"]))' "${BUILD_WORKFLOW}" > "${WORK}/build-release-job" 2>/dev/null || true
-}
-
-build_release_permissions_and_token() {
-  # arrange
-  build_release_dump
-  d="${WORK}/build-release"
-  # assert
-  for j in reuse-code reuse-infra code infra image; do
-    line="$(grep "^${j}_perms=" "${d}" || true)"
-    case " ${line#*=} " in *" contents=read "*) ok "build ${j} reads contents";; *) ko "build ${j} reads contents: '${line}'";; esac
-    case "${line}" in *"contents=write"*) ko "build ${j} has no contents write: '${line}'";; *) ok "build ${j} has no contents write";; esac
-  done
-  check_has "build release has only contents and actions write" "${d}" "release_perms=actions=write contents=write"
-  check_has "build declares the base input" "${d}" "base_input=True"
-  check_has "build stamp step has id stamp" "${d}" "stamp_id=stamp"
-  check_has "build stamp uses the github token" "${d}" "stamp_token=\${{ github.token }}"
-  check_has "build stamp passes the base input" "${d}" "stamp_base=\${{ inputs.base }}"
-  check_lacks "build release job has no GH_PIPELINES_TOKEN" "${WORK}/build-release-job" "GH_PIPELINES_TOKEN"
-}
-
-build_image_if_has_all() {
+build_prepare_job() {
   # arrange
   build_dump
-  cond="$(grep '^image_if=' "${WORK}/build-dump")"
   # assert
-  for part in '!failure()' '!cancelled()' "needs.reuse-code.result == 'success'" "needs.reuse-infra.result == 'success'"; do
-    case "${cond}" in *"${part}"*) ok "build image if has ${part}";; *) ko "build image if has ${part}: '${cond}'";; esac
+  build_has "prepare steps" "prepare_steps=checkout conform target code infra"
+  build_has "prepare only reads" "prepare_perms=checks=read contents=read pull-requests=read"
+  build_has "prepare checkout keeps no credential" "prepare_checkout_with_persist-credentials=False"
+  build_has "prepare checkout has the history" "prepare_checkout_with_fetch-depth=0"
+  build_has "code reuse condition" "prepare_code_if=steps.target.outputs.reuse == 'true' && steps.target.outputs.code == 'true'"
+  build_has "infra reuse condition" "prepare_infra_if=steps.target.outputs.reuse == 'true' && steps.target.outputs.infra == 'true'"
+  build_has "code reuse asks lint, audit and test" "prepare_code_with_steps=lint,audit,test"
+  build_has "infra reuse asks plan" "prepare_infra_with_steps=plan"
+  for side in code infra; do
+    build_has "${side} reuse prefix is the module" "prepare_${side}_with_check_prefix=\${{ steps.target.outputs.module }}"
+    build_has "${side} reuse reads from the last release" "prepare_${side}_with_base=\${{ steps.target.outputs.base }}"
+    build_has "${side} reuse looks at its side" "prepare_${side}_with_side_dir=\${{ steps.target.outputs.${side}_dir }}"
   done
+  for check in lint audit test; do
+    build_has "skip_${check} is the proof or false" "output_skip_${check}=\${{ steps.code.outputs.${check} || 'false' }}"
+    build_has "checks skips ${check}" "checks_with_skip_${check}=\${{ needs.prepare.outputs.skip_${check} }}"
+  done
+  build_has "skip_plan is the proof or false" "output_skip_plan=\${{ steps.infra.outputs.plan || 'false' }}"
+  build_has "checks are needed when a changed side has no proof" "output_checks=\${{ (steps.target.outputs.code == 'true' && steps.code.outputs.reuse != 'true') || (steps.target.outputs.infra == 'true' && steps.infra.outputs.reuse != 'true') }}"
+  build_has "commit comes from target" "output_commit=\${{ steps.target.outputs.commit }}"
+}
+
+build_image_job() {
+  # arrange
+  build_dump
+  # assert
+  build_has "image steps" "image_steps=checkout image release"
+  build_has "image permissions" "image_perms=actions=write contents=write id-token=write"
+  build_has "image checkout keeps no credential" "image_checkout_with_persist-credentials=False"
+  build_has "image hook is build" "image_image_with_step=build"
+  build_has "image hook runs the code side" "image_image_with_side=code"
+  build_has "image hook timeout" "image_image_step_timeout=30"
+  build_has "image hook scrubs the toolchain token" "image_image_with_scrub-token=true"
+  build_has "release publishes the commit of prepare" "image_release_with_commit=\${{ needs.prepare.outputs.commit }}"
+  build_has "release tag" "image_release_with_tag=\${{ needs.prepare.outputs.tag }}"
+  build_has "release drops the build tag" "image_release_with_build_tag=build/\${{ needs.prepare.outputs.tag }}"
+  build_has "release base" "image_release_with_base=\${{ needs.prepare.outputs.base }}"
+  build_has "release gets the token" "image_release_with_token=\${{ github.token }}"
+  if [ "$(grep -c '^image_.*github\.token' "${WORK}/build-dump")" -eq 1 ]; then ok "only the release step of image gets the token"; else ko "only the release step of image gets the token"; fi
+}
+
+step_scrubs_the_toolchain_token() {
+  scrub="${ROOT}/actions/step/scrub.sh"
+  env_file="${WORK}/scrub-env"
+  # act and assert: the run token is dropped, a token of the project is kept
+  : > "${env_file}"
+  TOKEN=run MISE_GITHUB_TOKEN=run GITHUB_ENV="${env_file}" sh "${scrub}"
+  if grep -qxF 'MISE_GITHUB_TOKEN=' "${env_file}"; then ok "scrub empties the run token"; else ko "scrub empties the run token: $(cat "${env_file}")"; fi
+  : > "${env_file}"
+  TOKEN=run MISE_GITHUB_TOKEN=own GITHUB_ENV="${env_file}" sh "${scrub}"
+  if [ ! -s "${env_file}" ]; then ok "scrub keeps a token the project set"; else ko "scrub keeps a token the project set: $(cat "${env_file}")"; fi
+  : > "${env_file}"
+  env -u MISE_GITHUB_TOKEN TOKEN=run GITHUB_ENV="${env_file}" sh "${scrub}"
+  if [ ! -s "${env_file}" ]; then ok "scrub does nothing without a toolchain token"; else ko "scrub does nothing without a toolchain token"; fi
 }
 
 WORKERS="${ROOT}/actions/step/workers.py"
@@ -2824,25 +2737,8 @@ deploy_timeout_inputs() {
   s="$(awk '/^      timeout_steps:/{f=1;next} f&&/^      [a-z_]+:/{exit} f{print}' "${inputs}")"
   case "${v}" in *"type: number"*"default: 15"*) ok "timeout_verify is a number defaulting to 15";; *) ko "timeout_verify is a number defaulting to 15: ${v}";; esac
   case "${s}" in *"type: number"*"default: 10"*) ok "timeout_steps is a number defaulting to 10";; *) ko "timeout_steps is a number defaulting to 10: ${s}";; esac
-}
-
-deploy_timeout_job() {
-  # arrange
-  block="${WORK}/deploy-timeout-${1}"
-  job_block "${DEPLOY_WORKFLOW}" "${1}" > "${block}"
-  # assert
-  check_has "deploy ${1} timeout-minutes is ${2}" "${block}" "    timeout-minutes: ${2}"
-}
-
-deploy_timeouts() {
-  deploy_timeout_inputs
-  deploy_timeout_job verify '${{ inputs.timeout_verify }}'
-  deploy_timeout_job preflight 15
-  for j in apply deployment migrate rollout; do
-    deploy_timeout_job "${j}" '${{ inputs.timeout_steps }}'
-  done
-  deploy_timeout_job record 5
-  deploy_timeout_job notify 5
+  t="$(awk '/^      timeout_deployment:/{f=1;next} f&&/^      [a-z_]+:/{exit} f{print}' "${inputs}")"
+  case "${t}" in *"type: number"*"default: 15"*) ok "timeout_deployment is a number defaulting to 15";; *) ko "timeout_deployment is a number defaulting to 15: ${t}";; esac
 }
 
 missing_run() {
@@ -2929,10 +2825,10 @@ j = d["jobs"]
 e2e = [s for s in j["e2e"]["steps"] if "ward" in str(s.get("uses", "")) or "step" in str(s.get("uses", ""))]
 w = e2e[0]["with"] if e2e else {}
 print("e2e_env=" + str(w.get("environment")))
-p = [s for s in j["promote"]["steps"] if str(s.get("uses", "")).endswith("actions/promote@v5")]
+p = [s for s in j["promote"]["steps"] if str(s.get("uses", "")).endswith("actions/promote@v6")]
 print("promote_from=" + str((p[0].get("with") or {}).get("from") if p else "missing"))
 print("promote_to=" + str((p[0].get("with") or {}).get("to") if p else "missing"))
-n = [s for s in j["notify"]["steps"] if str(s.get("uses", "")).endswith("actions/step@v5")]
+n = [s for s in j["notify"]["steps"] if str(s.get("uses", "")).endswith("actions/step@v6")]
 print("notify_env=" + str((n[0].get("with") or {}).get("environment") if n else "missing"))'
   # act
   got="$(yaml_eval "${expr}" "${PROMOTE_WORKFLOW}")"
@@ -3280,7 +3176,7 @@ print("order=" + str(bool(ok)))'
   # act
   got="$(yaml_eval "${expr}" "${STEP_ACTION}")"
   # assert
-  case "${got}" in *"uses=br4zz4/pipelines/actions/packages@v5"*) ok "step has a packages step using actions/packages@v5";; *) ko "step has a packages step using actions/packages@v5: '${got}'";; esac
+  case "${got}" in *"uses=br4zz4/pipelines/actions/packages@v6"*) ok "step has a packages step using actions/packages@v6";; *) ko "step has a packages step using actions/packages@v5: '${got}'";; esac
   case "${got}" in *'hooks=${{ inputs.step }}'*) ok "step packages hooks reads inputs.step";; *) ko "step packages hooks reads inputs.step: '${got}'";; esac
   case "${got}" in *"order=True"*) ok "step packages runs after cache and before setup";; *) ko "step packages runs after cache and before setup: '${got}'";; esac
 }
@@ -3310,8 +3206,6 @@ hook_notify_without_script_skips
 hook_notify_script_receives_deploy_env
 hook_deploy_mandatory_still_fail
 hook_rollback_is_unknown
-deploy_notify_runs_the_hook
-deploy_notify_env
 promote_notify_runs_the_hook
 promote_notify_env
 promote_declares_infra_dir
@@ -3325,22 +3219,15 @@ record_without_release_url
 record_invalid_environment
 record_action_declares_release_url
 deploy_declares_promote_inputs
-deploy_verify_publishes_release_url
-deploy_staging_record_requires_promoted
-deploy_lean_job verify
-deploy_lean_job record
-deploy_services_input_only
 deploy_restricted_key_comes_from_caller
-deploy_optional_job migrate
-deploy_optional_job rollout
-deploy_restricted_only_where_environment
 build_image_hook_runs_the_code_side
-deploy_graph
-deploy_rollback_condition
-deploy_rollback_job
-deploy_rollback_preflight
+deploy_three_jobs
+deploy_secrets_by_job
+deploy_prepare
+deploy_older_release
+deploy_ship
+deploy_record_job
 deploy_outcome
-deploy_apply_gating
 contract_documents_optional_hooks
 step_passes_step_input
 example_setup_declares_step
@@ -3354,8 +3241,6 @@ deploy_promote_step_retries_dispatch
 deploy_promote_step_first_attempt_has_no_wait
 deploy_promote_step_fails_after_deadline
 step_exports_previous_tag_to_hook
-deploy_preflight_outputs_previous
-deploy_jobs_pass_previous_tag
 contract_documents_previous_tag
 hook_receives_previous_tag
 tag_build_local_reserves
@@ -3372,6 +3257,11 @@ tag_remote_invalid_fails
 target_declares_reuse_output
 resolve_paginates
 resolve_first_page_wins
+stamp_publishes_the_commit_not_head
+stamp_refuses_a_bad_commit
+stamp_runs_no_local_hook
+stamp_writes_no_token_to_the_config
+stamp_action_requires_commit
 stamp_deletes_build_tag
 stamp_without_build_tag_keeps_it
 stamp_empty_build_tag_keeps_it
@@ -3387,9 +3277,10 @@ stamp_deploy_dispatch_failure_fails
 stamp_missing_token_fails
 stamp_action_reads_github_token
 stamp_action_declares_build_tag
-build_workflow_shape
-build_release_permissions_and_token
-build_image_if_has_all
+build_three_jobs
+build_prepare_job
+build_image_job
+step_scrubs_the_toolchain_token
 hook_declares_url_outputs
 hook_declares_every_output_step_forwards
 hook_test_diff_only_runs_test_diff
@@ -3438,7 +3329,7 @@ cache_env_script_values
 cache_env_script_registry_missing
 step_wires_cache_env
 hook_action_wires_cache_env
-deploy_timeouts
+deploy_timeout_inputs
 missing_empty_object
 missing_empty_list
 missing_listed_tool
@@ -3497,9 +3388,9 @@ workflow_ward_shape() {
     every)
       check_has "${name}.yml declares the optional WARD_KEY_RESTRICTED secret" "${out}" "secret_restricted_required=False"
       guarded="$(grep -cF "restricted=${RESTRICTED_EXPR}" "${out}" || true)"
-      if [ "${guarded}" -eq 6 ]; then ok "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in the 6 jobs with an environment"; else ko "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in the 6 jobs with an environment: ${guarded}/6"; fi
-      unguarded="$(grep -c 'restricted=None$' "${out}" || true)"
-      if [ "${unguarded}" -eq $(( jobs_seen - 6 )) ]; then ok "${name}.yml keeps WARD_KEY_RESTRICTED out of the jobs without an environment"; else ko "${name}.yml keeps WARD_KEY_RESTRICTED out of the jobs without an environment: ${unguarded}/$(( jobs_seen - 6 ))"; fi
+      if [ "${guarded}" -eq 1 ]; then ok "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in the job with an environment"; else ko "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in the job with an environment: ${guarded}/1"; fi
+      unguarded="$(grep -cE 'restricted=(None)?$' "${out}" || true)"
+      if [ "${unguarded}" -eq $(( jobs_seen - 1 )) ]; then ok "${name}.yml keeps WARD_KEY_RESTRICTED empty or absent in the other jobs"; else ko "${name}.yml keeps WARD_KEY_RESTRICTED empty or absent in the other jobs: ${unguarded}/$(( jobs_seen - 1 ))"; fi
       ;;
     none)
       none="$(grep -c 'restricted=None$' "${out}" || true)"
@@ -3514,8 +3405,7 @@ workflow_ward_shape() {
 
 workflows_have_no_ward() {
   workflow_ward_shape build none
-  workflow_ward_shape code none
-  workflow_ward_shape infra none
+  workflow_ward_shape checks none
   workflow_ward_shape warm none
   workflow_ward_shape deploy every
   workflow_ward_shape promote guarded
@@ -3561,14 +3451,34 @@ print("first=" + str(names[0]))'
   # assert
   case "${got}" in *"order=local-cache,missing,toolchain,cache,packages,setup,workers,cache-env"*) ok "step order is local-cache, missing, toolchain, cache, packages, setup";; *) ko "step order is local-cache, missing, toolchain, cache, packages, setup: '${got}'";; esac
   case "${got}" in *"setup_before_hook=True"*) ok "the project setup runs before the hook";; *) ko "the project setup runs before the hook: '${got}'";; esac
-  case "${got}" in *"first=local-cache"*) ok "step action starts at local-cache, with no secrets step before it";; *) ko "step action starts at local-cache, with no secrets step before it: '${got}'";; esac
+  case "${got}" in *"first=present"*) ok "step action starts at present, with no secrets step before it";; *) ko "step action starts at present, with no secrets step before it: '${got}'";; esac
+}
+
+step_gates_every_step_on_presence() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+q = chr(39)
+steps = d["runs"]["steps"]
+late = steps[1:]
+print("ungated=" + ",".join(s["name"] for s in late if "steps.present.outputs.present == " + q + "true" + q not in str(s.get("if", ""))))
+print("once=" + ",".join(s["name"] for s in steps if "steps.ready.outputs.first == " + q + "true" + q in str(s.get("if", ""))))
+print("run_only=" + ",".join(s["name"] for s in steps if "inputs.mode == " + q + "run" + q in str(s.get("if", ""))))
+print("setup_only=" + ",".join(s["name"] for s in steps if "inputs.mode == " + q + "setup" + q in str(s.get("if", ""))))
+print("mode=" + str(d["inputs"]["mode"]["default"]))'
+  # act
+  yaml_eval "${expr}" "${STEP_ACTION}" > "${WORK}/step-gates"
+  # assert
+  for line in "ungated=" "once=missing,toolchain,cache,cache-save" "run_only=rubocop-cache,hook,rubocop-cache-save,cache-save" "setup_only=save" "mode=run"; do
+    if grep -qxF -- "${line}" "${WORK}/step-gates"; then ok "step action ${line}"; else ko "step action ${line}: $(cat "${WORK}/step-gates")"; fi
+  done
 }
 
 callers_pass_only_known_step_inputs() {
   # arrange
   expr='import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
-allowed = {"module", "side", "dir", "step", "environment", "tag", "previous-tag", "base-sha", "diff-only", "target-url"}
+allowed = {"mode", "module", "side", "dir", "step", "environment", "tag", "previous-tag", "base-sha", "diff-only", "target-url", "scrub-token"}
 bad = []
 for jid, j in d["jobs"].items():
     for s in j.get("steps", []):
@@ -3577,7 +3487,7 @@ for jid, j in d["jobs"].items():
             if extra:
                 bad.append(jid + ":" + ",".join(extra))
 print("bad=" + ";".join(bad))'
-  for name in build code infra warm deploy promote; do
+  for name in build checks warm deploy promote; do
     # act
     got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/${name}.yml")"
     # assert
@@ -3604,6 +3514,7 @@ workflows_have_no_ward
 step_has_no_ward_inputs
 step_order_is_setup_before_hook
 callers_pass_only_known_step_inputs
+step_gates_every_step_on_presence
 
 echo "${PASSED} passed, ${FAILED} failed"
 [ "${FAILED}" -eq 0 ]

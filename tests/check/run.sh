@@ -97,7 +97,6 @@ expect_violation bad-gate-always pr.yml 'pr.yml'
 expect_violation bad-gate-needs-incomplete pr.yml 'pr.yml'
 expect_violation bad-gate-wrong-name pr.yml 'pr.yml'
 expect_violation bad-gate-uses pr.yml 'pr.yml'
-expect_violation bad-main-no-check-main main.yml 'main.yml: the generated main.yml has no `check-main` job'
 expect_violation bad-invalid-yaml ci.yml 'ci.yml'
 expect_violation bad-needs-result-no-status ci.yml 'ci.yml#tag'
 expect_violation bad-needs-not-declared ci.yml 'ci.yml#use.*needs.detect'
@@ -106,12 +105,15 @@ expect_violation bad-build-step-no-name build.yml 'build.yml#image'
 expect_violation bad-promote-token-in-e2e promote.yml 'promote.yml#e2e: job must not use GH_PIPELINES_TOKEN or secrets.ci.common'
 expect_violation bad-promote-ci-common-in-regression promote.yml 'promote.yml#regression: job must not use GH_PIPELINES_TOKEN or secrets.ci.common'
 expect_violation bad-promote-checkout-no-persist promote.yml 'promote.yml#regression: checkout step must set `persist-credentials: false`'
+expect_violation bad-record-persist deploy.yml 'deploy.yml#record: checkout step must set `persist-credentials: false`'
+expect_violation bad-image-persist build.yml 'build.yml#image: checkout step must set `persist-credentials: false`'
+expect_violation bad-restricted-record deploy.yml 'deploy.yml#record: the restricted key is read by a job without'
 expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/cache@v4 targets Node 20; use actions/cache@v5$'
 expect_violation bad-node20-actions ci.yml 'ci.yml: action jdx/mise-action@v2 targets Node 20; use jdx/mise-action@v4$'
 expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/upload-artifact@v4 targets Node 20; use actions/upload-artifact@v6$'
 expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/download-artifact@v4 targets Node 20; use actions/download-artifact@v7$'
 expect_violation bad-node20-actions ci.yml 'ci.yml: action actions/setup-node@v4 targets Node 20; use actions/setup-node@v6$'
-expect_violation bad-contents-write-outside-release build.yml 'build.yml#image'
+expect_violation bad-contents-write-outside-release build.yml 'build.yml#prepare'
 expect_violation bad-contents-write-main-detect main.yml 'main.yml#detect'
 expect_violation bad-token-reference build.yml 'build.yml.*GH_PIPELINES_TOKEN'
 
@@ -202,19 +204,19 @@ else
   cat "${WORK}/out" "${WORK}/err"
 fi
 reusable_case wrong-key
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*code.yml#lint' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err" \
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*checks.yml#lint' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err" \
   && [ "$(grep -c '^::error::' "${WORK}/out")" -eq 1 ]; then
   pass "a reusable job with the key of another job fails pointing at the job"
 else
-  fail "a reusable job with the key of another job fails pointing at code.yml#lint only, got ${status}"
+  fail "a reusable job with the key of another job fails pointing at checks.yml#lint only, got ${status}"
   cat "${WORK}/out" "${WORK}/err"
 fi
 reusable_case foreign-label
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*infra.yml#plan' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err" \
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*checks.yml#plan' "${WORK}/out" && ! grep -q 'Traceback' "${WORK}/out" "${WORK}/err" \
   && [ "$(grep -c '^::error::' "${WORK}/out")" -eq 1 ]; then
   pass "a reusable job with a runs-on outside the canonical form fails pointing at the job"
 else
-  fail "a reusable job with a runs-on outside the canonical form fails pointing at infra.yml#plan only, got ${status}"
+  fail "a reusable job with a runs-on outside the canonical form fails pointing at checks.yml#plan only, got ${status}"
   cat "${WORK}/out" "${WORK}/err"
 fi
 reusable_case no-input
@@ -239,7 +241,7 @@ for name in bad-secrets-inherit bad-secrets-tojson; do
   fi
 done
 
-echo "# internal references must be @v5 when check.py scans this repository"
+echo "# internal references must be @v6 when check.py scans this repository"
 fresh_repo
 status=0
 "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
@@ -252,15 +254,15 @@ fi
 "${PY}" -I -c 'import re, sys
 p = sys.argv[1]
 t = open(p).read()
-t, n = re.subn(r"(br4zz4/pipelines/[A-Za-z0-9_./-]*)@v5", r"\1@v3", t, count=1)
+t, n = re.subn(r"(br4zz4/pipelines/[A-Za-z0-9_./-]*)@v6", r"\1@v3", t, count=1)
 assert n == 1
-open(p, "w").write(t)' "${REPO}/.github/workflows/code.yml"
+open(p, "w").write(t)' "${REPO}/.github/workflows/checks.yml"
 status=0
 "${PY}" "${REPO}/tasks/check.py" >"${WORK}/out" 2>"${WORK}/err" || status=$?
-if [ "${status}" -eq 1 ] && grep -q '^::error::.*must reference @v5' "${WORK}/out"; then
-  pass "a @v3 internal reference fails check.py with must reference @v5"
+if [ "${status}" -eq 1 ] && grep -q '^::error::.*must reference @v6' "${WORK}/out"; then
+  pass "a @v3 internal reference fails check.py with must reference @v6"
 else
-  fail "a @v3 internal reference fails check.py with must reference @v5, got ${status}"
+  fail "a @v3 internal reference fails check.py with must reference @v6, got ${status}"
   cat "${WORK}/out" "${WORK}/err"
 fi
 
@@ -309,14 +311,14 @@ NEUTRAL_SCRIPT="actions/zz-neutral/run.sh"
 
 neutral_bad "github.repository_owner in an action is barred" "${NEUTRAL_ACTION}" \
   "if: github.repository_owner == 'x'" '.*repository_owner'
-neutral_bad "github.repository_owner in a workflow is barred" ".github/workflows/code.yml" \
+neutral_bad "github.repository_owner in a workflow is barred" ".github/workflows/checks.yml" \
   "# if: github.repository_owner == 'x'" '.*repository_owner'
 neutral_bad "an external uses outside the allowlist is barred" "${NEUTRAL_ACTION}" \
   "      uses: some-org/some-action@v1" '.*some-org/some-action'
 neutral_ok "jdx/mise-action@v4 passes" "${NEUTRAL_ACTION}" "      uses: jdx/mise-action@v4"
 neutral_ok "actions/checkout@v7 passes" "${NEUTRAL_ACTION}" "      uses: actions/checkout@v7"
 neutral_ok "the local setup action passes" "${NEUTRAL_ACTION}" "      uses: ./.github/actions/setup"
-neutral_ok "a br4zz4 action passes" "${NEUTRAL_ACTION}" "      uses: br4zz4/pipelines/actions/gate@v5"
+neutral_ok "a br4zz4 action passes" "${NEUTRAL_ACTION}" "      uses: br4zz4/pipelines/actions/gate@v6"
 neutral_bad "an unknown host in a yml action is barred" "${NEUTRAL_ACTION}" \
   "      run: curl https://registry.example.com/x" '.*registry\.example\.com'
 neutral_bad "an unknown host in a sh script is barred" "${NEUTRAL_SCRIPT}" \

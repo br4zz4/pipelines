@@ -29,6 +29,6 @@
     "lint": "brazza-small",
     "audit": "brazza-small",
     "test": "brazza-xlarge",
-    "build": "brazza-large"
+    "image": "brazza-large"
   }
 }

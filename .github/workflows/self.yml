@@ -35,6 +35,9 @@ jobs:
       - name: detect
         run: sh tests/detect/run.sh
 
+      - name: together
+        run: sh tests/together/run.sh
+
       - name: apply-needed
         run: sh tests/apply_needed/run.sh
 
@@ -56,7 +59,6 @@ jobs:
       - name: resolve
         run: sh tests/resolve/run.sh
 
-
       - name: promote
         run: sh tests/promote/run.sh
 
@@ -71,9 +73,6 @@ jobs:
 
       - name: warm
         run: sh tests/warm/run.sh
-
-      - name: rollback
-        run: sh tests/rollback/run.sh
 
       - name: release
         run: sh tests/release/run.sh

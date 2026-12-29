@@ -3,12 +3,11 @@ import re
 import sys
 
 JOB_OF = {
-    "code": {"lint": "lint", "audit": "audit", "test": "test"},
-    "infra": {"validate": "validate", "plan": "plan"},
-    "warm": {"deps": "warm"},
-    "build": {"reuse-code": "reuse", "reuse-infra": "reuse", "image": "build", "release": "release"},
-    "deploy": {job: job for job in ("preflight", "apply", "deployment", "migrate", "rollout", "verify", "record", "notify")},
-    "promote": {"regression": "regression", "e2e": "e2e", "promote": "promote", "notify": "notify"},
+    "checks": {job: job for job in ("lint", "audit", "test", "plan")},
+    "warm": {"warm": "warm"},
+    "build": {job: job for job in ("prepare", "image")},
+    "deploy": {job: job for job in ("prepare", "ship", "record")},
+    "promote": {"regression": "regression", "e2e": "e2e", "promote": "promote", "notify": "record"},
 }
 INPUT = "      runners:\n        description: Runner label by job as a JSON object\n        required: false\n        type: string\n        default: '{}'\n"
 

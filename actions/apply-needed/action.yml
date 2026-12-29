@@ -1,5 +1,5 @@
 name: apply-needed
-description: Whether a deploy needs its apply hook — false only when the infra side of the module did not change since the last release that went green in the environment.
+description: Whether a deploy needs its apply hook — false when the release is older than the newest one recorded in the environment, or when the infra side of the module did not change since the last release that went green there.
 inputs:
   environment:
     description: staging | production
@@ -10,9 +10,6 @@ inputs:
   tag:
     description: Release tag
     required: true
-  force:
-    description: 'true answers needed=true without looking at the range (a rollback)'
-    default: 'false'
 outputs:
   needed:
     description: 'true | false'
@@ -20,17 +17,33 @@ outputs:
   previous:
     description: Tag of the last release recorded green in the environment, empty when there is none
     value: ${{ steps.previous.outputs.tag }}
+  newest:
+    description: Newest release of the module with any record in the environment, empty without one
+    value: ${{ steps.newest.outputs.newest }}
+  older:
+    description: "'true' when the tag is older than newest"
+    value: ${{ steps.newest.outputs.older }}
 runs:
   using: composite
   steps:
     - name: previous release
       id: previous
       continue-on-error: true
-      uses: br4zz4/pipelines/actions/resolve@v5
+      uses: br4zz4/pipelines/actions/resolve@v6
       with:
         environment: ${{ inputs.environment }}
         module: ${{ inputs.module }}
         optional: 'true'
+    - name: newest release
+      id: newest
+      shell: bash
+      env:
+        INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        INPUT_MODULE: ${{ inputs.module }}
+        INPUT_TAG: ${{ inputs.tag }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+        GH_TOKEN: ${{ github.token }}
+      run: python3 "${{ github.action_path }}/newest.py"
     - name: needed
       id: needed
       shell: bash
@@ -39,5 +52,5 @@ runs:
         MODULE: ${{ inputs.module }}
         TAG: ${{ inputs.tag }}
         PREVIOUS: ${{ steps.previous.outputs.tag }}
-        FORCE: ${{ inputs.force }}
+        OLDER: ${{ steps.newest.outputs.older }}
       run: python3 "${{ github.action_path }}/needed.py"

@@ -172,30 +172,30 @@ for bad in foo 1; do
   check "tag '${bad}' creates no tag" [ -z "$(git -C "${WORK}/e2" tag -l)" ]
 done
 
-echo "# f: frozen tags and the v5 line"
+echo "# f: frozen tags and the v6 line"
 new_repo f
 before="$(head_of "${WORK}/f")"
-for frozen in v0 v1 v2 v3 v4 v5-beta; do
+for frozen in v0 v1 v2 v3 v4 v5 v5-beta; do
   release "${WORK}/f" "${frozen}"
   check "${frozen} exits 1" [ "${STATUS}" -eq 1 ]
-  check "${frozen} says it is frozen" grep -q "release: ${frozen} is frozen; main is the v5 line" "${WORK}/err"
+  check "${frozen} says it is frozen" grep -q "release: ${frozen} is frozen; main is the v6 line" "${WORK}/err"
   check "${frozen} creates no tag" [ -z "$(git -C "${WORK}/f" tag -l)" ]
   check "${frozen} creates no commit" [ "$(head_of "${WORK}/f")" = "${before}" ]
 done
-release "${WORK}/f" v5
-check "v5 exits 0" [ "${STATUS}" -eq 0 ]
-check "v5 is an annotated tag" [ "$(tag_type "${WORK}/f" v5)" = "tag" ]
-check "v5 points at HEAD" [ "$(tag_commit "${WORK}/f" v5)" = "${before}" ]
+release "${WORK}/f" v6
+check "v6 exits 0" [ "${STATUS}" -eq 0 ]
+check "v6 is an annotated tag" [ "$(tag_type "${WORK}/f" v6)" = "tag" ]
+check "v6 points at HEAD" [ "$(tag_commit "${WORK}/f" v6)" = "${before}" ]
 
-echo "# g: pre-release other than v5-beta"
+echo "# g: pre-release of the next line"
 new_repo g
 before="$(head_of "${WORK}/g")"
-release "${WORK}/g" v6-beta
-check "v6-beta exits 0" [ "${STATUS}" -eq 0 ]
-check "v6-beta is a child of HEAD" [ "$(git -C "${WORK}/g" rev-parse "v6-beta^{commit}^")" = "${before}" ]
-git -C "${WORK}/g" show "v6-beta:.github/workflows/a.yml" > "${WORK}/tagged"
-check "v6-beta rewrites pipelines refs to @v6-beta" sh -c '[ "$(grep -c "br4zz4/pipelines/[^ ]*@v6-beta\$" "$1")" = 2 ]' _ "${WORK}/tagged"
-check "v6-beta leaves setup-ward at @v1" grep -q 'br4zz4/setup-ward@v1$' "${WORK}/tagged"
+release "${WORK}/g" v7-beta
+check "v7-beta exits 0" [ "${STATUS}" -eq 0 ]
+check "v7-beta is a child of HEAD" [ "$(git -C "${WORK}/g" rev-parse "v7-beta^{commit}^")" = "${before}" ]
+git -C "${WORK}/g" show "v7-beta:.github/workflows/a.yml" > "${WORK}/tagged"
+check "v7-beta rewrites pipelines refs to @v7-beta" sh -c '[ "$(grep -c "br4zz4/pipelines/[^ ]*@v7-beta\$" "$1")" = 2 ]' _ "${WORK}/tagged"
+check "v7-beta leaves setup-ward at @v1" grep -q 'br4zz4/setup-ward@v1$' "${WORK}/tagged"
 
 echo
 echo "passed=${PASSED} failed=${FAILED}"

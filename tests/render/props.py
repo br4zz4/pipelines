@@ -135,10 +135,10 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
         return [step.get("name") for step in job.get("steps", [])]
 
     expected_ids = {
-        "pr.yml": ["conform", "detect"] + [f"{m}-{part}" for m in names for part in ("changes", "code", "infra")] + ["gate"],
-        "main.yml": ["conform", "detect"] + [f"warm-{m}" for m in warm_names] + ["split", "check-main"],
-        "build.yml": ["conform", "target", "build"],
-        "deploy.yml": ["conform", "release-start", "deploy"],
+        "pr.yml": ["prepare"] + [f"module-{m}" for m in names] + ["check"],
+        "main.yml": ["split"] + [f"warm-{m}" for m in warm_names],
+        "build.yml": ["build"],
+        "deploy.yml": ["deploy"],
     }
     for name in expected_ids:
         ids = list(job_map(name).keys())
@@ -146,97 +146,76 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
             fail(f"{name}: jobs {ids} != {expected_ids[name]}")
         for job_id in ids:
             if job_id in modules and name != "deploy.yml":
-                fail(f"{name}: job named after module {job_id}")
+                fail(f"{name}: job id is the bare module {job_id}")
 
-    for name in ("pr.yml",):
-        for job_id, job in job_map(name).items():
-            for lane, workflow in (("code", "code.yml"), ("infra", "infra.yml")):
-                if not job_id.endswith(f"-{lane}"):
-                    continue
-                module = job_id[: -len(lane) - 1]
-                if job.get("name") != f"{module} / {lane}":
-                    fail(f"{name}: job {job_id} name is {job.get('name')}")
-                if job.get("uses") != f"br4zz4/pipelines/.github/workflows/{workflow}@v5":
-                    fail(f"{name}: job {job_id} uses {job.get('uses')}")
-                if name == "pr.yml":
-                    expected_if = f"${{{{ needs.{module}-changes.outputs.{lane} == 'true' }}}}"
-                else:
-                    expected_if = f"${{{{ needs.{module}-reuse.outputs.{lane} == 'true' }}}}"
-                if job.get("if") != expected_if:
-                    fail(f"{name}: job {job_id} if {job.get('if')!r}")
-                raw_needs = job.get("needs")
-                source = f"{module}-changes" if name == "pr.yml" else f"{module}-reuse"
-                if lane == "code" and raw_needs != source:
-                    fail(f"{name}: job {job_id} needs {raw_needs!r} != {source!r}")
-                if lane == "infra" and raw_needs != [source, "detect"]:
-                    fail(f"{name}: job {job_id} needs {raw_needs!r} != {[source, 'detect']!r}")
-                with_ = job.get("with") or {}
-                if with_.get("module") != module:
-                    fail(f"{name}: job {job_id} module {with_.get('module')}")
-                if "vault" in with_:
-                    fail(f"{name}: job {job_id} has vault")
-                if lane == "code":
-                    if "code_dir" not in with_:
-                        fail(f"{name}: job {job_id} without code_dir")
-                    got = str(with_.get("services", "")).replace(" ", "")
-                    if got != ",".join(modules[module]):
-                        fail(f"{name}: job {job_id} services {got!r} != {','.join(modules[module])!r}")
-                elif "infra_dir" not in with_:
-                    fail(f"{name}: job {job_id} without infra_dir")
-                if "WARD_KEY" not in (job.get("secrets") or {}):
-                    fail(f"{name}: job {job_id} without WARD_KEY secret")
-                skips = ("lint", "audit", "test") if lane == "code" else ("validate", "plan")
-                for skip in skips:
-                    want = f"${{{{ needs.{module}-reuse.outputs.{skip} }}}}"
-                    got = with_.get(f"skip_{skip}")
-                    if name == "main.yml" and got != want:
-                        fail(f"{name}: job {job_id} skip_{skip} {got!r}")
-                    if name == "pr.yml" and got is not None:
-                        fail(f"{name}: job {job_id} has skip_{skip}")
-
+    pr_jobs = job_map("pr.yml")
     for module in names:
-        pr_jobs = job_map("pr.yml")
-        changes = pr_jobs.get(f"{module}-changes")
-        if changes is None:
-            fail(f"pr.yml: job {module}-changes missing")
-        else:
-            if changes.get("name") != f"{module} / changes":
-                fail(f"pr.yml: {module}-changes name {changes.get('name')!r}")
-            if changes.get("needs") != ["conform", "detect"]:
-                fail(f"pr.yml: {module}-changes needs {changes.get('needs')!r} != ['conform', 'detect']")
-            want_changes_if = f"${{{{ fromJSON(needs.detect.outputs.changes).{module}.any }}}}"
-            if changes.get("if") != want_changes_if:
-                fail(f"pr.yml: {module}-changes if {changes.get('if')!r}")
-            if "uses" in changes:
-                fail(f"pr.yml: {module}-changes has uses")
-            if set(changes.get("outputs") or {}) != {"code", "infra"}:
-                fail(f"pr.yml: {module}-changes outputs {sorted(changes.get('outputs') or {})}")
-            for side in ("code", "infra"):
-                want_out = f"${{{{ fromJSON(needs.detect.outputs.changes).{module}.{side} }}}}"
-                got_out = (changes.get("outputs") or {}).get(side)
-                if got_out != want_out:
-                    fail(f"pr.yml: {module}-changes output {side} {got_out!r}")
+        job = pr_jobs.get(f"module-{module}") or {}
+        where = f"pr.yml: module-{module}"
+        if job.get("name") != module:
+            fail(f"{where} name {job.get('name')!r}")
+        if job.get("needs") != "prepare":
+            fail(f"{where} needs {job.get('needs')!r}")
+        changed = f"fromJSON(needs.prepare.outputs.changes).{module}"
+        if job.get("if") != f"${{{{ {changed}.any }}}}":
+            fail(f"{where} if {job.get('if')!r}")
+        if job.get("uses") != "br4zz4/pipelines/.github/workflows/checks.yml@v6":
+            fail(f"{where} uses {job.get('uses')!r}")
+        with_ = job.get("with") or {}
+        code_dir = modules_dir.get(module) or f"modules/{module}/code"
+        want = {"module": module, "code_dir": code_dir, "infra_dir": f"modules/{module}/infra", "services": ",".join(modules[module])}
+        for side in ("code", "infra"):
+            want[side] = f"${{{{ {changed}.{side} && 'true' || 'false' }}}}"
+        if module in timeouts:
+            want["timeout_minutes"] = timeouts[module]
+        if with_ != want:
+            fail(f"{where} with {with_!r} != {want!r}")
+        if set(job.get("secrets") or {}) != {"WARD_KEY"}:
+            fail(f"{where} secrets {job.get('secrets')!r}")
 
-    for name in ("pr.yml", "main.yml"):
-        if need_set(job_map(name)["detect"]):
-            fail(f"{name}: detect has needs {sorted(need_set(job_map(name)['detect']))}")
-    if need_set(job_map("deploy.yml")["release-start"]):
-        fail(f"deploy.yml: release-start has needs {sorted(need_set(job_map('deploy.yml')['release-start']))}")
+    prepare = pr_jobs.get("prepare") or {}
+    if need_set(prepare):
+        fail("pr.yml: prepare has needs")
+    if step_names(prepare) != ["checkout", "conform", "detect"]:
+        fail(f"pr.yml: prepare steps {step_names(prepare)}")
+    else:
+        checkout_with = prepare["steps"][0].get("with")
+        if checkout_with != {"fetch-depth": 0, "fetch-tags": True, "persist-credentials": False}:
+            fail(f"pr.yml: prepare checkout {checkout_with!r}")
+        if (prepare["steps"][1].get("with") or {}) != {"mode": "check"}:
+            fail(f"pr.yml: conform with {prepare['steps'][1].get('with')!r}")
+    if prepare.get("outputs") != {"changes": "${{ steps.detect.outputs.changes }}"}:
+        fail(f"pr.yml: prepare outputs {prepare.get('outputs')!r}")
+    if prepare.get("timeout-minutes") != 5:
+        fail(f"pr.yml: prepare timeout {prepare.get('timeout-minutes')!r}")
+
+    check = pr_jobs.get("check") or {}
+    if check.get("name") != "check":
+        fail(f"pr.yml: check name {check.get('name')!r}")
+    if check.get("if") != "${{ !cancelled() }}":
+        fail(f"pr.yml: check if {check.get('if')!r}")
+    if check.get("needs") != [job_id for job_id in pr_jobs if job_id != "check"]:
+        fail(f"pr.yml: check needs {check.get('needs')!r}")
+    if check.get("permissions") != {}:
+        fail(f"pr.yml: check permissions {check.get('permissions')!r}")
+    if check.get("runs-on") != RUNNER or "uses" in check:
+        fail("pr.yml: check is not a plain job")
+    if step_names(check) != ["gate"] or check["steps"][0].get("uses") != "br4zz4/pipelines/actions/gate@v6":
+        fail(f"pr.yml: check steps {step_names(check)}")
+    elif (check["steps"][0].get("with") or {}).get("results") != "${{ toJSON(needs) }}":
+        fail("pr.yml: check results")
+
     deploy_job = job_map("deploy.yml")["deploy"]
-    if need_set(deploy_job) != {"conform", "release-start"}:
-        fail(f"deploy.yml: job deploy needs {sorted(need_set(deploy_job))} != ['conform', 'release-start']")
+    if need_set(deploy_job):
+        fail(f"deploy.yml: job deploy has needs {sorted(need_set(deploy_job))}")
     if "services" in (deploy_job.get("with") or {}):
         fail("deploy.yml: job deploy passes services")
     for job_id, job in job_map("deploy.yml").items():
         if job_id in modules:
             if job.get("name") != job_id:
                 fail(f"deploy.yml: job {job_id} name is {job.get('name')}")
-            if job.get("uses") != "br4zz4/pipelines/.github/workflows/deploy.yml@v5":
+            if job.get("uses") != "br4zz4/pipelines/.github/workflows/deploy.yml@v6":
                 fail(f"deploy.yml: job {job_id} uses {job.get('uses')}")
-    for name in ("main.yml", "deploy.yml"):
-        if "gate" in job_map(name):
-            fail(f"{name}: has gate job")
-
     pr = texts["pr.yml"]
     if not re.search(r"^on:\s*\n(\s+.*\n)*?\s+pull_request:?", pr, re.M):
         fail("pr.yml: not on pull_request")
@@ -251,25 +230,24 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
         fail("main.yml: has concurrency")
     main_jobs = job_map("main.yml")
     split = main_jobs["split"]
-    warm_needs = [f"warm-{m}" for m in warm_names]
-    if split.get("needs") != ["conform", "detect"] + warm_needs:
+    if need_set(split):
         fail(f"main.yml: split needs {split.get('needs')!r}")
-    want_split_if = "${{ !cancelled() && needs.conform.result == 'success' && needs.detect.result == 'success' }}"
-    if split.get("if") != want_split_if:
+    if "if" in split:
         fail(f"main.yml: split if {split.get('if')!r}")
-    if split.get("name") != "build / split":
-        fail(f"main.yml: split name {split.get('name')!r}")
+    if split.get("name") != "split" or split.get("timeout-minutes") != 10:
+        fail(f"main.yml: split name {split.get('name')!r} timeout {split.get('timeout-minutes')!r}")
     split_steps = split.get("steps", [])
-    if step_names(split) != ["checkout", "split"]:
-        fail(f"main.yml: split steps {step_names(split)}")
+    want_step_names = ["checkout", "conform", "detect", "split"] + [f"cache-{m}" for m in warm_names]
+    if step_names(split) != want_step_names:
+        fail(f"main.yml: split steps {step_names(split)} != {want_step_names}")
     else:
         checkout_with = split_steps[0].get("with") or {}
-        if checkout_with.get("fetch-depth") != 0 or checkout_with.get("fetch-tags") is not True:
+        if checkout_with != {"fetch-depth": 0, "fetch-tags": True, "persist-credentials": False}:
             fail(f"main.yml: split checkout {checkout_with!r}")
-        if split_steps[1].get("uses") != "br4zz4/pipelines/actions/split@v5":
-            fail(f"main.yml: split uses {split_steps[1].get('uses')!r}")
-        split_with = split_steps[1].get("with") or {}
-        if split_with.get("changes") != "${{ needs.detect.outputs.changes }}":
+        if split_steps[3].get("uses") != "br4zz4/pipelines/actions/split@v6":
+            fail(f"main.yml: split uses {split_steps[3].get('uses')!r}")
+        split_with = split_steps[3].get("with") or {}
+        if split_with.get("changes") != "${{ steps.detect.outputs.changes }}":
             fail(f"main.yml: split changes {split_with.get('changes')!r}")
         if split_with.get("token") != "${{ github.token }}":
             fail(f"main.yml: split token {split_with.get('token')!r}")
@@ -289,52 +267,27 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
         fail(f"main.yml: workflow permissions {main_doc.get('permissions')!r}")
     if "GH_PIPELINES_TOKEN" in texts["main.yml"] or "setup-ward" in texts["main.yml"]:
         fail("main.yml: still mentions GH_PIPELINES_TOKEN or setup-ward")
-
-    pr_conform = job_map("pr.yml")["conform"]
-    pr_steps = pr_conform.get("steps", [])
-    pr_checkout = next((s for s in pr_steps if str(s.get("uses", "")).startswith("actions/checkout")), {})
-    pr_conform_step = next((s for s in pr_steps if "/actions/conform@" in str(s.get("uses", ""))), {})
-    if (pr_checkout.get("with") or {}) != {"persist-credentials": False}:
-        fail(f"pr.yml: conform checkout with {pr_checkout.get('with')!r} != only persist-credentials false")
-    conform_with = pr_conform_step.get("with") or {}
-    if conform_with.get("mode") != "check":
-        fail(f"pr.yml: conform mode {conform_with.get('mode')!r} != 'check'")
-    if "key" in conform_with:
-        fail("pr.yml: conform passes key")
-    if "vault" in conform_with:
-        fail("pr.yml: conform has vault")
     if "head_ref" in texts["pr.yml"]:
         fail("pr.yml: still references github.head_ref")
 
-    if "warm" in main_jobs:
-        fail("main.yml: still has the single warm job")
-    detect = main_jobs["detect"]
-    detect_steps = detect.get("steps", [])
-    detect_outputs = detect.get("outputs") or {}
-    want_step_names = ["checkout", "detect"] + [f"cache-{m}" for m in warm_names]
-    if step_names(detect) != want_step_names:
-        fail(f"main.yml: detect steps {step_names(detect)} != {want_step_names}")
-    if set(detect_outputs) != {"changes"} | {f"warm_{m}" for m in warm_names}:
-        fail(f"main.yml: detect outputs {sorted(detect_outputs)}")
+    split_outputs = split.get("outputs") or {}
+    if set(split_outputs) != {f"warm_{m}" for m in warm_names}:
+        fail(f"main.yml: split outputs {sorted(split_outputs)}")
     for module in names:
-        dirs = {m: (modules_dir.get(m) or f"modules/{m}/code") for m in names}
-        code_dir = dirs[module]
-        cache_steps = [s for s in detect_steps if s.get("id") == f"cache-{module}"]
+        code_dir = modules_dir.get(module) or f"modules/{module}/code"
+        cache_steps = [s for s in split_steps if s.get("id") == f"cache-{module}"]
         if module in cache_local:
-            if cache_steps or f"warm_{module}" in detect_outputs or f"warm-{module}" in main_jobs:
+            if cache_steps or f"warm_{module}" in split_outputs or f"warm-{module}" in main_jobs:
                 fail(f"main.yml: module {module} with cache local has cache step, output or warm job")
-            for job_id, job in main_jobs.items():
-                if f"warm-{module}" in need_set(job):
-                    fail(f"main.yml: job {job_id} needs warm-{module}")
             continue
         if len(cache_steps) != 1:
-            fail(f"main.yml: detect has {len(cache_steps)} cache-{module} steps")
+            fail(f"main.yml: split has {len(cache_steps)} cache-{module} steps")
         else:
             cache_step = cache_steps[0]
-            if cache_step.get("name") != f"cache-{module}":
-                fail(f"main.yml: cache-{module} name {cache_step.get('name')!r}")
             if cache_step.get("uses") != "actions/cache/restore@v5":
                 fail(f"main.yml: cache-{module} uses {cache_step.get('uses')!r}")
+            if cache_step.get("continue-on-error") is not True:
+                fail(f"main.yml: cache-{module} may fail the split")
             cache_with = cache_step.get("with") or {}
             if cache_with.get("lookup-only") is not True:
                 fail(f"main.yml: cache-{module} lookup-only {cache_with.get('lookup-only')!r}")
@@ -351,64 +304,32 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
             f"${{{{ steps.cache-{module}.outputs.cache-hit != 'true' && "
             f"fromJSON(steps.detect.outputs.changes).{module}.code }}}}"
         )
-        if detect_outputs.get(f"warm_{module}") != want_output:
-            fail(f"main.yml: detect output warm_{module} {detect_outputs.get(f'warm_{module}')!r}")
+        if split_outputs.get(f"warm_{module}") != want_output:
+            fail(f"main.yml: split output warm_{module} {split_outputs.get(f'warm_{module}')!r}")
         warm = main_jobs.get(f"warm-{module}")
         if warm is None:
             fail(f"main.yml: job warm-{module} missing")
             continue
-        if warm.get("name") != f"warm / {module}":
+        if warm.get("name") != module:
             fail(f"main.yml: warm-{module} name {warm.get('name')!r}")
-        if warm.get("needs") != ["conform", "detect"]:
+        if warm.get("needs") != "split":
             fail(f"main.yml: warm-{module} needs {warm.get('needs')!r}")
-        if warm.get("if") != f"${{{{ needs.detect.outputs.warm_{module} == 'true' }}}}":
+        if warm.get("if") != f"${{{{ needs.split.outputs.warm_{module} == 'true' }}}}":
             fail(f"main.yml: warm-{module} if {warm.get('if')!r}")
-        if warm.get("uses") != "br4zz4/pipelines/.github/workflows/warm.yml@v5":
+        if warm.get("uses") != "br4zz4/pipelines/.github/workflows/warm.yml@v6":
             fail(f"main.yml: warm-{module} uses {warm.get('uses')!r}")
         if "strategy" in warm or "runs-on" in warm:
             fail(f"main.yml: warm-{module} is not a plain reusable call")
         warm_with = warm.get("with") or {}
-        if warm_with.get("module") != module:
-            fail(f"main.yml: warm-{module} module {warm_with.get('module')!r}")
-        if warm_with.get("code_dir") != code_dir:
-            fail(f"main.yml: warm-{module} code_dir {warm_with.get('code_dir')!r}")
-        if "vault" in warm_with:
-            fail(f"main.yml: warm-{module} has vault")
-        if "changes" in warm_with or "services" in warm_with:
-            fail(f"main.yml: warm-{module} carries changes or services")
+        if warm_with.get("module") != module or warm_with.get("code_dir") != code_dir:
+            fail(f"main.yml: warm-{module} with {warm_with!r}")
+        if "changes" in warm_with or "services" in warm_with or "vault" in warm_with:
+            fail(f"main.yml: warm-{module} carries changes, services or vault")
         want_timeout = timeouts.get(module)
-        if want_timeout is None and "timeout_minutes" in warm_with:
-            fail(f"main.yml: warm-{module} carries the default timeout_minutes")
-        if want_timeout is not None and warm_with.get("timeout_minutes") != want_timeout:
+        if warm_with.get("timeout_minutes") != want_timeout:
             fail(f"main.yml: warm-{module} timeout_minutes {warm_with.get('timeout_minutes')!r}")
         if "WARD_KEY" not in (warm.get("secrets") or {}):
             fail(f"main.yml: warm-{module} without WARD_KEY secret")
-    if "plan" in main_jobs:
-        fail("main.yml: has a plan job")
-
-    check_main = main_jobs.get("check-main")
-    if check_main is None:
-        fail("main.yml: job check-main missing")
-        check_main = {}
-    if check_main.get("name") != "check/main":
-        fail(f"main.yml: check-main name {check_main.get('name')!r}")
-    if check_main.get("if") != "${{ !cancelled() }}":
-        fail(f"main.yml: check-main if {check_main.get('if')!r}")
-    others = [job_id for job_id in main_jobs if job_id != "check-main"]
-    if check_main.get("needs") != others:
-        fail(f"main.yml: check-main needs {check_main.get('needs')!r} != {others!r}")
-    if "uses" in check_main:
-        fail("main.yml: check-main has uses")
-    if check_main.get("runs-on") != RUNNER:
-        fail(f"main.yml: check-main runs-on {check_main.get('runs-on')!r}")
-    gate_steps = check_main.get("steps", [])
-    if step_names(check_main) != ["gate"]:
-        fail(f"main.yml: check-main steps {step_names(check_main)}")
-    else:
-        if gate_steps[0].get("uses") != "br4zz4/pipelines/actions/gate@v5":
-            fail(f"main.yml: check-main uses {gate_steps[0].get('uses')!r}")
-        if (gate_steps[0].get("with") or {}).get("results") != "${{ toJSON(needs) }}":
-            fail(f"main.yml: check-main results {(gate_steps[0].get('with') or {}).get('results')!r}")
 
     build_doc = docs["build.yml"]
     build_text = texts["build.yml"]
@@ -420,47 +341,32 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
     perms = build_doc.get("permissions") or {}
     if perms.get("checks") != "read" or perms.get("pull-requests") != "read":
         fail(f"build.yml: permissions {perms!r}")
-    build_jobs = job_map("build.yml")
-    if need_set(build_jobs["target"]):
-        fail("build.yml: target has needs")
-    target_outputs = build_jobs["target"].get("outputs") or {}
-    if target_outputs.get("reuse") != "${{ steps.target.outputs.reuse }}":
-        fail(f"build.yml: target reuse output {target_outputs.get('reuse')!r}")
-    if target_outputs.get("base") != "${{ steps.target.outputs.base }}":
-        fail(f"build.yml: target base output {target_outputs.get('base')!r}")
-    build_job = build_jobs["build"]
-    build_on = triggers
-    if "workflow_dispatch" not in build_on:
+    build_job = job_map("build.yml")["build"]
+    if "workflow_dispatch" not in triggers:
         fail("build.yml: missing workflow_dispatch")
-    if (build_on.get("push") or {}).get("tags") != ["build/**"]:
-        fail(f"build.yml: push tags {(build_on.get('push') or {}).get('tags')!r}")
     if build_doc.get("permissions") != {"contents": "read", "id-token": "write", "checks": "read", "pull-requests": "read"}:
         fail(f"build.yml: workflow permissions {build_doc.get('permissions')!r}")
     want_build_permissions = {"contents": "write", "actions": "write", "id-token": "write", "checks": "read", "pull-requests": "read"}
     if build_job.get("permissions") != want_build_permissions:
         fail(f"build.yml: build job permissions {build_job.get('permissions')!r}")
-    if "GH_PIPELINES_TOKEN" in texts["build.yml"]:
+    if "GH_PIPELINES_TOKEN" in build_text:
         fail("build.yml: mentions GH_PIPELINES_TOKEN")
-    if build_job.get("needs") != ["conform", "target"]:
+    if need_set(build_job):
         fail(f"build.yml: build needs {build_job.get('needs')!r}")
     concurrency = build_job.get("concurrency") or {}
-    want_build_concurrency = {"group": "build-${{ needs.target.outputs.module }}"}
+    build_module = " || ".join([f"startsWith(github.ref_name, 'build/{m}.') && '{m}'" for m in names] + ["'unknown'"])
+    want_build_concurrency = {"group": f"build-${{{{ {build_module} }}}}"}
     want_build_concurrency.update({"cancel-in-progress": True} if "build" in cancel else {"cancel-in-progress": False, "queue": "max"})
     if concurrency != want_build_concurrency:
         fail(f"build.yml: build concurrency {concurrency!r} != {want_build_concurrency!r}")
-    if build_job.get("uses") != "br4zz4/pipelines/.github/workflows/build.yml@v5":
+    if build_job.get("uses") != "br4zz4/pipelines/.github/workflows/build.yml@v6":
         fail(f"build.yml: build uses {build_job.get('uses')!r}")
-    build_with = build_job.get("with") or {}
-    for key in ("module", "tag", "code_dir", "infra_dir", "services", "code", "infra", "reuse", "base"):
-        if build_with.get(key) != f"${{{{ needs.target.outputs.{key} }}}}":
-            fail(f"build.yml: build with {key} {build_with.get(key)!r}")
-    if "vault" in build_with:
-        fail("build.yml: build has vault")
-    if "WARD_KEY" not in (build_job.get("secrets") or {}):
+    if set(build_job.get("with") or {}) - {"runners"}:
+        fail(f"build.yml: build with {build_job.get('with')!r}")
+    if set(build_job.get("secrets") or {}) != {"WARD_KEY"}:
         fail("build.yml: build without WARD_KEY secret")
-    for module in names:
-        if module in build_text and module not in ("conform",):
-            fail(f"build.yml: embeds module name {module}")
+    if "modules/" in build_text or "services/events" in build_text:
+        fail("build.yml: embeds a directory")
 
     deploy = texts["deploy.yml"]
     if "workflow_dispatch" not in deploy:
@@ -471,56 +377,26 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
         fail("deploy.yml: missing run-name")
     deploy_doc = docs["deploy.yml"]
     dispatch = ((deploy_doc.get("on") if "on" in deploy_doc else deploy_doc.get(True)).get("workflow_dispatch") or {}).get("inputs") or {}
-    rollback_input = dispatch.get("rollback_to") or {}
-    if rollback_input.get("type") != "string" or rollback_input.get("default") != "":
-        fail(f"deploy.yml: rollback_to input {rollback_input!r}")
+    if "rollback_to" in dispatch:
+        fail("deploy.yml: still declares rollback_to")
     if (deploy_doc.get("permissions") or {}).get("actions") != "write":
         fail("deploy.yml: permissions without actions: write")
-    if not re.search(r"rollback · .* \(from ", deploy_doc.get("run-name", "")):
-        fail("deploy.yml: run-name without the rollback format")
-    start = job_map("deploy.yml")["release-start"]
-    if not {"code_dir", "infra_dir", "rollback_of"} <= set(start.get("outputs") or {}):
-        fail(f"deploy.yml: release-start outputs {sorted(start.get('outputs') or {})}")
-    releases_step = [s for s in start.get("steps", []) if s.get("id") == "releases"]
-    if not releases_step or (releases_step[0].get("with") or {}).get("rollback_to") != "${{ inputs.rollback_to }}":
-        fail("deploy.yml: releases step without rollback_to input")
-    for key in ("code_dir", "infra_dir", "rollback_of"):
-        if (deploy_job.get("with") or {}).get(key) != f"${{{{ needs.release-start.outputs.{key} }}}}":
-            fail(f"deploy.yml: deploy with {key} {(deploy_job.get('with') or {}).get(key)!r}")
+    if "rollback" in deploy:
+        fail("deploy.yml: still mentions rollback")
+    module = " || ".join([f"startsWith(github.ref_name, '{m}.') && '{m}'" for m in names] + ["'unknown'"])
+    environment = "github.event_name == 'push' && 'staging' || inputs.environment || 'staging'"
+    if (deploy_job.get("with") or {}).get("environment") != f"${{{{ {environment} }}}}":
+        fail(f"deploy.yml: deploy with environment {(deploy_job.get('with') or {}).get('environment')!r}")
+    for key in ("module", "tag", "code_dir", "infra_dir"):
+        if key in (deploy_job.get("with") or {}):
+            fail(f"deploy.yml: deploy passes {key}")
     deploy_concurrency = deploy_job.get("concurrency") or {}
-    want_deploy_concurrency = {"group": "deploy-${{ needs.release-start.outputs.module }}-${{ needs.release-start.outputs.environment }}"}
+    want_deploy_concurrency = {"group": f"deploy-${{{{ {module} }}}}-${{{{ {environment} }}}}"}
     want_deploy_concurrency.update({"cancel-in-progress": True} if "deploy" in cancel else {"cancel-in-progress": False, "queue": "max"})
     if deploy_concurrency != want_deploy_concurrency:
         fail(f"deploy.yml: deploy concurrency {deploy_concurrency!r} != {want_deploy_concurrency!r}")
     if "services/events" in deploy or "modules/" in deploy:
         fail("deploy.yml: embeds a directory")
-
-    gate = [block for job_id, block in jobs(pr) if job_id == "gate"]
-    parsed_pr = jobs(pr)
-    if not gate:
-        fail("pr.yml: missing gate job")
-    else:
-        block = gate[0]
-        if parsed_pr[-1][0] != "gate":
-            fail("pr.yml: gate is not the last job")
-        if scalar(block, "name") != "check/pr":
-            fail(f"pr.yml: gate name {scalar(block, 'name')}")
-        if scalar(block, "if") != "${{ !cancelled() }}":
-            fail(f"pr.yml: gate if {scalar(block, 'if')}")
-        lanes = {f"{m}-{part}" for m in names for part in ("changes", "code", "infra")}
-        if needs(block) != {"conform", "detect"} | lanes:
-            fail(f"pr.yml: gate needs {sorted(needs(block))}")
-        if scalar(block, "uses") is not None:
-            fail("pr.yml: gate has uses")
-        if scalar(block, "runs-on") != RUNNER:
-            fail(f"pr.yml: gate runs-on {scalar(block, 'runs-on')}")
-        joined = "\n".join(block)
-        if not re.search(r"^      - name: gate\s*$", joined, re.M):
-            fail("pr.yml: gate step name")
-        if "uses: br4zz4/pipelines/actions/gate@v5" not in joined:
-            fail("pr.yml: gate action")
-        if "results: ${{ toJSON(needs) }}" not in joined:
-            fail("pr.yml: gate results")
 
     return failures
 

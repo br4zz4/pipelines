@@ -102,7 +102,11 @@ def prove(sha, landed=None):
             reasons.append(f"PR #{number} tested other content ({', '.join(differing[:3])})")
             continue
         state = conclusions(head)
+        # A pull request from another repository, or a deleted one, is green without running plan.
+        foreign = (request["head"].get("repo") or {}).get("full_name") != REPOSITORY
         for step in steps:
+            if step == "plan" and foreign:
+                continue
             proved[step] = proved[step] or state.get(f"{prefix} / {step}") == "success"
         missing = [step for step in steps if not proved[step]]
         if missing:

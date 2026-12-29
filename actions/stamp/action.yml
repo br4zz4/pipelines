@@ -4,6 +4,9 @@ inputs:
   tag:
     description: Release tag, `<module>.YYYY-MM-DD.NNN`
     required: true
+  commit:
+    description: Commit the release tag is published on, 40 hex digits; a commit made by the build hook is never released
+    required: true
   build_tag:
     description: Build tag to delete from the remote once the release tag is published; empty keeps it
     required: false
@@ -35,6 +38,7 @@ runs:
       shell: bash
       env:
         TAG_INPUT: ${{ inputs.tag }}
+        COMMIT: ${{ inputs.commit }}
         BUILD_TAG: ${{ inputs.build_tag }}
         GH_TOKEN: ${{ inputs.token }}
         HEAL_BASE: ${{ inputs.base }}

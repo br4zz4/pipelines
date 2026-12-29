@@ -47,15 +47,34 @@ else
   fail "four-modules satisfies every generated-workflow property"
 fi
 
-echo "# build and deploy do not depend on the modules"
+echo "# build and deploy depend only on the module names"
 "${PY}" "${RENDER}" --root "${FIXTURES}/single-module" --out "${WORK}/single" >/dev/null 2>&1 || true
+mkdir -p "${WORK}/same-names/.github"
+printf '{"modules": {"core": {}, "engine": {}, "events": {}, "gateway": {}}}\n' > "${WORK}/same-names/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/same-names" --out "${WORK}/same-names-out" >/dev/null 2>&1 || true
 for f in build.yml deploy.yml; do
-  if cmp -s "${WORK}/four/${f}" "${WORK}/single/${f}"; then
-    pass "${f} is byte-identical across different module registries"
+  if cmp -s "${WORK}/four/${f}" "${WORK}/same-names-out/${f}"; then
+    pass "${f} is byte-identical between registries with the same module names"
   else
-    fail "${f} is byte-identical across different module registries"
+    fail "${f} is byte-identical between registries with the same module names"
   fi
 done
+mkdir -p "${WORK}/dots/.github"
+printf '{"modules": {"core_api": {}, "core": {}}}\n' > "${WORK}/dots/.github/modules.json"
+"${PY}" "${RENDER}" --root "${WORK}/dots" --out "${WORK}/dots-out" >/dev/null 2>&1 || true
+if "${PY}" -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import render
+project = render.load_project(sys.argv[2])
+text = render.module_expression(project)
+want = "startsWith(github.ref_name, \x27core.\x27) && \x27core\x27 || startsWith(github.ref_name, \x27core_api.\x27) && \x27core_api\x27 || \x27unknown\x27"
+build = render.module_expression(project, "build/")
+sys.exit(0 if text == want and "\x27build/core.\x27" in build else 1)' "${ROOT}/actions/conform" "${WORK}/dots"; then
+  pass "the module expression keeps core and core_api apart and ends in unknown"
+else
+  fail "the module expression keeps core and core_api apart and ends in unknown"
+fi
 if ! grep -q 'services/events' "${WORK}/four/deploy.yml" "${WORK}/four/build.yml"; then
   pass "custom code.dir never reaches build.yml and deploy.yml"
 else
@@ -66,7 +85,7 @@ if grep -q '^  warm-events:$' "${WORK}/four/main.yml" && grep -q '^      code_di
 else
   fail "custom code.dir reaches the warm job and the cache lookup of main.yml"
 fi
-if [ "$(grep -c 'uses: br4zz4/pipelines/.github/workflows/warm.yml@v5' "${WORK}/four/main.yml")" -eq 4 ] && ! grep -q '^  warm:$' "${WORK}/four/main.yml"; then
+if [ "$(grep -c 'uses: br4zz4/pipelines/.github/workflows/warm.yml@v6' "${WORK}/four/main.yml")" -eq 4 ] && ! grep -q '^  warm:$' "${WORK}/four/main.yml"; then
   pass "main.yml has one warm-<module> job per module and no single warm job"
 else
   fail "main.yml has one warm-<module> job per module and no single warm job"
@@ -81,10 +100,10 @@ if awk '/^  build:$/{b=1} b&&/cancel-in-progress:/{print $2; getline; print $0; 
 else
   fail "build.yml build job has cancel-in-progress: false and queue: max"
 fi
-if grep -q 'code_dir: ${{ needs.release-start.outputs.code_dir }}' "${WORK}/four/deploy.yml"; then
-  pass "deploy.yml gets code_dir from release-start"
+if ! grep -qE 'code_dir|infra_dir|module:' "${WORK}/four/deploy.yml"; then
+  pass "deploy.yml passes no module nor directory"
 else
-  fail "deploy.yml gets code_dir from release-start"
+  fail "deploy.yml passes no module nor directory"
 fi
 
 echo "# determinism"
@@ -249,17 +268,17 @@ if [ -s "${WORK}/beta-refs" ] && ! grep -v '@v1-beta$' "${WORK}/beta-refs" | gre
 else
   fail "--ref v1-beta rewrites every br4zz4/pipelines reference: $(sort -u "${WORK}/beta-refs" | tr '\n' ' ')"
 fi
-for part in actions/conform actions/detect actions/split actions/target actions/releases actions/gate .github/workflows/code.yml .github/workflows/infra.yml .github/workflows/build.yml .github/workflows/deploy.yml; do
+for part in actions/conform actions/detect actions/split actions/gate .github/workflows/checks.yml .github/workflows/build.yml .github/workflows/deploy.yml; do
   if grep -q "br4zz4/pipelines/${part}@v1-beta" "${WORK}/beta-refs"; then
     pass "--ref v1-beta reaches ${part}"
   else
     fail "--ref v1-beta reaches ${part}"
   fi
 done
-if [ -s "${WORK}/v4-refs" ] && ! grep -v '@v5$' "${WORK}/v4-refs" | grep -q . ; then
-  pass "default ref is v5"
+if [ -s "${WORK}/v4-refs" ] && ! grep -v '@v6$' "${WORK}/v4-refs" | grep -q . ; then
+  pass "default ref is v6"
 else
-  fail "default ref is v5"
+  fail "default ref is v6"
 fi
 if ! grep -rEq 'br4zz4/pipelines/[A-Za-z0-9_./-]*@v3' "${ROOT}/.github" "${ROOT}/actions"; then
   pass "no internal br4zz4/pipelines reference stays @v3"
@@ -272,7 +291,7 @@ else
   fail "rendered workflows reference no setup-ward"
 fi
 
-echo "# main: warm per module, split after warm, check/main"
+echo "# main: one split job, warm per module after it"
 CACHE_LOCAL="${FIXTURES}/cache-local"
 cl_status=0
 "${PY}" "${RENDER}" --root "${CACHE_LOCAL}" --out "${WORK}/cache-local" >/dev/null 2>"${WORK}/err-cache-local" || cl_status=$?
@@ -297,10 +316,10 @@ if props "${WORK}/cache-local" core: docs: events: --cache-local docs --code-dir
 else
   fail "cache-local satisfies every generated-workflow property"
 fi
-if [ -f "${WORK}/cache-local/pr.yml" ] && grep -q '^  docs-code:$' "${WORK}/cache-local/pr.yml"; then
-  pass "cache local leaves the module lanes in pr.yml"
+if [ -f "${WORK}/cache-local/pr.yml" ] && grep -q '^  module-docs:$' "${WORK}/cache-local/pr.yml"; then
+  pass "cache local leaves the module checks in pr.yml"
 else
-  fail "cache local leaves the module lanes in pr.yml"
+  fail "cache local leaves the module checks in pr.yml"
 fi
 if [ -s "${WORK}/err-cache-local" ]; then
   fail "cache-local renders without stderr"
@@ -361,7 +380,7 @@ else
   fail "--ref v1-beta rewrites every reference in promote.yml"
 fi
 if [ -f "${WORK}/promote/promote.yml" ] \
-  && grep -q 'group: promote-${{ needs.target.outputs.module }}-${{ needs.target.outputs.tag }}' "${WORK}/promote/promote.yml" \
+  && grep -q 'group: promote-${{ needs.prepare.outputs.module }}-${{ needs.prepare.outputs.tag }}' "${WORK}/promote/promote.yml" \
   && grep -q 'cancel-in-progress: false' "${WORK}/promote/promote.yml" \
   && grep -q '^  workflow_dispatch:$' "${WORK}/promote/promote.yml" \
   && grep -q '^run-name: promote · ${{ inputs.tag }}$' "${WORK}/promote/promote.yml" \
@@ -372,7 +391,7 @@ if [ -f "${WORK}/promote/promote.yml" ] \
 else
   fail "promote.yml is dispatch-only and keeps the per-release concurrency"
 fi
-if awk '/^  promote:$/{b=1} b&&/group:/{print; exit}' "${WORK}/promote/promote.yml" | grep -q 'needs.target.outputs.tag' \
+if awk '/^  promote:$/{b=1} b&&/group:/{print; exit}' "${WORK}/promote/promote.yml" | grep -q 'needs.prepare.outputs.tag' \
   && awk '/^  promote:$/{b=1} b&&/cancel-in-progress:/{print $2; exit}' "${WORK}/promote/promote.yml" | grep -qx false; then
   pass "promote.yml promote job groups by module and tag without cancelling"
 else
@@ -387,10 +406,10 @@ else
 fi
 
 if grep -q '^      infra_dir: ${{ steps.target.outputs.infra_dir }}$' "${WORK}/promote/promote.yml" \
-  && grep -q '^      infra_dir: ${{ needs.target.outputs.infra_dir }}$' "${WORK}/promote/promote.yml"; then
-  pass "promote.yml carries infra_dir from target to the promote job"
+  && grep -q '^      infra_dir: ${{ needs.prepare.outputs.infra_dir }}$' "${WORK}/promote/promote.yml"; then
+  pass "promote.yml carries infra_dir from prepare to the promote job"
 else
-  fail "promote.yml carries infra_dir from target to the promote job"
+  fail "promote.yml carries infra_dir from prepare to the promote job"
 fi
 
 echo "# max_per_day is 0 when promote has no limit"
@@ -700,73 +719,47 @@ else
   fail "workflows without the key never mention timeout_minutes"
 fi
 
-echo "# timeout_minutes: 10 reaches the code job and the build call"
+echo "# timeout_minutes: 10 reaches the module job"
 if [ -f "${WORK}/timeout-ok10-out/pr.yml" ] && "${PY}" -c '
-import sys
-lines = open(sys.argv[1]).read().split("\n")
-i = lines.index("  solo-code:")
-job = []
-for line in lines[i + 1:]:
-    if line.startswith("  ") and not line.startswith("   "):
-        break
-    job.append(line)
-s = [n for n, l in enumerate(job) if l.startswith("      services:")]
-t = [n for n, l in enumerate(job) if l == "      timeout_minutes: 10"]
-sys.exit(0 if s and len(t) == 1 and t[0] == s[0] + 1 else 1)' "${WORK}/timeout-ok10-out/pr.yml"; then
-  pass "pr.yml solo-code job gets '      timeout_minutes: 10' right after services:"
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+sys.exit(0 if jobs["module-solo"]["with"]["timeout_minutes"] == 10 else 1)' "${WORK}/timeout-ok10-out/pr.yml"; then
+  pass "pr.yml module-solo job gets timeout_minutes: 10"
 else
-  fail "pr.yml solo-code job gets '      timeout_minutes: 10' right after services:"
+  fail "pr.yml module-solo job gets timeout_minutes: 10"
 fi
-if [ -f "${WORK}/timeout-ok10-out/main.yml" ] && ! grep -q 'timeout_minutes' "${WORK}/timeout-ok10-out/deploy.yml"; then
-  pass "deploy.yml carries no timeout_minutes"
+if [ -f "${WORK}/timeout-ok10-out/main.yml" ] && ! grep -q 'timeout_minutes' "${WORK}/timeout-ok10-out/deploy.yml" "${WORK}/timeout-ok10-out/build.yml"; then
+  pass "deploy.yml and build.yml carry no timeout_minutes"
 else
-  fail "deploy.yml carries no timeout_minutes"
+  fail "deploy.yml and build.yml carry no timeout_minutes"
 fi
 if [ -f "${WORK}/timeout-ok10-out/main.yml" ] && [ "$(grep -c 'timeout_minutes' "${WORK}/timeout-ok10-out/main.yml")" -eq 1 ] && grep -q '^      timeout_minutes: 10$' "${WORK}/timeout-ok10-out/main.yml"; then
   pass "main.yml warm job carries the module timeout_minutes: 10"
 else
   fail "main.yml warm job carries the module timeout_minutes: 10"
 fi
-if [ -f "${WORK}/timeout-ok10-out/build.yml" ] && "${PY}" -c '
-import sys
-lines = open(sys.argv[1]).read().split("\n")
-want = "      timeout_minutes: ${{ fromJSON('"'"'{\"solo\":10}'"'"')[needs.target.outputs.module] || 5 }}"
-r = [n for n, l in enumerate(lines) if l.startswith("      base:") and "needs.target" in l]
-sys.exit(0 if r and lines[r[0] + 1] == want and lines.count(want) == 1 else 1)' "${WORK}/timeout-ok10-out/build.yml"; then
-  pass "build.yml passes the timeout map right after base:"
-else
-  fail "build.yml passes the timeout map right after base:"
-fi
 
-echo "# timeout_minutes: the build map lists only modules other than 5, sorted"
+echo "# timeout_minutes: pr.yml carries it only where declared"
 d="${WORK}/timeout-map"
 mkdir -p "${d}/.github"
 printf '{"shared": [".github/"], "modules": {"zeta": {"code": {"timeout_minutes": 7}}, "alpha": {"code": {"timeout_minutes": 30}}, "mid": {"code": {"timeout_minutes": 5}}, "plain": {}}}\n' > "${d}/.github/modules.json"
-status=0
-"${PY}" "${RENDER}" --root "${d}" --out "${WORK}/timeout-map-out" >/dev/null 2>&1 || status=$?
-want="      timeout_minutes: \${{ fromJSON('{\"alpha\":30,\"zeta\":7}')[needs.target.outputs.module] || 5 }}"
-if [ "${status}" -eq 0 ] && grep -qxF -- "${want}" "${WORK}/timeout-map-out/build.yml"; then
-  pass "build.yml map has only alpha and zeta, in alphabetical order"
-else
-  fail "build.yml map has only alpha and zeta, in alphabetical order (status=${status})"
-fi
+"${PY}" "${RENDER}" --root "${d}" --out "${WORK}/timeout-map-out" >/dev/null 2>&1 || true
 if grep -c 'timeout_minutes' "${WORK}/timeout-map-out/pr.yml" | grep -qx 2; then
   pass "pr.yml sets timeout_minutes only on the two modules that declare other than 5"
 else
   fail "pr.yml sets timeout_minutes only on the two modules that declare other than 5"
 fi
 
-echo "# timeout_minutes: the reusable build.yml takes it and forwards it"
+echo "# timeout_minutes: the reusable build.yml hands the registry value to checks.yml"
 if "${PY}" -c '
 import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-i = d[True]["workflow_call"]["inputs"]["timeout_minutes"]
-ok = i.get("type") == "number" and i.get("default") == 5 and not i.get("required")
-fwd = [j for j in d["jobs"].values() if str(j.get("uses", "")).endswith("/code.yml@v5") and (j.get("with") or {}).get("timeout_minutes") == "${{ inputs.timeout_minutes }}"]
-sys.exit(0 if ok and fwd else 1)' "${ROOT}/.github/workflows/build.yml"; then
-  pass "build.yml has input timeout_minutes (number, default 5) forwarded to code.yml"
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+got = jobs["checks"]["with"].get("timeout_minutes")
+ok = got == "${{ fromJSON(needs.prepare.outputs.timeout_minutes) }}"
+sys.exit(0 if ok and jobs["prepare"]["outputs"]["timeout_minutes"] == "${{ steps.target.outputs.timeout_minutes }}" else 1)' "${ROOT}/.github/workflows/build.yml"; then
+  pass "build.yml forwards the timeout_minutes of target to checks.yml"
 else
-  fail "build.yml has input timeout_minutes (number, default 5) forwarded to code.yml"
+  fail "build.yml forwards the timeout_minutes of target to checks.yml"
 fi
 
 echo "# runners: without the key nothing changes"
@@ -1010,12 +1003,12 @@ status=0
 "${PY}" "${RENDER}" --root "${RBJ}" --out "${WORK}/rbj" >/dev/null 2>"${WORK}/err-rbj" || status=$?
 check "runners-by-job renders the five workflows with exit 0" \
   sh -c '[ "$1" -eq 0 ] && [ "$(ls "$2" | tr "\n" " ")" = "build.yml deploy.yml main.yml pr.yml promote.yml " ]' sh "${status}" "${WORK}/rbj"
-check "conform, detect, changes, gate, split, target and release/start run in brazza-nano" \
+check "prepare, check and split run in brazza-nano" \
   rbj generated "${WORK}/rbj" "${RBJ}"
 check "every reusable call ends its with: in runners: '<json>' and passes no runner_ input" \
   rbj calls "${WORK}/rbj" "${RBJ}"
 check "the call carries the sorted compact json of the declared map" \
-  sh -c 'grep -qF "      runners: '"'"'{\"*\":\"brazza-nano\",\"audit\":\"brazza-small\",\"build\":\"brazza-large\",\"lint\":\"brazza-small\",\"test\":\"brazza-xlarge\"}'"'"'" "$1/pr.yml"' sh "${WORK}/rbj"
+  sh -c 'grep -qF "      runners: '"'"'{\"*\":\"brazza-nano\",\"audit\":\"brazza-small\",\"image\":\"brazza-large\",\"lint\":\"brazza-small\",\"test\":\"brazza-xlarge\"}'"'"'" "$1/pr.yml"' sh "${WORK}/rbj"
 check "no runner_ input is left in any generated workflow" \
   sh -c '! grep -rq "runner_" "$1"' sh "${WORK}/rbj"
 check "the reusables evaluate lint to brazza-small, audit to brazza-small, test to brazza-xlarge, the rest to brazza-nano" \
@@ -1026,8 +1019,8 @@ check "runners-by-job render is deterministic" sh -c '[ -f "$1/pr.yml" ] && diff
 check "runners survive --ref" \
   sh -c '[ -f "$1/build.yml" ] && grep -q "^      runners: " "$1/build.yml" && grep -q "workflows/build.yml@v1-beta" "$1/build.yml"' sh "${WORK}/rbj-beta"
 check "the declared map changes only runs-on and the runners line against the render without it" \
-  sh -c '[ -f "$1/pr.yml" ] && [ -f "$2/pr.yml" ] && for f in pr.yml main.yml build.yml deploy.yml promote.yml; do [ "$(grep -vE "^      runners: |^    runs-on: " "$1/$f" | cksum)" = "$(grep -vE "^    runs-on: " "$2/$f" | cksum)" ] || exit 1; done' sh "${WORK}/rbj" "${WORK}/norunners-promote"
-for f in code infra warm build deploy promote; do
+  sh -c '[ -f "$1/pr.yml" ] && [ -f "$2/pr.yml" ] && for f in pr.yml main.yml build.yml deploy.yml promote.yml; do [ "$(grep -vE "^      runners: |^    runs-on: |^    with:$" "$1/$f" | cksum)" = "$(grep -vE "^    runs-on: |^    with:$" "$2/$f" | cksum)" ] || exit 1; done' sh "${WORK}/rbj" "${WORK}/norunners-promote"
+for f in checks warm build deploy promote; do
   check "${f}.yml declares no runner_ input and one runners input" \
     sh -c '[ "$(grep -c "runner_" "$1")" -eq 0 ] && [ "$(grep -c "^      runners:$" "$1")" -eq 1 ]' sh "${WORKFLOWS}/${f}.yml"
 done
@@ -1041,16 +1034,16 @@ check "the reusables evaluate test to brazza-xlarge and every other job to ubunt
   rbj reusables "${WORKFLOWS}" "${ONLY}"
 
 echo "# runners by job: production uses the same keys"
-APPLY="${FIXTURES}/runners-by-job-apply"
+APPLY="${FIXTURES}/runners-by-job-ship"
 "${PY}" "${RENDER}" --root "${APPLY}" --out "${WORK}/rbj-apply" >/dev/null 2>&1 || true
 check "the deploy call carries the map" rbj calls "${WORK}/rbj-apply" "${APPLY}"
-check "apply evaluates to brazza-small in staging and in production, the rest to brazza-nano" \
+check "ship evaluates to brazza-small in staging and in production, the rest to brazza-nano" \
   rbj production "${WORKFLOWS}" "${APPLY}"
 check "deploy.yml has no runner_production and no environment term in runs-on" \
   sh -c '[ "$(grep -c "runner_production" "$1")" -eq 0 ] && [ "$(grep "runs-on:" "$1" | grep -c "inputs.environment")" -eq 0 ]' sh "${WORKFLOWS}/deploy.yml"
 
 echo "# runners by job: removed, unknown and invalid keys"
-ALLOWED="*, conform, detect, changes, gate, split, target, warm, reuse, lint, audit, test, validate, plan, build, release, preflight, apply, deployment, migrate, rollout, verify, record, notify, regression, e2e, promote"
+ALLOWED="*, prepare, lint, audit, test, plan, check, split, warm, image, ship, record, regression, e2e, promote"
 for key in small mid large nano production fallback; do
   status=0
   "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-removed-${key}" --out "${WORK}/inv-removed-${key}" >/dev/null 2>"${WORK}/err-removed-${key}" || status=$?
@@ -1069,6 +1062,27 @@ status=0
 "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-not-object" --out "${WORK}/inv-not-object" >/dev/null 2>"${WORK}/err-not-object" || status=$?
 check "runners that is not an object exits 2 and writes nothing" \
   sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: must be an object of job -> runner label" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-not-object" "${WORK}/inv-not-object"
+
+echo "# runners by job: a v5 key names its v6 key"
+SHIP_NOTE="; apply, deployment, migrate, rollout and verify run in one job, so its runner must reach everything they need"
+for pair in conform:prepare detect:prepare changes:prepare target:prepare reuse:prepare preflight:prepare gate:check validate:plan build:image release:image apply:ship deployment:ship migrate:ship rollout:ship verify:ship notify:record; do
+  key="${pair%%:*}"
+  new="${pair##*:}"
+  note=""
+  [ "${new}" = "ship" ] && note="${SHIP_NOTE}"
+  status=0
+  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/runners-replaced-${key}" --out "${WORK}/inv-replaced-${key}" >/dev/null 2>"${WORK}/err-replaced-${key}" || status=$?
+  check "replaced key ${key} exits 2 naming ${new} and writes nothing" \
+    sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "$3" ] && [ ! -e "$4/pr.yml" ]' sh "${status}" "${WORK}/err-replaced-${key}" "render: runners: '${key}' was replaced in v6: use '${new}' (allowed: ${ALLOWED})${note}" "${WORK}/inv-replaced-${key}"
+done
+
+echo "# modules may not be called like a job"
+for name in prepare check split; do
+  status=0
+  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/module-reserved-${name}" --out "${WORK}/inv-reserved-${name}" >/dev/null 2>"${WORK}/err-reserved-${name}" || status=$?
+  check "module ${name} exits 2 as reserved and writes nothing" \
+    sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "$3" ] && [ ! -e "$4/pr.yml" ]' sh "${status}" "${WORK}/err-reserved-${name}" "render: module '${name}' is reserved: it is the name of a job" "${WORK}/inv-reserved-${name}"
+done
 
 echo "# cancel: build, deploy and promote queue by default, cancel only when listed"
 conc() {

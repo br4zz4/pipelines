@@ -11,46 +11,8 @@ permissions:
   checks: read
   pull-requests: read
 jobs:
-  conform:
-    name: conform
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: conform
-        uses: br4zz4/pipelines/actions/conform@v5
-        with:
-          mode: check
-  target:
-    name: target
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      module: ${{ steps.target.outputs.module }}
-      tag: ${{ steps.target.outputs.tag }}
-      code_dir: ${{ steps.target.outputs.code_dir }}
-      infra_dir: ${{ steps.target.outputs.infra_dir }}
-      services: ${{ steps.target.outputs.services }}
-      code: ${{ steps.target.outputs.code }}
-      infra: ${{ steps.target.outputs.infra }}
-      reuse: ${{ steps.target.outputs.reuse }}
-      base: ${{ steps.target.outputs.base }}
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-          persist-credentials: false
-      - name: target
-        id: target
-        uses: br4zz4/pipelines/actions/target@v5
   build:
     name: build
-    needs: [ conform, target ]
     permissions:
       contents: write
       actions: write
@@ -58,19 +20,9 @@ jobs:
       checks: read
       pull-requests: read
     concurrency:
-      group: build-${{ needs.target.outputs.module }}
+      group: build-${{ startsWith(github.ref_name, 'build/core.') && 'core' || startsWith(github.ref_name, 'build/engine.') && 'engine' || startsWith(github.ref_name, 'build/events.') && 'events' || startsWith(github.ref_name, 'build/gateway.') && 'gateway' || 'unknown' }}
       cancel-in-progress: false
       queue: max
-    uses: br4zz4/pipelines/.github/workflows/build.yml@v5
-    with:
-      module: ${{ needs.target.outputs.module }}
-      tag: ${{ needs.target.outputs.tag }}
-      code_dir: ${{ needs.target.outputs.code_dir }}
-      infra_dir: ${{ needs.target.outputs.infra_dir }}
-      services: ${{ needs.target.outputs.services }}
-      code: ${{ needs.target.outputs.code }}
-      infra: ${{ needs.target.outputs.infra }}
-      reuse: ${{ needs.target.outputs.reuse }}
-      base: ${{ needs.target.outputs.base }}
+    uses: br4zz4/pipelines/.github/workflows/build.yml@v6
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}

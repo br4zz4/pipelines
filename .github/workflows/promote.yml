@@ -97,7 +97,7 @@ jobs:
           ref: ${{ inputs.tag }}
           persist-credentials: false
       - name: regression
-        uses: br4zz4/pipelines/actions/step@v5
+        uses: br4zz4/pipelines/actions/step@v6
         with:
           module: ${{ inputs.module }}
           side: code
@@ -126,7 +126,7 @@ jobs:
           ref: ${{ inputs.tag }}
           persist-credentials: false
       - name: e2e
-        uses: br4zz4/pipelines/actions/step@v5
+        uses: br4zz4/pipelines/actions/step@v6
         with:
           module: ${{ inputs.module }}
           side: code
@@ -157,7 +157,7 @@ jobs:
     steps:
       - name: promote
         id: promote
-        uses: br4zz4/pipelines/actions/promote@v5
+        uses: br4zz4/pipelines/actions/promote@v6
         with:
           command: decide
           tag: ${{ inputs.tag }}
@@ -171,7 +171,7 @@ jobs:
     name: notify
     needs: [ regression, e2e, promote ]
     if: ${{ always() }}
-    runs-on: ${{ fromJSON(inputs.runners).notify || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
+    runs-on: ${{ fromJSON(inputs.runners).record || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 5
     env:
       WARD_KEY: ${{ secrets.WARD_KEY }}
@@ -188,7 +188,7 @@ jobs:
           ref: ${{ inputs.tag }}
           persist-credentials: false
       - name: notify
-        uses: br4zz4/pipelines/actions/step@v5
+        uses: br4zz4/pipelines/actions/step@v6
         with:
           module: ${{ inputs.module }}
           side: infra

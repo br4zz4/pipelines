@@ -9,21 +9,8 @@ concurrency:
   group: pr-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  conform:
-    name: conform
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: conform
-        uses: br4zz4/pipelines/actions/conform@v5
-        with:
-          mode: check
-  detect:
-    name: detect
+  prepare:
+    name: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -35,157 +22,78 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      - name: conform
+        uses: br4zz4/pipelines/actions/conform@v6
+        with:
+          mode: check
       - name: detect
         id: detect
-        uses: br4zz4/pipelines/actions/detect@v5
-  core-changes:
-    name: core / changes
-    needs: [ conform, detect ]
-    if: ${{ fromJSON(needs.detect.outputs.changes).core.any }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      code: ${{ fromJSON(needs.detect.outputs.changes).core.code }}
-      infra: ${{ fromJSON(needs.detect.outputs.changes).core.infra }}
-    steps:
-      - name: changes
-        env:
-          CHANGES: ${{ toJSON(fromJSON(needs.detect.outputs.changes).core) }}
-        run: echo "core changes ${CHANGES}" >> "${GITHUB_STEP_SUMMARY}"
-  core-code:
-    name: core / code
-    needs: core-changes
-    if: ${{ needs.core-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
+        uses: br4zz4/pipelines/actions/detect@v6
+  module-core:
+    name: core
+    needs: prepare
+    if: ${{ fromJSON(needs.prepare.outputs.changes).core.any }}
+    uses: br4zz4/pipelines/.github/workflows/checks.yml@v6
     with:
       module: core
       code_dir: modules/core/code
-      services: postgres
-    secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
-  core-infra:
-    name: core / infra
-    needs: [ core-changes, detect ]
-    if: ${{ needs.core-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
-    with:
-      module: core
       infra_dir: modules/core/infra
+      services: postgres
+      code: ${{ fromJSON(needs.prepare.outputs.changes).core.code && 'true' || 'false' }}
+      infra: ${{ fromJSON(needs.prepare.outputs.changes).core.infra && 'true' || 'false' }}
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
-  engine-changes:
-    name: engine / changes
-    needs: [ conform, detect ]
-    if: ${{ fromJSON(needs.detect.outputs.changes).engine.any }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      code: ${{ fromJSON(needs.detect.outputs.changes).engine.code }}
-      infra: ${{ fromJSON(needs.detect.outputs.changes).engine.infra }}
-    steps:
-      - name: changes
-        env:
-          CHANGES: ${{ toJSON(fromJSON(needs.detect.outputs.changes).engine) }}
-        run: echo "engine changes ${CHANGES}" >> "${GITHUB_STEP_SUMMARY}"
-  engine-code:
-    name: engine / code
-    needs: engine-changes
-    if: ${{ needs.engine-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
+  module-engine:
+    name: engine
+    needs: prepare
+    if: ${{ fromJSON(needs.prepare.outputs.changes).engine.any }}
+    uses: br4zz4/pipelines/.github/workflows/checks.yml@v6
     with:
       module: engine
       code_dir: modules/engine/code
-      services: ''
-    secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
-  engine-infra:
-    name: engine / infra
-    needs: [ engine-changes, detect ]
-    if: ${{ needs.engine-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
-    with:
-      module: engine
       infra_dir: modules/engine/infra
+      services: ''
+      code: ${{ fromJSON(needs.prepare.outputs.changes).engine.code && 'true' || 'false' }}
+      infra: ${{ fromJSON(needs.prepare.outputs.changes).engine.infra && 'true' || 'false' }}
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
-  events-changes:
-    name: events / changes
-    needs: [ conform, detect ]
-    if: ${{ fromJSON(needs.detect.outputs.changes).events.any }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      code: ${{ fromJSON(needs.detect.outputs.changes).events.code }}
-      infra: ${{ fromJSON(needs.detect.outputs.changes).events.infra }}
-    steps:
-      - name: changes
-        env:
-          CHANGES: ${{ toJSON(fromJSON(needs.detect.outputs.changes).events) }}
-        run: echo "events changes ${CHANGES}" >> "${GITHUB_STEP_SUMMARY}"
-  events-code:
-    name: events / code
-    needs: events-changes
-    if: ${{ needs.events-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
+  module-events:
+    name: events
+    needs: prepare
+    if: ${{ fromJSON(needs.prepare.outputs.changes).events.any }}
+    uses: br4zz4/pipelines/.github/workflows/checks.yml@v6
     with:
       module: events
       code_dir: services/events
-      services: postgres,redis
-    secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
-  events-infra:
-    name: events / infra
-    needs: [ events-changes, detect ]
-    if: ${{ needs.events-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
-    with:
-      module: events
       infra_dir: modules/events/infra
+      services: postgres,redis
+      code: ${{ fromJSON(needs.prepare.outputs.changes).events.code && 'true' || 'false' }}
+      infra: ${{ fromJSON(needs.prepare.outputs.changes).events.infra && 'true' || 'false' }}
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
-  gateway-changes:
-    name: gateway / changes
-    needs: [ conform, detect ]
-    if: ${{ fromJSON(needs.detect.outputs.changes).gateway.any }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      code: ${{ fromJSON(needs.detect.outputs.changes).gateway.code }}
-      infra: ${{ fromJSON(needs.detect.outputs.changes).gateway.infra }}
-    steps:
-      - name: changes
-        env:
-          CHANGES: ${{ toJSON(fromJSON(needs.detect.outputs.changes).gateway) }}
-        run: echo "gateway changes ${CHANGES}" >> "${GITHUB_STEP_SUMMARY}"
-  gateway-code:
-    name: gateway / code
-    needs: gateway-changes
-    if: ${{ needs.gateway-changes.outputs.code == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/code.yml@v5
+  module-gateway:
+    name: gateway
+    needs: prepare
+    if: ${{ fromJSON(needs.prepare.outputs.changes).gateway.any }}
+    uses: br4zz4/pipelines/.github/workflows/checks.yml@v6
     with:
       module: gateway
       code_dir: modules/gateway/code
-      services: ''
-    secrets:
-      WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
-  gateway-infra:
-    name: gateway / infra
-    needs: [ gateway-changes, detect ]
-    if: ${{ needs.gateway-changes.outputs.infra == 'true' }}
-    uses: br4zz4/pipelines/.github/workflows/infra.yml@v5
-    with:
-      module: gateway
       infra_dir: modules/gateway/infra
+      services: ''
+      code: ${{ fromJSON(needs.prepare.outputs.changes).gateway.code && 'true' || 'false' }}
+      infra: ${{ fromJSON(needs.prepare.outputs.changes).gateway.infra && 'true' || 'false' }}
     secrets:
       WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}
-  gate:
-    name: check/pr
+  check:
+    name: check
     if: ${{ !cancelled() }}
-    needs: [ conform, detect, core-changes, core-code, core-infra, engine-changes, engine-code, engine-infra, events-changes, events-code, events-infra, gateway-changes, gateway-code, gateway-infra ]
+    needs: [ prepare, module-core, module-engine, module-events, module-gateway ]
+    permissions: {}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: gate
-        uses: br4zz4/pipelines/actions/gate@v5
+        uses: br4zz4/pipelines/actions/gate@v6
         with:
           results: ${{ toJSON(needs) }}

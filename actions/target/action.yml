@@ -29,6 +29,15 @@ outputs:
   reuse:
     description: 'true when the last release is the direct first-parent ancestor of the commit, so a pull request proof covers the whole range'
     value: ${{ steps.target.outputs.reuse }}
+  base:
+    description: Last release tag of the module, empty when there is none
+    value: ${{ steps.target.outputs.base }}
+  commit:
+    description: Commit of the build, the one the release tag is published on
+    value: ${{ steps.target.outputs.commit }}
+  timeout_minutes:
+    description: Minutes each check of the code side may run, from the registry
+    value: ${{ steps.target.outputs.timeout_minutes }}
 runs:
   using: composite
   steps:

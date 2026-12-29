@@ -1,0 +1,9 @@
+name: deploy
+on: workflow_dispatch
+jobs:
+  record:
+    name: record
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
