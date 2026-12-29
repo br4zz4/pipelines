@@ -11,6 +11,8 @@ Catches the failures that only show up at run time:
   - a shell script that is missing, not executable or fails `sh -n`
   - a platform-specific token inside the workflows or actions (examples are free)
   - an obsolete workflow, or the retired `infra-prepare` name, still in the tree
+  - the restricted key outside deploy.yml or without the production-only guard, or a
+    workflow that hands out every secret (toJSON(secrets), secrets[...], secrets: inherit)
 
 The workflow set is part of the contract: exactly pr, main, deploy and self.
 
@@ -206,6 +208,49 @@ def check_workflow(path):
 
 
 PRODUCTION_ENVIRONMENT = "${{inputs.environment=='production'&&'production'||'staging'}}"
+RESTRICTED_GUARD = re.compile(r"\$\{\{inputs\.environment=='production'&&secrets\.[A-Za-z_][A-Za-z0-9_]*_RESTRICTED\|\|''\}\}")
+RESTRICTED_FILE = "deploy.yml"
+
+
+def strings(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield str(key)
+            yield from strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from strings(value)
+    elif node is not None:
+        yield str(node)
+
+
+def unguarded_restricted(node):
+    """Values that read a restricted secret other than through the production-only expression."""
+    found = []
+    for text in strings(node):
+        if "_RESTRICTED" not in text or not re.search(r"\bsecrets\b", text):
+            continue
+        if not RESTRICTED_GUARD.fullmatch(re.sub(r"\s+", "", text)):
+            found.append(text)
+    return found
+
+
+def restricted_job_problems(where, job):
+    """The restricted secret reaches a job only as the production-only expression; a caller job
+    (`uses:`) may pass it through `secrets:`, where the called reusable applies the guard."""
+    scoped = {key: value for key, value in job.items() if key not in ("steps", "secrets")}
+    if not job.get("uses") and "secrets" in job:
+        scoped["secrets"] = job["secrets"]
+    problems = [
+        f"{where}: the restricted key is read without the `inputs.environment == 'production'` guard: {text}"
+        for text in unguarded_restricted(scoped)
+    ]
+    for step in job.get("steps") or []:
+        for text in unguarded_restricted(step):
+            problems.append(
+                f"{where}: step `{step.get('name')}` uses the restricted key without an `== 'production'` guard: {text}"
+            )
+    return problems
 
 
 HOSTED_PREFIXES = ("blacksmith-", "ubuntu-")
@@ -285,8 +330,8 @@ def standard_problems(path):
         problems.append(f"{origin}: GH_PIPELINES_TOKEN was removed in v4")
     jobs = node.get("jobs") or {}
     problems += contents_write_problems(origin, jobs)
-    if origin != "deploy.yml" and "_RESTRICTED" in text:
-        problems.append(f"{origin}: a restricted ward key is mentioned outside deploy.yml")
+    if origin != RESTRICTED_FILE and "_RESTRICTED" in text:
+        problems.append(f"{origin}: the restricted key is mentioned outside {RESTRICTED_FILE}")
     for job_id, job in jobs.items():
         where = f"{origin}#{job_id}"
         name = job.get("name")
@@ -314,14 +359,13 @@ def standard_problems(path):
             problems.append(f"{where}: job-level `environment:` is only allowed in the deploy.yml reusable, as the production-only expression")
         if "matrix" in (job.get("strategy") or {}):
             problems.append(f"{where}: `strategy.matrix` is not allowed")
+        problems += restricted_job_problems(where, job)
         for index, step in enumerate(job.get("steps") or [], 1):
             label = step.get("name")
             if not label:
                 problems.append(f"{where}: step {index} has no name")
             elif "${{" in str(label):
                 problems.append(f"{where}: step name `{label}` contains an expression")
-            if "_RESTRICTED" in json.dumps(step) and "'production'" not in json.dumps(step):
-                problems.append(f"{where}: step `{label}` uses the restricted key without an `== 'production'` guard")
     if origin == "pr.yml" and text.startswith(GENERATED_HEADER):
         problems += gate_problems(origin, jobs)
     if origin == "main.yml" and text.startswith(GENERATED_HEADER):
@@ -405,6 +449,24 @@ def check_obsolete_tokens():
                     fail(os.path.relpath(path, ROOT), f"retired name still referenced: {token}")
 
 
+SECRETS_DUMP = re.compile(r"toJSON\(\s*secrets\s*\)|\bsecrets\s*\[|secrets:\s*inherit", re.IGNORECASE)
+
+
+def check_secret_scope():
+    """Every workflow of the pipeline: the restricted key lives only in deploy.yml, and no
+    workflow hands its secrets out wholesale (dump, dynamic index or inherit)."""
+    for path in WORKFLOWS:
+        origin = os.path.relpath(path, ROOT)
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        name = os.path.basename(path)
+        if name.removesuffix(".yml") not in STANDARD_NAMES and name != RESTRICTED_FILE and "_RESTRICTED" in text:
+            fail(origin, f"the restricted key is mentioned outside {RESTRICTED_FILE}")
+        for number, line in enumerate(text.splitlines(), 1):
+            if SECRETS_DUMP.search(line):
+                fail(origin, f"line {number} hands out every secret: {line.strip()}")
+
+
 def check_removed_token():
     for path in WORKFLOWS + ACTIONS:
         with open(path, encoding="utf-8") as handle:
@@ -482,6 +544,7 @@ def main():
     check_platforms()
     check_obsolete_tokens()
     check_removed_token()
+    check_secret_scope()
     check_scripts()
     for directory in consumers:
         check_consumers(directory)

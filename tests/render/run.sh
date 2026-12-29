@@ -41,7 +41,7 @@ if "${PY}" "${RENDER}" --root "${FIXTURES}/four-modules" --out "${WORK}/four"; t
 else
   fail "four-modules renders with exit 0"
 fi
-if props "${WORK}/four" has_warranty core:postgres engine: events:postgres,redis gateway: --code-dir events=services/events ; then
+if props "${WORK}/four" core:postgres engine: events:postgres,redis gateway: --code-dir events=services/events ; then
   pass "four-modules satisfies every generated-workflow property"
 else
   fail "four-modules satisfies every generated-workflow property"
@@ -123,11 +123,11 @@ else
   fail "build.yml is dispatchable and only the build job writes contents"
 fi
 
-echo "# restricted key is passed only by the deploy caller"
-if grep -qF 'WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_HAS_WARRANTY_RESTRICTED }}' "${WORK}/four/deploy.yml" 2>/dev/null; then
-  pass "deploy.yml passes WARD_KEY_RESTRICTED with a restricted vault"
+echo "# secrets default: caller passes the default and restricted secret names"
+if grep -qF 'WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_RESTRICTED }}' "${WORK}/four/deploy.yml" 2>/dev/null; then
+  pass "deploy.yml passes WARD_KEY_RESTRICTED from secrets.WARD_KEY_RESTRICTED"
 else
-  fail "deploy.yml passes WARD_KEY_RESTRICTED with a restricted vault"
+  fail "deploy.yml passes WARD_KEY_RESTRICTED from secrets.WARD_KEY_RESTRICTED"
 fi
 if [ "$(grep -c '_RESTRICTED' "${WORK}/four/deploy.yml")" -eq 1 ]; then
   pass "deploy.yml mentions _RESTRICTED only in the secret pass-through line"
@@ -142,30 +142,100 @@ if ! grep -q '_RESTRICTED' "${WORK}/four/pr.yml" 2>/dev/null \
 else
   fail "_RESTRICTED never rendered outside deploy.yml"
 fi
-if ! grep -q 'production_key_secret' "${WORK}/four/deploy.yml"; then
-  pass "deploy.yml has no production_key_secret"
+if grep -qF 'WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}' "${WORK}/four/build.yml" "${WORK}/four/deploy.yml" "${WORK}/four/main.yml" "${WORK}/four/pr.yml" \
+  && ! grep -rq 'WARD_KEY_HAS_WARRANTY' "${WORK}/four"; then
+  pass "every WARD_KEY pass-through uses secrets.WARD_KEY_DEFAULT"
 else
-  fail "deploy.yml has no production_key_secret"
+  fail "every WARD_KEY pass-through uses secrets.WARD_KEY_DEFAULT"
+fi
+if ! grep -rqE '^ +vault:|WARD_KEY_[A-Z_]*_RESTRICTED|setup-ward' "${WORK}/four"; then
+  pass "no vault line, namespaced key or setup-ward in the generated files"
+else
+  fail "no vault line, namespaced key or setup-ward in the generated files"
 fi
 
-echo "# restricted vault is optional"
-if "${PY}" "${RENDER}" --root "${FIXTURES}/no-restricted" --out "${WORK}/norestr"; then
-  pass "no-restricted renders with exit 0"
+echo "# minimal project: no .ward, no secrets key"
+MIN="${WORK}/minimal-root"
+mkdir -p "${MIN}/.github"
+printf '{"modules": {"app": {}}}\n' > "${MIN}/.github/modules.json"
+status=0
+"${PY}" "${RENDER}" --root "${MIN}" --out "${WORK}/minimal" >/dev/null 2>"${WORK}/err-minimal" || status=$?
+if [ "${status}" -eq 0 ] && [ ! -e "${MIN}/.ward" ] && [ -f "${WORK}/minimal/deploy.yml" ]; then
+  pass "a project without .ward and without secrets renders with exit 0"
 else
-  fail "no-restricted renders with exit 0"
+  fail "a project without .ward and without secrets renders with exit 0 (status=${status}: $(head -n 1 "${WORK}/err-minimal"))"
 fi
-if [ -f "${WORK}/norestr/deploy.yml" ] \
-  && ! grep -q '_RESTRICTED' "${WORK}/norestr/pr.yml" "${WORK}/norestr/main.yml" "${WORK}/norestr/build.yml" "${WORK}/norestr/deploy.yml" \
-  && ! grep -q 'WARD_KEY_RESTRICTED' "${WORK}/norestr/deploy.yml"; then
-  pass "no _RESTRICTED in any generated file without a restricted vault"
+if grep -qF 'WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}' "${WORK}/minimal/build.yml" \
+  && grep -qF 'WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_RESTRICTED }}' "${WORK}/minimal/deploy.yml"; then
+  pass "minimal project passes WARD_KEY_DEFAULT and WARD_KEY_RESTRICTED"
 else
-  fail "no _RESTRICTED in any generated file without a restricted vault"
+  fail "minimal project passes WARD_KEY_DEFAULT and WARD_KEY_RESTRICTED"
 fi
-if grep -q 'has_warranty' "${WORK}/norestr/deploy.yml" && grep -q 'WARD_KEY_HAS_WARRANTY' "${WORK}/norestr/deploy.yml"; then
-  pass "no-restricted deploy.yml still carries the default key"
+if [ -f "${WORK}/minimal/pr.yml" ] && ! grep -rqiE 'brazza|shared|sentry|platform|tenant|vault|setup-ward' "${WORK}/minimal"; then
+  pass "minimal project output has no brazza, shared, sentry, platform, tenant, vault or setup-ward"
 else
-  fail "no-restricted deploy.yml still carries the default key"
+  fail "minimal project output has no brazza, shared, sentry, platform, tenant, vault or setup-ward: $(grep -rhoiE 'brazza|shared|sentry|platform|tenant|vault|setup-ward' "${WORK}/minimal" 2>/dev/null | sort -u | tr '\n' ' ')"
 fi
+
+echo "# render ignores .ward"
+IGN="${WORK}/ward-ignored-root"
+mkdir -p "${IGN}/.github" "${IGN}/.ward"
+printf '{"modules": {"app": {}}}\n' > "${IGN}/.github/modules.json"
+printf 'vaults:\n  - name: other::default\n    path: a\n  - name: other::restricted\n    path: b\n' > "${IGN}/.ward/config.yaml"
+status=0
+"${PY}" "${RENDER}" --root "${IGN}" --out "${WORK}/ward-ignored" >/dev/null 2>&1 || status=$?
+if [ "${status}" -eq 0 ] && ! grep -rqiE 'other|OTHER' "${WORK}/ward-ignored" && cmp -s "${WORK}/ward-ignored/deploy.yml" "${WORK}/minimal/deploy.yml"; then
+  pass ".ward/config.yaml does not influence the generated files"
+else
+  fail ".ward/config.yaml does not influence the generated files (status=${status})"
+fi
+
+echo "# secrets: custom names"
+sec_render() {
+  name="${1}"
+  json="${2}"
+  mkdir -p "${WORK}/${name}-root/.github"
+  printf '{"modules": {"app": {}}, "secrets": %s}\n' "${json}" > "${WORK}/${name}-root/.github/modules.json"
+  status=0
+  "${PY}" "${RENDER}" --root "${WORK}/${name}-root" --out "${WORK}/${name}" >/dev/null 2>"${WORK}/err-${name}" || status=$?
+}
+sec_render sec-both '{"default": "WARD_KEY_SQUADYCODE", "restricted": "WARD_KEY_SQUADYCODE_RESTRICTED"}'
+if [ "${status}" -eq 0 ] \
+  && grep -qF 'WARD_KEY: ${{ secrets.WARD_KEY_SQUADYCODE }}' "${WORK}/sec-both/build.yml" "${WORK}/sec-both/deploy.yml" "${WORK}/sec-both/main.yml" "${WORK}/sec-both/pr.yml" \
+  && grep -qF 'WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_SQUADYCODE_RESTRICTED }}' "${WORK}/sec-both/deploy.yml" \
+  && ! grep -rq 'WARD_KEY_DEFAULT' "${WORK}/sec-both"; then
+  pass "secrets with both keys renders the custom secret names everywhere"
+else
+  fail "secrets with both keys renders the custom secret names everywhere (status=${status})"
+fi
+sec_render sec-default '{"default": "WARD_KEY_SQUADYCODE"}'
+if [ "${status}" -eq 0 ] \
+  && grep -qF 'WARD_KEY: ${{ secrets.WARD_KEY_SQUADYCODE }}' "${WORK}/sec-default/deploy.yml" \
+  && grep -qF 'WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_RESTRICTED }}' "${WORK}/sec-default/deploy.yml"; then
+  pass "secrets with only default keeps WARD_KEY_RESTRICTED for the restricted one"
+else
+  fail "secrets with only default keeps WARD_KEY_RESTRICTED for the restricted one (status=${status})"
+fi
+sec_render sec-restricted '{"restricted": "PROD_KEY"}'
+if [ "${status}" -eq 0 ] \
+  && grep -qF 'WARD_KEY: ${{ secrets.WARD_KEY_DEFAULT }}' "${WORK}/sec-restricted/deploy.yml" \
+  && grep -qF 'WARD_KEY_RESTRICTED: ${{ secrets.PROD_KEY }}' "${WORK}/sec-restricted/deploy.yml"; then
+  pass "secrets with only restricted keeps WARD_KEY_DEFAULT for the default one"
+else
+  fail "secrets with only restricted keeps WARD_KEY_DEFAULT for the default one (status=${status})"
+fi
+
+echo "# secrets: invalid"
+n=0
+for literal in '{"default": "WARD KEY"}' '{"default": "1KEY"}' '{"restricted": ""}' '{"default": "A", "other": "B"}' '{"namespace": "x"}' '"WARD_KEY_X"' '["A"]' 'null' '{"default": 3}'; do
+  n=$(( n + 1 ))
+  sec_render "sec-invalid-${n}" "${literal}"
+  if [ "${status}" -eq 2 ] && head -n 1 "${WORK}/err-sec-invalid-${n}" | grep -q '^render: secrets:' && [ ! -e "${WORK}/sec-invalid-${n}/pr.yml" ]; then
+    pass "secrets ${literal} exits 2 with 'render: secrets:' and writes nothing"
+  else
+    fail "secrets ${literal} exits 2 with 'render: secrets:' and writes nothing (status=${status}: $(head -n 1 "${WORK}/err-sec-invalid-${n}"))"
+  fi
+done
 
 echo "# ref"
 refs() {
@@ -196,11 +266,10 @@ if ! grep -rEq 'br4zz4/pipelines/[A-Za-z0-9_./-]*@v3' "${ROOT}/.github" "${ROOT}
 else
   fail "no internal br4zz4/pipelines reference stays @v3: $(grep -rEho 'br4zz4/pipelines/[A-Za-z0-9_./-]*@v3' "${ROOT}/.github" "${ROOT}/actions" | sort -u | tr '\n' ' ')"
 fi
-if ! grep -rq 'br4zz4/setup-ward' "${WORK}/beta" "${WORK}/four" \
-  || ! grep -rho 'br4zz4/setup-ward@[A-Za-z0-9_.-]*' "${WORK}/beta" "${WORK}/four" | grep -v '@v1$' | grep -q . ; then
-  pass "rendered workflows reference no setup-ward; any reference stays @v1"
+if ! grep -rq 'setup-ward' "${WORK}/beta" "${WORK}/four"; then
+  pass "rendered workflows reference no setup-ward"
 else
-  fail "rendered workflows reference no setup-ward; any reference stays @v1"
+  fail "rendered workflows reference no setup-ward"
 fi
 
 echo "# main: warm per module, split after warm, check/main"
@@ -223,7 +292,7 @@ if [ -f "${WORK}/cache-local/main.yml" ] && ! grep -v 'paths-ignore' "${WORK}/ca
 else
   fail "a module with cache local has no cache step, warm job or needs entry"
 fi
-if props "${WORK}/cache-local" has_warranty core: docs: events: --cache-local docs --code-dir events=services/events; then
+if props "${WORK}/cache-local" core: docs: events: --cache-local docs --code-dir events=services/events; then
   pass "cache-local satisfies every generated-workflow property"
 else
   fail "cache-local satisfies every generated-workflow property"
@@ -247,23 +316,16 @@ else
 fi
 
 echo "# invalid inputs"
-for case in bad-module-name bad-service cache-not-local ward-two-defaults ward-no-default ward-many-defaults ward-two-namespaces; do
+for case in bad-module-name bad-service cache-not-local; do
   status=0
   "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
     >/dev/null 2>"${WORK}/err-${case}" || status=$?
-  if [ "${status}" -eq 2 ] && [ -s "${WORK}/err-${case}" ]; then
+  if [ "${status}" -eq 2 ] && [ -s "${WORK}/err-${case}" ] && ! grep -q "\.ward" "${WORK}/err-${case}"; then
     pass "invalid ${case} exits 2 with stderr"
   else
     fail "invalid ${case} exits 2 with stderr (status=${status})"
   fi
 done
-
-"${PY}" "${RENDER}" --root "${FIXTURES}/invalid/ward-many-defaults" --out "${WORK}/many" >/dev/null 2>"${WORK}/err-many" || true
-if grep -q 'has_warranty' "${WORK}/err-many" && grep -q 'other' "${WORK}/err-many"; then
-  pass "many defaults without pair names them on stderr"
-else
-  fail "many defaults without pair names them on stderr"
-fi
 
 echo "# promote: key writes promote.yml and the deploy force input"
 PROMOTE="${FIXTURES}/promote"
@@ -325,8 +387,7 @@ else
 fi
 
 echo "# max_per_day is 0 when promote has no limit"
-mkdir -p "${WORK}/nolimit/.github" "${WORK}/nolimit/.ward"
-cp "${PROMOTE}/.ward/config.yaml" "${WORK}/nolimit/.ward/config.yaml"
+mkdir -p "${WORK}/nolimit/.github"
 printf '{"modules": {"solo": {}}, "promote": {}}\n' > "${WORK}/nolimit/.github/modules.json"
 "${PY}" "${RENDER}" --root "${WORK}/nolimit" --out "${WORK}/nolimit-out" >/dev/null 2>&1 || true
 if [ -f "${WORK}/nolimit-out/promote.yml" ] && grep -q '^      max_per_day: 0$' "${WORK}/nolimit-out/promote.yml"; then
@@ -340,7 +401,6 @@ render_production() {
   name="${1}"
   value="${2}"
   mkdir -p "${WORK}/${name}/.github"
-  cp -R "${PROMOTE}/.ward" "${WORK}/${name}/.ward"
   printf '{"modules": {"core": {}}, "promote": {"max_per_day": 3%s}}\n' "${value}" > "${WORK}/${name}/.github/modules.json"
   "${PY}" "${RENDER}" --root "${WORK}/${name}" --out "${WORK}/${name}-out" >/dev/null 2>&1 || true
 }
@@ -369,7 +429,6 @@ for pair in 'sometimes:"sometimes"' 'number:1' 'empty:""' 'bool:true'; do
   name="prod-bad-${pair%%:*}"
   value="${pair#*:}"
   mkdir -p "${WORK}/${name}/.github"
-  cp -R "${PROMOTE}/.ward" "${WORK}/${name}/.ward"
   printf '{"modules": {"core": {}}, "promote": {"production": %s}}\n' "${value}" > "${WORK}/${name}/.github/modules.json"
   status=0
   "${PY}" "${RENDER}" --root "${WORK}/${name}" --out "${WORK}/${name}-out" >/dev/null 2>"${WORK}/err-${name}" || status=$?
@@ -381,7 +440,7 @@ for pair in 'sometimes:"sometimes"' 'number:1' 'empty:""' 'bool:true'; do
 done
 
 echo "# without the promote key nothing changes"
-for fx in four-modules single-module no-restricted; do
+for fx in four-modules single-module; do
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/nopromote-${fx}" >/dev/null 2>&1 || true
   if [ -f "${WORK}/nopromote-${fx}/deploy.yml" ] \
     && [ ! -e "${WORK}/nopromote-${fx}/promote.yml" ] \
@@ -405,7 +464,7 @@ for pair in four-modules:four single-module:single; do
     fail "${fx} renders the same bytes as before promote"
   fi
 done
-for fx in four-modules single-module no-restricted; do
+for fx in four-modules single-module; do
   snapshot="${HERE}/golden/${fx}.cksum"
   if [ -f "${WORK}/nopromote-${fx}/pr.yml" ] \
     && (cd "${WORK}/nopromote-${fx}" && cksum pr.yml main.yml build.yml deploy.yml) | cmp -s - "${snapshot}"; then
@@ -437,7 +496,6 @@ for case in object empty invalid; do
     invalid) value='{"project": "has_warranty", "bogus_key": true}' ;;
   esac
   mkdir -p "${WORK}/sentry-removed-${case}/.github"
-  cp -R "${FIXTURES}/single-module/.ward" "${WORK}/sentry-removed-${case}/.ward"
   printf '{"modules": {"solo": {}}, "sentry": %s}\n' "${value}" > "${WORK}/sentry-removed-${case}/.github/modules.json"
   status=0
   "${PY}" "${RENDER}" --root "${WORK}/sentry-removed-${case}" --out "${WORK}/sentry-removed-${case}-out" \
@@ -450,7 +508,7 @@ for case in object empty invalid; do
 done
 
 echo "# without the sentry key nothing changes"
-for fx in four-modules single-module no-restricted promote; do
+for fx in four-modules single-module promote; do
   python3 "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/nosentry-${fx}" >/dev/null 2>&1 || true
   if [ -f "${WORK}/nosentry-${fx}/deploy.yml" ] && ! grep -rqi 'sentry' "${WORK}/nosentry-${fx}"; then
     pass "${fx} renders no sentry input"
@@ -462,7 +520,6 @@ done
 echo "# autofix and fix keys were removed in v3"
 for key in autofix fix; do
   mkdir -p "${WORK}/removed-${key}/.github"
-  cp -R "${FIXTURES}/single-module/.ward" "${WORK}/removed-${key}/.ward"
   printf '{"modules": {"solo": {}}, "%s": {}}\n' "${key}" > "${WORK}/removed-${key}/.github/modules.json"
   status=0
   "${PY}" "${RENDER}" --root "${WORK}/removed-${key}" --out "${WORK}/removed-${key}-out" \
@@ -483,7 +540,6 @@ echo "# code.test_workers validation"
 mk_workers() {
   d="${WORK}/workers-${1}"
   mkdir -p "${d}/.github"
-  cp -R "${FIXTURES}/single-module/.ward" "${d}/.ward"
   printf '{"shared": [".github/"], "modules": {"solo": {"code": {"test_workers": %s}}}}\n' "${2}" > "${d}/.github/modules.json"
 }
 for pair in zero:0 negative:-1 string:'"4"' float:1.5 bool:true; do
@@ -525,7 +581,6 @@ echo "# code.packages validation"
 mk_packages() {
   d="${WORK}/packages-${1}"
   mkdir -p "${d}/.github"
-  cp -R "${FIXTURES}/single-module/.ward" "${d}/.ward"
   printf '{"shared": [".github/"], "modules": {"solo": {"code": {"packages": %s}}}}\n' "${2}" > "${d}/.github/modules.json"
 }
 for pair in 'not-object:"curl"' 'list:["curl"]' 'unknown-hook:{"deploy":["curl"]}' 'empty-list:{"lint":[]}' 'not-a-list:{"lint":"curl"}' 'uppercase:{"lint":["Curl"]}' 'bad-char:{"lint":["libpq_dev"]}' 'leading-dash:{"lint":["-y"]}' 'space:{"lint":["a b"]}' 'non-string:{"lint":[1]}'; do
@@ -567,7 +622,6 @@ echo "# cache_env validation"
 mk_cache_env() {
   d="${WORK}/cenv-${1}"
   mkdir -p "${d}/.github"
-  cp -R "${FIXTURES}/single-module/.ward" "${d}/.ward"
   printf '{"shared": [".github/"], "modules": {"solo": {"cache_env": %s}}}\n' "${2}" > "${d}/.github/modules.json"
 }
 for pair in 'not-object:"bundle"' 'list:["a"]' 'bad-name-dash:{"MY-VAR":"x"}' 'bad-name-digit:{"1VAR":"x"}' 'bad-name-empty:{"":"x"}' 'bad-name-space:{"A B":"x"}' 'absolute:{"MY_VAR":"/abs"}' 'dotdot:{"MY_VAR":"../x"}' 'dotdot-mid:{"MY_VAR":"a/../b"}' 'non-string:{"MY_VAR":1}' 'empty-subdir:{"MY_VAR":""}'; do
@@ -598,7 +652,6 @@ echo "# code.timeout_minutes"
 mk_timeout() {
   d="${WORK}/timeout-${1}"
   mkdir -p "${d}/.github"
-  cp -R "${FIXTURES}/single-module/.ward" "${d}/.ward"
   printf '{"shared": [".github/"], "modules": {"solo": {"code": {"timeout_minutes": %s}}}}\n' "${2}" > "${d}/.github/modules.json"
 }
 for pair in bool:true string:'"10"' decimal:2.5 zero:0 sixtyone:61 negative:-3 null:null; do
@@ -681,7 +734,6 @@ fi
 echo "# timeout_minutes: the build map lists only modules other than 5, sorted"
 d="${WORK}/timeout-map"
 mkdir -p "${d}/.github"
-cp -R "${FIXTURES}/single-module/.ward" "${d}/.ward"
 printf '{"shared": [".github/"], "modules": {"zeta": {"code": {"timeout_minutes": 7}}, "alpha": {"code": {"timeout_minutes": 30}}, "mid": {"code": {"timeout_minutes": 5}}, "plain": {}}}\n' > "${d}/.github/modules.json"
 status=0
 "${PY}" "${RENDER}" --root "${d}" --out "${WORK}/timeout-map-out" >/dev/null 2>&1 || status=$?
@@ -711,7 +763,7 @@ else
 fi
 
 echo "# runners: without the key nothing changes"
-for fx in four-modules single-module no-restricted promote; do
+for fx in four-modules single-module promote; do
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/norunners-${fx}" >/dev/null 2>&1 || true
   if [ -f "${WORK}/norunners-${fx}/pr.yml" ] && ! grep -rqE 'runner_|runners:' "${WORK}/norunners-${fx}"; then
     pass "${fx} renders no runner_ and no runners input"
@@ -728,7 +780,7 @@ if [ -f "${WORK}/norunners-promote/pr.yml" ]; then
     fi
   done
 fi
-for fx in four-modules single-module no-restricted; do
+for fx in four-modules single-module; do
   if [ -f "${WORK}/norunners-${fx}/pr.yml" ] \
     && (cd "${WORK}/norunners-${fx}" && cksum pr.yml main.yml build.yml deploy.yml) | cmp -s - "${HERE}/golden/${fx}.cksum"; then
     pass "${fx} without runners matches the golden checksums"
@@ -748,7 +800,6 @@ check() {
   fi
 }
 mkdir -p "${WORK}/agent-ignored/.github"
-cp -R "${FIXTURES}/single-module/.ward" "${WORK}/agent-ignored/.ward"
 "${PY}" - "${FIXTURES}/single-module/.github/modules.json" "${WORK}/agent-ignored/.github/modules.json" <<'PY'
 import json
 import sys
@@ -776,10 +827,8 @@ check "render.py has no agent-image code left" \
 
 echo "# environments: the default list changes nothing"
 mkdir -p "${WORK}/env-default/.github"
-cp -R "${FIXTURES}/promote/.ward" "${WORK}/env-default/.ward"
 printf '{"modules": {"core": {}, "gateway": {}}, "promote": {}, "environments": ["staging", "production"]}\n' > "${WORK}/env-default/.github/modules.json"
 mkdir -p "${WORK}/env-absent/.github"
-cp -R "${FIXTURES}/promote/.ward" "${WORK}/env-absent/.ward"
 printf '{"modules": {"core": {}, "gateway": {}}, "promote": {}}\n' > "${WORK}/env-absent/.github/modules.json"
 "${PY}" "${RENDER}" --root "${WORK}/env-default" --out "${WORK}/env-default-out" >/dev/null 2>&1 || true
 "${PY}" "${RENDER}" --root "${WORK}/env-absent" --out "${WORK}/env-absent-out" >/dev/null 2>&1 || true
@@ -811,7 +860,6 @@ check "prod-only render is deterministic" sh -c '[ -f "$1/pr.yml" ] && diff -r "
 check "prod-only keeps --ref" \
   sh -c '[ -f "$1/deploy.yml" ] && grep -q "workflows/deploy.yml@v1-beta" "$1/deploy.yml"' sh "${WORK}/prod-only-beta"
 mkdir -p "${WORK}/prod-only-base-root/.github"
-cp -R "${PRODONLY}/.ward" "${WORK}/prod-only-base-root/.ward"
 printf '{"shared": [".github/"], "modules": {"core": {}, "gateway": {}}}\n' > "${WORK}/prod-only-base-root/.github/modules.json"
 "${PY}" "${RENDER}" --root "${WORK}/prod-only-base-root" --out "${WORK}/prod-only-base" >/dev/null 2>&1 || true
 for f in pr.yml main.yml build.yml; do
@@ -841,7 +889,6 @@ echo "# promote.from and promote.to"
 mk_route() {
   d="${WORK}/route-${1}"
   mkdir -p "${d}/.github"
-  cp -R "${PROMOTE}/.ward" "${d}/.ward"
   printf '{"modules": {"core": {}}, "promote": %s%s}\n' "${2}" "${3:-}" > "${d}/.github/modules.json"
 }
 route_render() {
@@ -851,7 +898,6 @@ route_render() {
 
 d="${WORK}/route-explicit"
 mkdir -p "${d}/.github"
-cp -R "${PROMOTE}/.ward" "${d}/.ward"
 sed 's/"max_per_day": 10/"max_per_day": 10, "from": "staging", "to": "production"/' "${PROMOTE}/.github/modules.json" > "${d}/.github/modules.json"
 route_render explicit
 if [ "${route_status}" -eq 0 ] && cmp -s "${WORK}/route-explicit-out/promote.yml" "${PROMOTE}/expected/promote.yml"; then
@@ -889,7 +935,6 @@ done
 
 d="${WORK}/route-prod-only"
 mkdir -p "${d}/.github"
-cp -R "${PROMOTE}/.ward" "${d}/.ward"
 printf '{"modules": {"core": {}}, "environments": ["production"], "promote": {"from": "qa"}}\n' > "${d}/.github/modules.json"
 route_render prod-only
 check "environments [production] with promote keeps the old message before from/to" \
@@ -1039,7 +1084,7 @@ for case in cancel-build:build cancel-deploy-promote:deploy,promote; do
   fx="${case%%:*}"; list="${case##*:}"
   status=0
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/${fx}" >/dev/null 2>&1 || status=$?
-  if [ "${status}" -eq 0 ] && props "${WORK}/${fx}" has_warranty core:postgres engine: events:postgres,redis gateway: --code-dir events=services/events --cancel "${list}"; then
+  if [ "${status}" -eq 0 ] && props "${WORK}/${fx}" core:postgres engine: events:postgres,redis gateway: --code-dir events=services/events --cancel "${list}"; then
     pass "${fx} satisfies every property with cancel ${list}"
   else
     fail "${fx} satisfies every property with cancel ${list} (status=${status})"
@@ -1074,7 +1119,6 @@ mk_tenant() {
   dest="${2}"
   literal="${3}"
   mkdir -p "${dest}/.github"
-  cp -R "${src}/.ward" "${dest}/.ward"
   "${PY}" -I - "${src}/.github/modules.json" "${dest}/.github/modules.json" "${literal}" <<'PY'
 import json, sys
 registry = json.load(open(sys.argv[1]))
@@ -1095,7 +1139,7 @@ done
 echo "# tenant: no generated file carries it"
 check "without tenant no generated file mentions tenant" \
   sh -c '! grep -rq "tenant" "$1"' sh "${WORK}/four"
-for fx in four-modules no-restricted single-module; do
+for fx in four-modules single-module; do
   snapshot="${HERE}/golden/${fx}.cksum"
   "${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/notenant-${fx}" >/dev/null 2>&1 || true
   check "${fx} has no tenant line and matches the golden checksums" \
@@ -1105,7 +1149,7 @@ check "promote render has no tenant line" \
   sh -c '! grep -rq "tenant" "$1"' sh "${WORK}/norunners-promote"
 
 echo "# deploy without knowing the stack"
-for fx in four-modules no-restricted single-module; do
+for fx in four-modules single-module; do
   check "${fx} deploy.yml has no platform-deploy, brazza-deploy, registry.brazza.tech or platform output" \
     sh -c '! grep -qE "platform-deploy|platform-publish|brazza-deploy|registry\.brazza\.tech|outputs\.platform|inputs\.tenant" "$1/deploy.yml"' sh "${WORK}/notenant-${fx}"
   check "${fx} build.yml has no platform job, platform action or tenant input" \

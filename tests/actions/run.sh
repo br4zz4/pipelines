@@ -1312,13 +1312,8 @@ print("restricted_required=" + str(c["secrets"]["WARD_KEY_RESTRICTED"].get("requ
   check_lacks "deploy has no production_key_secret input" "${declared}" "production_key_secret"
   check_lacks "deploy workflow never mentions production_key_secret" "${DEPLOY_WORKFLOW}" "production_key_secret"
   check_lacks "deploy never indexes secrets dynamically" "${DEPLOY_WORKFLOW}" "secrets["
-  check_has "restricted preflight reads the caller secret" "${DEPLOY_WORKFLOW}" "RESTRICTED_KEY: \${{ secrets.WARD_KEY_RESTRICTED }}"
-  uses=$(grep -c "secrets.WARD_KEY_RESTRICTED" "${DEPLOY_WORKFLOW}")
-  guarded=$(grep "secrets.WARD_KEY_RESTRICTED" "${DEPLOY_WORKFLOW}" | grep -c "inputs.environment == 'production'")
-  if [ "${uses}" -ge 6 ]; then ok "deploy reads WARD_KEY_RESTRICTED in preflight and every job"; else ko "deploy reads WARD_KEY_RESTRICTED in preflight and every job: ${uses}"; fi
-  if [ "${guarded}" -eq $(( uses - 1 )) ]; then ok "every job use is guarded by the production environment, except preflight"; else ko "every job use is guarded by the production environment, except preflight: ${guarded}/${uses}"; fi
-  unguarded=$(grep "secrets.WARD_KEY_RESTRICTED" "${DEPLOY_WORKFLOW}" | grep -vc "inputs.environment == 'production'")
-  if [ "${unguarded}" -eq 1 ]; then ok "only the preflight reads the restricted key outside production"; else ko "only the preflight reads the restricted key outside production: unguarded=${unguarded}"; fi
+  check_lacks "production no longer demands a restricted key in preflight" "${DEPLOY_WORKFLOW}" "RESTRICTED_KEY"
+  check_lacks "deploy has no restricted vault step" "${DEPLOY_WORKFLOW}" "restricted vault"
   check_lacks "deploy knows no platform-deploy action" "${DEPLOY_WORKFLOW}" "platform-deploy"
   check_lacks "deploy knows no platform-publish action" "${DEPLOY_WORKFLOW}" "platform-publish"
   check_lacks "deploy knows no brazza-deploy runner" "${DEPLOY_WORKFLOW}" "brazza-deploy"
@@ -1345,9 +1340,11 @@ deploy_optional_job() {
   check_has "deploy ${job} step input" "${block}" "step: ${job}"
   check_has "deploy ${job} side infra" "${block}" "side: infra"
   check_has "deploy ${job} dir" "${block}" "dir: \${{ inputs.infra_dir }}"
-  check_has "deploy ${job} vault" "${block}" "vault: \${{ inputs.vault }}"
-  check_has "deploy ${job} key" "${block}" "key: \${{ secrets.WARD_KEY }}"
-  check_has "deploy ${job} restricted key" "${block}" "restricted-key: \${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}"
+  check_lacks "deploy ${job} has no vault" "${block}" "vault:"
+  check_lacks "deploy ${job} passes no key to the step" "${block}" "key:"
+  check_lacks "deploy ${job} passes no scopes to the step" "${block}" "scopes:"
+  check_has "deploy ${job} env WARD_KEY" "${block}" "WARD_KEY: \${{ secrets.WARD_KEY }}"
+  check_has "deploy ${job} env WARD_KEY_RESTRICTED only in production" "${block}" "WARD_KEY_RESTRICTED: \${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}"
   check_has "deploy ${job} tag" "${block}" "tag: \${{ inputs.tag }}"
 }
 
@@ -3070,7 +3067,6 @@ j = d["jobs"]
 e2e = [s for s in j["e2e"]["steps"] if "ward" in str(s.get("uses", "")) or "step" in str(s.get("uses", ""))]
 w = e2e[0]["with"] if e2e else {}
 print("e2e_env=" + str(w.get("environment")))
-print("e2e_scopes=" + str(w.get("scopes", "")).strip().replace(" ", "").replace("\n", ","))
 p = [s for s in j["promote"]["steps"] if str(s.get("uses", "")).endswith("actions/promote@v5")]
 print("promote_from=" + str((p[0].get("with") or {}).get("from") if p else "missing"))
 print("promote_to=" + str((p[0].get("with") or {}).get("to") if p else "missing"))
@@ -3083,7 +3079,6 @@ print("notify_env=" + str((n[0].get("with") or {}).get("environment") if n else 
   check_has "promote workflow input from is an optional string defaulting to staging" "${WORK}/promote-route" "from='staging':string:False"
   check_has "promote workflow input to is an optional string defaulting to production" "${WORK}/promote-route" "to='production':string:False"
   check_has "promote e2e uses the from environment" "${WORK}/promote-route" 'e2e_env=${{ inputs.from }}'
-  check_has "promote e2e scopes follow from" "${WORK}/promote-route" 'e2e_scopes=${{inputs.vault}}:secrets.ci.${{inputs.from}},${{inputs.vault}}:secrets.${{inputs.module}}.code.${{inputs.from}}'
   check_has "promote step receives from" "${WORK}/promote-route" 'promote_from=${{ inputs.from }}'
   check_has "promote step receives to" "${WORK}/promote-route" 'promote_to=${{ inputs.to }}'
   check_has "promote notify uses the from environment" "${WORK}/promote-route" 'notify_env=${{ inputs.from }}'
@@ -3614,6 +3609,132 @@ promote_workflow_from_to
 promote_workflow_has_no_fixed_staging_scopes
 promote_action_from_to
 
+WARD_SHAPE_PY='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+on = d.get("on", d.get(True))
+c = on["workflow_call"]
+sec = c.get("secrets") or {}
+print("inputs_vault=" + str("vault" in (c.get("inputs") or {})))
+print("secret_key_declared=" + str("WARD_KEY" in sec))
+print("secret_key_required=" + str((sec.get("WARD_KEY") or {}).get("required")))
+print("secret_restricted_declared=" + str("WARD_KEY_RESTRICTED" in sec))
+print("secret_restricted_required=" + str((sec.get("WARD_KEY_RESTRICTED") or {}).get("required")))
+for jid, j in d["jobs"].items():
+    if "steps" not in j:
+        continue
+    env = j.get("env") or {}
+    print("job=" + jid + " key=" + str(env.get("WARD_KEY")) + " restricted=" + str(env.get("WARD_KEY_RESTRICTED")))'
+
+RESTRICTED_EXPR="\${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}"
+
+workflow_ward_shape() {
+  name="${1}"
+  restricted="${2}"
+  # arrange
+  f="${ROOT}/.github/workflows/${name}.yml"
+  out="${WORK}/ward-shape-${name}"
+  # act
+  yaml_eval "${WARD_SHAPE_PY}" "${f}" > "${out}" || true
+  # assert
+  check_has "${name}.yml declares no vault input" "${out}" "inputs_vault=False"
+  check_has "${name}.yml still declares the optional WARD_KEY secret" "${out}" "secret_key_declared=True"
+  check_has "${name}.yml WARD_KEY secret is optional" "${out}" "secret_key_required=False"
+  check_lacks "${name}.yml has no setup-ward" "${f}" "setup-ward"
+  check_lacks "${name}.yml has no inputs.vault" "${f}" "inputs.vault"
+  jobs_seen="$(grep -c '^job=' "${out}" || true)"
+  if [ "${jobs_seen}" -gt 0 ]; then ok "${name}.yml has jobs with steps to inspect"; else ko "${name}.yml has jobs with steps to inspect"; fi
+  keyed="$(grep -c '^job=.* key=\${{ secrets.WARD_KEY }} ' "${out}" || true)"
+  if [ "${keyed}" -eq "${jobs_seen}" ]; then ok "${name}.yml exposes WARD_KEY as env in every job"; else ko "${name}.yml exposes WARD_KEY as env in every job: ${keyed}/${jobs_seen}"; fi
+  case "${restricted}" in
+    every)
+      check_has "${name}.yml declares the optional WARD_KEY_RESTRICTED secret" "${out}" "secret_restricted_required=False"
+      guarded="$(grep -cF "restricted=${RESTRICTED_EXPR}" "${out}" || true)"
+      if [ "${guarded}" -eq "${jobs_seen}" ]; then ok "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in every job"; else ko "${name}.yml exposes WARD_KEY_RESTRICTED only in production, in every job: ${guarded}/${jobs_seen}"; fi
+      ;;
+    none)
+      none="$(grep -c 'restricted=None$' "${out}" || true)"
+      if [ "${none}" -eq "${jobs_seen}" ]; then ok "${name}.yml has no WARD_KEY_RESTRICTED in any job"; else ko "${name}.yml has no WARD_KEY_RESTRICTED in any job: ${none}/${jobs_seen}"; fi
+      ;;
+    guarded)
+      bad="$(grep '^job=' "${out}" | grep -v 'restricted=None$' | grep -vcF "restricted=${RESTRICTED_EXPR}" || true)"
+      if [ "${bad}" -eq 0 ]; then ok "${name}.yml reads WARD_KEY_RESTRICTED only through the production guard"; else ko "${name}.yml reads WARD_KEY_RESTRICTED only through the production guard: ${bad} unguarded"; fi
+      ;;
+  esac
+}
+
+workflows_have_no_ward() {
+  workflow_ward_shape build none
+  workflow_ward_shape code none
+  workflow_ward_shape infra none
+  workflow_ward_shape warm none
+  workflow_ward_shape deploy every
+  workflow_ward_shape promote guarded
+  hits="$(grep -rnE 'setup-ward|br4zz4/ward|restricted-key|export-key|inputs\.vault|^ +vault:' "${ROOT}/.github/workflows" "${ROOT}/actions" 2>/dev/null | grep -v '/tests/' || true)"
+  if [ -z "${hits}" ]; then ok "no workflow or action mentions setup-ward, vault, restricted-key or export-key"; else ko "no workflow or action mentions setup-ward, vault, restricted-key or export-key: $(printf '%s' "${hits}" | head -5 | tr '\n' '|')"; fi
+}
+
+step_has_no_ward_inputs() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+print("inputs=" + " ".join(sorted(d["inputs"])))
+steps = d["runs"]["steps"]
+print("names=" + "|".join(str(s.get("name")) for s in steps))
+print("uses=" + " ".join(str(s.get("uses")) for s in steps))
+st = [s for s in steps if s.get("uses") == "./.github/actions/setup"]
+print("setup_with=" + (" ".join(k + "=" + str(v) for k, v in sorted((st[0].get("with") or {}).items())) if st else "missing"))'
+  # act
+  got="$(yaml_eval "${expr}" "${STEP_ACTION}")"
+  printf '%s\n' "${got}" > "${WORK}/step-ward"
+  inputs_line="$(grep '^inputs=' "${WORK}/step-ward" || true)"
+  # assert
+  for removed in vault key restricted-key scopes export-key; do
+    case " ${inputs_line#inputs=} " in *" ${removed} "*) ko "step action no longer declares input ${removed}";; *) ok "step action no longer declares input ${removed}";; esac
+  done
+  check_lacks "step action has no setup-ward" "${STEP_ACTION}" "setup-ward"
+  check_lacks "step action has no secrets step" "${WORK}/step-ward" "|secrets|"
+  check_has "step action passes dir, environment, module, side and step to setup" "${WORK}/step-ward" 'setup_with=dir=${{ inputs.dir }} environment=${{ inputs.environment }} module=${{ inputs.module }} side=${{ inputs.side }} step=${{ inputs.step }}'
+}
+
+step_order_is_setup_before_hook() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+names = [s.get("name") for s in d["runs"]["steps"]]
+want = ["local-cache", "missing", "toolchain", "cache", "packages", "setup", "workers", "cache-env"]
+got = [n for n in names if n in want]
+print("order=" + ",".join(got))
+print("setup_before_hook=" + str(names.index("setup") < names.index("hook")))
+print("first=" + str(names[0]))'
+  # act
+  got="$(yaml_eval "${expr}" "${STEP_ACTION}")"
+  # assert
+  case "${got}" in *"order=local-cache,missing,toolchain,cache,packages,setup,workers,cache-env"*) ok "step order is local-cache, missing, toolchain, cache, packages, setup";; *) ko "step order is local-cache, missing, toolchain, cache, packages, setup: '${got}'";; esac
+  case "${got}" in *"setup_before_hook=True"*) ok "the project setup runs before the hook";; *) ko "the project setup runs before the hook: '${got}'";; esac
+  case "${got}" in *"first=local-cache"*) ok "step action starts at local-cache, with no secrets step before it";; *) ko "step action starts at local-cache, with no secrets step before it: '${got}'";; esac
+}
+
+callers_pass_only_known_step_inputs() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+allowed = {"module", "side", "dir", "step", "environment", "tag", "previous-tag", "base-sha", "diff-only", "target-url"}
+bad = []
+for jid, j in d["jobs"].items():
+    for s in j.get("steps", []):
+        if str(s.get("uses", "")).startswith("br4zz4/pipelines/actions/step@"):
+            extra = sorted(set(s.get("with") or {}) - allowed)
+            if extra:
+                bad.append(jid + ":" + ",".join(extra))
+print("bad=" + ";".join(bad))'
+  for name in build code infra warm deploy promote; do
+    # act
+    got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/${name}.yml")"
+    # assert
+    if [ "${got}" = "bad=" ]; then ok "${name}.yml passes only known inputs to actions/step"; else ko "${name}.yml passes only known inputs to actions/step: '${got}'"; fi
+  done
+}
+
 generic_workflows_have_no_shared_or_sentry() {
   # arrange
   step_action="${ROOT}/actions/step/action.yml"
@@ -3629,6 +3750,10 @@ generic_workflows_have_no_shared_or_sentry() {
 }
 
 generic_workflows_have_no_shared_or_sentry
+workflows_have_no_ward
+step_has_no_ward_inputs
+step_order_is_setup_before_hook
+callers_pass_only_known_step_inputs
 
 echo "${PASSED} passed, ${FAILED} failed"
 [ "${FAILED}" -eq 0 ]

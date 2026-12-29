@@ -82,7 +82,7 @@ def steps(block):
     return items
 
 
-def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=None, cancel=()):
+def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, cancel=()):
     modules_dir = modules_dir or {}
     timeouts = timeouts or {}
     failures = []
@@ -92,7 +92,6 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
 
     names = sorted(modules)
     warm_names = [m for m in names if m not in cache_local]
-    upper = ns.upper()
     texts = {name: read(directory, name) for name in ("pr.yml", "main.yml", "build.yml", "deploy.yml")}
 
     for name, text in texts.items():
@@ -109,13 +108,18 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
             for item in steps(block):
                 if not any(re.match(r"^(      - |        )name:", line) for line in item):
                     fail(f"{name}: step without name in job {job_id}: {item[0].strip()}")
-        if f"WARD_KEY_{upper}" not in text:
-            fail(f"{name}: missing WARD_KEY_{upper}")
+        if "secrets.WARD_KEY_DEFAULT" not in text:
+            fail(f"{name}: missing secrets.WARD_KEY_DEFAULT")
+        for banned in ("setup-ward", "WARD_KEY_HAS_WARRANTY"):
+            if banned in text:
+                fail(f"{name}: mentions {banned}")
+        if re.search(r"^\s+vault:", text, re.M):
+            fail(f"{name}: contains a vault line")
         restricted_lines = [line.strip() for line in text.split("\n") if "_RESTRICTED" in line]
-        allowed = [f"WARD_KEY_RESTRICTED: ${{{{ secrets.WARD_KEY_{upper}_RESTRICTED }}}}"]
+        allowed = ["WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_RESTRICTED }}"]
         if name != "deploy.yml" and restricted_lines:
             fail(f"{name}: contains _RESTRICTED outside deploy.yml")
-        if name == "deploy.yml" and any(line not in allowed for line in restricted_lines):
+        if name == "deploy.yml" and restricted_lines != allowed:
             fail(f"{name}: _RESTRICTED only as the caller-passed WARD_KEY_RESTRICTED secret")
 
     docs = {name: yaml.safe_load(text) for name, text in texts.items()}
@@ -169,8 +173,8 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
                 with_ = job.get("with") or {}
                 if with_.get("module") != module:
                     fail(f"{name}: job {job_id} module {with_.get('module')}")
-                if "vault" not in with_:
-                    fail(f"{name}: job {job_id} without vault")
+                if "vault" in with_:
+                    fail(f"{name}: job {job_id} has vault")
                 if lane == "code":
                     if "code_dir" not in with_:
                         fail(f"{name}: job {job_id} without code_dir")
@@ -297,8 +301,8 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
         fail(f"pr.yml: conform mode {conform_with.get('mode')!r} != 'check'")
     if "key" in conform_with:
         fail("pr.yml: conform passes key")
-    if not conform_with.get("vault"):
-        fail("pr.yml: conform without vault")
+    if "vault" in conform_with:
+        fail("pr.yml: conform has vault")
     if "head_ref" in texts["pr.yml"]:
         fail("pr.yml: still references github.head_ref")
 
@@ -368,8 +372,8 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
             fail(f"main.yml: warm-{module} module {warm_with.get('module')!r}")
         if warm_with.get("code_dir") != code_dir:
             fail(f"main.yml: warm-{module} code_dir {warm_with.get('code_dir')!r}")
-        if "vault" not in warm_with:
-            fail(f"main.yml: warm-{module} without vault")
+        if "vault" in warm_with:
+            fail(f"main.yml: warm-{module} has vault")
         if "changes" in warm_with or "services" in warm_with:
             fail(f"main.yml: warm-{module} carries changes or services")
         want_timeout = timeouts.get(module)
@@ -450,8 +454,8 @@ def check(directory, ns, modules, cache_local=(), modules_dir=None, timeouts=Non
     for key in ("module", "tag", "code_dir", "infra_dir", "services", "code", "infra", "reuse", "base"):
         if build_with.get(key) != f"${{{{ needs.target.outputs.{key} }}}}":
             fail(f"build.yml: build with {key} {build_with.get(key)!r}")
-    if "vault" not in build_with:
-        fail("build.yml: build without vault")
+    if "vault" in build_with:
+        fail("build.yml: build has vault")
     if "WARD_KEY" not in (build_job.get("secrets") or {}):
         fail("build.yml: build without WARD_KEY secret")
     for module in names:
@@ -545,12 +549,12 @@ def main():
             else:
                 key, _, minutes = value.partition("=")
                 timeouts[key] = int(minutes)
-    directory, ns = args[0], args[1]
+    directory = args[0]
     modules = {}
-    for spec in args[2:]:
+    for spec in args[1:]:
         name, _, services = spec.partition(":")
         modules[name] = [s for s in services.split(",") if s]
-    failures = check(directory, ns, modules, cache_local, modules_dir, timeouts, cancel)
+    failures = check(directory, modules, cache_local, modules_dir, timeouts, cancel)
     for failure in failures:
         print(failure)
     sys.exit(1 if failures else 0)
