@@ -61,7 +61,14 @@ NODE20_ACTIONS = {
 }
 ACTION_USE = re.compile(r"uses:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)@v(\d+)")
 
+ALLOWED_VENDOR_ACTIONS = ("jdx/mise-action",)
+ALLOWED_HOSTS = ("github.com", "api.github.com")
+
 problems = []
+
+
+def neutrality(path):
+    return []
 
 
 def fail(origin, message):
