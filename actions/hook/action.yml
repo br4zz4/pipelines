@@ -15,7 +15,7 @@ inputs:
     default: ''
 outputs:
   url:
-    description: Environment URL written by the verify hook, passed to record and notify
+    description: Environment URL written by the verify hook, passed to record and the notify hook
     value: ${{ steps.run.outputs.url }}
   release_url:
     description: Release URL written by the verify hook, passed to record

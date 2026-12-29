@@ -22,6 +22,10 @@ on:
         description: Directory of the code side
         required: true
         type: string
+      infra_dir:
+        description: Directory of the infra side, where the notify hook lives
+        required: true
+        type: string
       services:
         description: Comma list of services the regression needs (postgres, redis)
         required: false
@@ -171,18 +175,24 @@ jobs:
     timeout-minutes: 5
     env:
       WARD_KEY: ${{ secrets.WARD_KEY }}
+      DEPLOY_RESULT: ${{ needs.promote.outputs.outcome == 'promoted' && 'success' || 'failure' }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RELEASE_URL: ${{ inputs.release_url }}
+      NOTIFY_KIND: promote
+      NOTIFY_STATUS: ${{ needs.promote.outputs.outcome != '' && needs.promote.outputs.outcome || 'failed' }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          ref: ${{ inputs.tag }}
           persist-credentials: false
       - name: notify
-        uses: br4zz4/pipelines/actions/notify@v5
+        uses: br4zz4/pipelines/actions/step@v5
         with:
-          environment: ${{ inputs.from }}
           module: ${{ inputs.module }}
+          side: infra
+          dir: ${{ inputs.infra_dir }}
+          step: notify
+          environment: ${{ inputs.from }}
           tag: ${{ inputs.tag }}
-          url: ${{ inputs.release_url }}
-          kind: promote
-          status: ${{ needs.promote.outputs.outcome != '' && needs.promote.outputs.outcome || 'failed' }}

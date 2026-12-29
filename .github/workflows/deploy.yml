@@ -343,11 +343,16 @@ jobs:
     env:
       WARD_KEY: ${{ secrets.WARD_KEY }}
       WARD_KEY_RESTRICTED: ${{ inputs.environment == 'production' && secrets.WARD_KEY_RESTRICTED || '' }}
+      DEPLOY_RESULT: ${{ needs.verify.result == 'success' && 'success' || 'failure' }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RELEASE_URL: ${{ needs.verify.outputs.release_url }}
+      NOTIFY_KIND: deploy
     steps:
       - name: checkout
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          ref: ${{ inputs.tag }}
       - name: outcome
         id: outcome
         env:
@@ -376,12 +381,17 @@ jobs:
               echo "detail=${ROLLBACK_DETAIL}" >> "${GITHUB_OUTPUT}"
             fi
           fi
+          {
+            echo "NOTIFY_STATUS=$(sed -n 's/^status=//p' "${GITHUB_OUTPUT}" | tail -n 1)"
+            echo "NOTIFY_DETAIL=$(sed -n 's/^detail=//p' "${GITHUB_OUTPUT}" | tail -n 1)"
+          } >> "${GITHUB_ENV}"
       - name: notify
-        uses: br4zz4/pipelines/actions/notify@v5
+        uses: br4zz4/pipelines/actions/step@v5
         with:
-          environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
+          side: infra
+          dir: ${{ inputs.infra_dir }}
+          step: notify
+          environment: ${{ inputs.environment }}
           tag: ${{ inputs.tag }}
-          url: ${{ needs.verify.outputs.url }}
-          status: ${{ steps.outcome.outputs.status }}
-          detail: ${{ steps.outcome.outputs.detail }}
+          previous-tag: ${{ needs.preflight.outputs.previous }}
