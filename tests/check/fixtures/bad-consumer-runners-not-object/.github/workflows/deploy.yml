@@ -24,7 +24,6 @@ jobs:
       tag: v1
       code_dir: modules/app/code
       infra_dir: modules/app/infra
-      rollback_of: ''
       runners: '["brazza-nano"]'
     secrets:
       WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_APP_RESTRICTED }}

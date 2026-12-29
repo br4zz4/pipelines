@@ -5,9 +5,8 @@
 #
 #   preflight ─► apply ─► deployment ∥ migrate ─► rollout ─► verify ─► record ─► notify
 #
-# `record` also dispatches this same workflow on the failed ref with `rollback_to`
-# when the release failed: the deploy then raises the last release recorded green,
-# through the same jobs.
+# A release older than the newest one recorded in the environment is deployed
+# without `apply`, and the run says so.
 name: deploy
 
 on:
@@ -38,11 +37,6 @@ on:
         description: Directory of the infra side
         required: true
         type: string
-      rollback_of:
-        description: Release this deploy rolls back from; set by `releases` when the dispatch carries rollback_to, empty for a plain deploy
-        required: false
-        type: string
-        default: ''
       staging_wait:
         description: Seconds to poll for the staging record before giving up (production only)
         required: false
@@ -102,6 +96,8 @@ jobs:
     outputs:
       apply: ${{ steps.apply.outputs.needed }}
       previous: ${{ steps.apply.outputs.previous }}
+      older: ${{ steps.apply.outputs.older }}
+      newest: ${{ steps.apply.outputs.newest }}
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -114,7 +110,6 @@ jobs:
         uses: br4zz4/pipelines/actions/requirements@v6
         with:
           tag: ${{ inputs.tag }}
-          strict: ${{ inputs.rollback_of == '' }}
       - name: staging record
         if: inputs.environment == 'production' && inputs.default_environment != 'production'
         uses: br4zz4/pipelines/actions/resolve@v6
@@ -126,26 +121,28 @@ jobs:
       - name: forced
         if: inputs.environment == 'production' && inputs.promote_enabled && !inputs.require_promoted
         run: echo "forced - promote skipped for ${{ inputs.tag }}" >> "${GITHUB_STEP_SUMMARY}"
-      - name: rollback target
-        if: inputs.rollback_of != ''
-        uses: br4zz4/pipelines/actions/resolve@v6
-        with:
-          environment: ${{ inputs.environment }}
-          module: ${{ inputs.module }}
-          tag: ${{ inputs.tag }}
       - name: apply needed
         id: apply
         uses: br4zz4/pipelines/actions/apply-needed@v6
         with:
-          force: ${{ inputs.rollback_of != '' }}
           environment: ${{ inputs.environment }}
           module: ${{ inputs.module }}
           tag: ${{ inputs.tag }}
+      - name: warning
+        if: steps.apply.outputs.older == 'true'
+        env:
+          TAG: ${{ inputs.tag }}
+          NEWEST: ${{ steps.apply.outputs.newest }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          message="${TAG} is older than ${NEWEST}, the newest release deployed to ${ENVIRONMENT}. The infrastructure stays as ${NEWEST} left it and the database is not reverted."
+          echo "::warning title=infra not applied::${message}"
+          echo "${message}" >> "${GITHUB_STEP_SUMMARY}"
   apply:
     name: apply
     environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
     needs: preflight
-    if: ${{ needs.preflight.outputs.apply == 'true' && inputs.rollback_of == '' }}
+    if: ${{ needs.preflight.outputs.apply == 'true' }}
     runs-on: ${{ fromJSON(inputs.runners).apply || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_steps }}
     env:
@@ -285,17 +282,13 @@ jobs:
   record:
     name: record
     needs: [ preflight, apply, deployment, migrate, rollout, verify ]
-    if: ${{ always() && needs.deployment.result != 'skipped' }}
+    if: ${{ always() && (needs.deployment.result != 'skipped' || needs.apply.result == 'failure' || needs.apply.result == 'cancelled') }}
     runs-on: ${{ fromJSON(inputs.runners).record || fromJSON(inputs.runners)['*'] || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
       deployments: write
       actions: write
-    outputs:
-      status: ${{ steps.rollback.outputs.status }}
-      target: ${{ steps.rollback.outputs.target }}
-      detail: ${{ steps.rollback.outputs.detail }}
     steps:
       - name: record
         uses: br4zz4/pipelines/actions/record@v6
@@ -306,18 +299,8 @@ jobs:
           state: ${{ needs.verify.result == 'success' && 'success' || 'failure' }}
           url: ${{ needs.verify.outputs.url }}
           release_url: ${{ needs.verify.outputs.release_url }}
-      - name: rollback
-        id: rollback
-        if: ${{ !cancelled() && inputs.rollback_of == '' && (needs.deployment.result == 'failure' || needs.migrate.result == 'failure' || needs.rollout.result == 'failure' || needs.verify.result == 'failure') }}
-        uses: br4zz4/pipelines/actions/rollback@v6
-        with:
-          environment: ${{ inputs.environment }}
-          module: ${{ inputs.module }}
-          tag: ${{ inputs.tag }}
-          previous: ${{ needs.preflight.outputs.previous }}
-          token: ${{ github.token }}
       - name: promote
-        if: ${{ inputs.environment == 'staging' && inputs.promote_enabled && inputs.rollback_of == '' && needs.verify.result == 'success' }}
+        if: ${{ inputs.environment == 'staging' && inputs.promote_enabled && needs.verify.result == 'success' && needs.preflight.outputs.older != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -352,33 +335,31 @@ jobs:
         id: outcome
         env:
           VERIFY: ${{ needs.verify.result }}
-          ROLLBACK_OF: ${{ inputs.rollback_of }}
           TAG: ${{ inputs.tag }}
-          ROLLBACK_DETAIL: ${{ needs.record.outputs.detail }}
-          ROLLBACK_STATUS: ${{ needs.record.outputs.status }}
-          ROLLBACK_EXPECTED: ${{ needs.deployment.result == 'failure' || needs.migrate.result == 'failure' || needs.rollout.result == 'failure' || needs.verify.result == 'failure' }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          PREVIOUS: ${{ needs.preflight.outputs.previous }}
+          OLDER: ${{ needs.preflight.outputs.older }}
+          NEWEST: ${{ needs.preflight.outputs.newest }}
         run: |
-          if [ "${VERIFY}" = "success" ]; then
-            if [ -n "${ROLLBACK_OF}" ]; then
-              echo "status=rolled back" >> "${GITHUB_OUTPUT}"
-              echo "detail=${TAG} after ${ROLLBACK_OF} failed" >> "${GITHUB_OUTPUT}"
-            else
-              echo "status=ok" >> "${GITHUB_OUTPUT}"
-              echo "detail=" >> "${GITHUB_OUTPUT}"
+          status=ok
+          detail=""
+          if [ "${VERIFY}" != "success" ]; then
+            status=failed
+            detail="no earlier green release"
+            if [ -n "${PREVIOUS}" ]; then
+              detail="last green release: ${PREVIOUS}"
             fi
-          else
-            echo "status=failed" >> "${GITHUB_OUTPUT}"
-            if [ -n "${ROLLBACK_OF}" ]; then
-              echo "detail=rollback of ${ROLLBACK_OF} failed" >> "${GITHUB_OUTPUT}"
-            elif [ "${ROLLBACK_EXPECTED}" = "true" ] && [ -z "${ROLLBACK_STATUS}" ]; then
-              echo "detail=rollback dispatch failed" >> "${GITHUB_OUTPUT}"
-            else
-              echo "detail=${ROLLBACK_DETAIL}" >> "${GITHUB_OUTPUT}"
+            if [ -n "${PREVIOUS}" ] && [ "${PREVIOUS}" != "${TAG}" ]; then
+              echo "To deploy the last green release: \`gh workflow run deploy.yml --ref ${PREVIOUS} -f environment=${ENVIRONMENT}\`" >> "${GITHUB_STEP_SUMMARY}"
             fi
+          elif [ "${OLDER}" = "true" ]; then
+            detail="infra not applied: older than ${NEWEST}"
           fi
+          echo "status=${status}" >> "${GITHUB_OUTPUT}"
+          echo "detail=${detail}" >> "${GITHUB_OUTPUT}"
           {
-            echo "NOTIFY_STATUS=$(sed -n 's/^status=//p' "${GITHUB_OUTPUT}" | tail -n 1)"
-            echo "NOTIFY_DETAIL=$(sed -n 's/^detail=//p' "${GITHUB_OUTPUT}" | tail -n 1)"
+            echo "NOTIFY_STATUS=${status}"
+            echo "NOTIFY_DETAIL=${detail}"
           } >> "${GITHUB_ENV}"
       - name: notify
         uses: br4zz4/pipelines/actions/step@v6

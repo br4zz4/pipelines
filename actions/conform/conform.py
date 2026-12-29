@@ -128,7 +128,7 @@ def check_hooks(root, directory, side, module, promote=False):
             problems.append(f"module {module}: {directory}/ci/{context}/{hook}.sh is missing ({context} hook)")
         for name in present:
             if name == "rollback.sh" and context == "deploy":
-                problems.append(f"module {module}: {directory}/ci/{context}/rollback.sh is retired in v2: a failed deploy dispatches a deploy of the previous release")
+                problems.append(f"module {module}: {directory}/ci/{context}/rollback.sh is not a hook: dispatch the deploy of an older release by hand")
             elif name[:-3] not in hooks:
                 problems.append(f"module {module}: {directory}/ci/{context}/{name} is outside the {context} vocabulary ({', '.join(hooks)})")
     return problems

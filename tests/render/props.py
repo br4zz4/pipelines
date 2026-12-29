@@ -471,20 +471,16 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
         fail("deploy.yml: missing run-name")
     deploy_doc = docs["deploy.yml"]
     dispatch = ((deploy_doc.get("on") if "on" in deploy_doc else deploy_doc.get(True)).get("workflow_dispatch") or {}).get("inputs") or {}
-    rollback_input = dispatch.get("rollback_to") or {}
-    if rollback_input.get("type") != "string" or rollback_input.get("default") != "":
-        fail(f"deploy.yml: rollback_to input {rollback_input!r}")
+    if "rollback_to" in dispatch:
+        fail("deploy.yml: still declares rollback_to")
     if (deploy_doc.get("permissions") or {}).get("actions") != "write":
         fail("deploy.yml: permissions without actions: write")
-    if not re.search(r"rollback · .* \(from ", deploy_doc.get("run-name", "")):
-        fail("deploy.yml: run-name without the rollback format")
+    if "rollback" in deploy:
+        fail("deploy.yml: still mentions rollback")
     start = job_map("deploy.yml")["release-start"]
-    if not {"code_dir", "infra_dir", "rollback_of"} <= set(start.get("outputs") or {}):
+    if not {"code_dir", "infra_dir"} <= set(start.get("outputs") or {}):
         fail(f"deploy.yml: release-start outputs {sorted(start.get('outputs') or {})}")
-    releases_step = [s for s in start.get("steps", []) if s.get("id") == "releases"]
-    if not releases_step or (releases_step[0].get("with") or {}).get("rollback_to") != "${{ inputs.rollback_to }}":
-        fail("deploy.yml: releases step without rollback_to input")
-    for key in ("code_dir", "infra_dir", "rollback_of"):
+    for key in ("code_dir", "infra_dir"):
         if (deploy_job.get("with") or {}).get(key) != f"${{{{ needs.release-start.outputs.{key} }}}}":
             fail(f"deploy.yml: deploy with {key} {(deploy_job.get('with') or {}).get(key)!r}")
     deploy_concurrency = deploy_job.get("concurrency") or {}

@@ -156,7 +156,7 @@ expect_violation "_RESTRICTED in main.yml is reported" "${CASE}" "restricted"
 echo "# d: missing hooks"
 new_case d1
 printf '#!/bin/sh\n' > "${CASE}/modules/core/infra/ci/deploy/rollback.sh"
-expect_violation "rollback.sh is retired in v2" "${CASE}" "rollback.sh is retired in v2: a failed deploy dispatches a deploy of the previous release"
+expect_violation "rollback.sh is not a hook" "${CASE}" "rollback.sh is not a hook: dispatch the deploy of an older release by hand"
 new_case d2
 rm "${CASE}/services/events/ci/checks/lint.sh"
 expect_violation "missing code hook in custom dir is reported" "${CASE}" "lint.sh"

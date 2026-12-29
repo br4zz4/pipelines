@@ -56,7 +56,6 @@ jobs:
       - name: resolve
         run: sh tests/resolve/run.sh
 
-
       - name: promote
         run: sh tests/promote/run.sh
 
@@ -71,9 +70,6 @@ jobs:
 
       - name: warm
         run: sh tests/warm/run.sh
-
-      - name: rollback
-        run: sh tests/rollback/run.sh
 
       - name: release
         run: sh tests/release/run.sh

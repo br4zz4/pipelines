@@ -52,20 +52,6 @@ if ! printf '%s\n' "${REF_NAME}" | grep -Eq "${RELEASE_TAG}"; then
   exit 1
 fi
 TAGS="${REF_NAME}"
-ROLLBACK_OF=""
-if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${ROLLBACK_TO:-}" ]; then
-  if ! printf '%s\n' "${ROLLBACK_TO}" | grep -Eq "${RELEASE_TAG}"; then
-    echo "::error::invalid release tag '${ROLLBACK_TO}' (expected <module>.YYYY-MM-DD.NNN)"
-    exit 1
-  fi
-  if [ "${ROLLBACK_TO%%.*}" != "${REF_NAME%%.*}" ]; then
-    echo "::error::rollback_to ${ROLLBACK_TO} is not a release of ${REF_NAME%%.*}"
-    exit 1
-  fi
-  ROLLBACK_OF="${REF_NAME}"
-  TAGS="${ROLLBACK_TO}"
-fi
-
 RESULT="$(printf '%s\n' "${TAGS}" | python3 -c 'import json, sys
 registry, = sys.argv[1:]
 reg = json.load(open(registry))
@@ -96,7 +82,6 @@ INFRA_DIR="$(printf '%s' "${RESULT}" | python3 -c 'import json,sys; print(json.l
 
 echo "code_dir=${CODE_DIR}" >> "${OUT}"
 echo "infra_dir=${INFRA_DIR}" >> "${OUT}"
-echo "rollback_of=${ROLLBACK_OF}" >> "${OUT}"
 echo "releases=${RELEASES}" >> "${OUT}"
 echo "environment=${ENVIRONMENT}" >> "${OUT}"
 echo "module=${MODULE}" >> "${OUT}"

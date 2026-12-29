@@ -1440,94 +1440,37 @@ step = next((s for s in steps if s.get("id") == sys.argv[2]), {})
 print(step.get(sys.argv[3]))' "${DEPLOY_WORKFLOW}" "${1}" "${2}" 2>/dev/null
 }
 
-deploy_rollback_condition() {
-  # arrange
-  cond="$(deploy_record_step rollback if)"
+deploy_without_rollback() {
   # assert
-  case "${cond}" in *"!cancelled()"*) ok "deploy rollback step keeps !cancelled()";; *) ko "deploy rollback step keeps !cancelled(): '${cond}'";; esac
-  case "${cond}" in *"always()"*) ko "deploy rollback step has no always(): '${cond}'";; *) ok "deploy rollback step has no always()";; esac
-  case "${cond}" in *"inputs.rollback_of == ''"*) ok "deploy rollback never chains";; *) ko "deploy rollback never chains: '${cond}'";; esac
-  for j in deployment migrate rollout verify; do
-    case "${cond}" in *"needs.${j}.result == 'failure'"*) ok "deploy rollback fires on ${j} failure";; *) ko "deploy rollback fires on ${j} failure: '${cond}'";; esac
-  done
-  case "${cond}" in *"needs.apply"*) ko "deploy rollback ignores apply: '${cond}'";; *) ok "deploy rollback ignores apply";; esac
+  check_lacks "deploy.yml never mentions rollback" "${DEPLOY_WORKFLOW}" "rollback"
+  if [ ! -e "${ROOT}/actions/rollback" ]; then ok "actions/rollback is gone"; else ko "actions/rollback is gone"; fi
+  if [ "$(deploy_job_attr record permissions)" != "MISSING" ]; then ok "deploy record declares permissions"; else ko "deploy record declares permissions"; fi
+  if [ "$(deploy_job_attr record environment)" = "None" ]; then ok "deploy record has no environment"; else ko "deploy record has no environment"; fi
 }
 
-deploy_rollback_job() {
+deploy_older_release() {
   # arrange
   PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
-j = d["jobs"]["record"]
-print("workflow_permissions=" + ",".join(k + ":" + v for k, v in sorted(d.get("permissions", {}).items())))
-print("record_permissions=" + ",".join(k + ":" + v for k, v in sorted(j.get("permissions", {}).items())))
-for k, v in sorted(j.get("outputs", {}).items()):
-    print("record_output_" + k + "=" + str(v))
-print("rollback_of_default=" + repr(d.get("on", d.get(True))["workflow_call"]["inputs"]["rollback_of"].get("default")))
-for s in j["steps"]:
-    if s.get("id") == "rollback":
-        print("uses=" + str(s.get("uses")))
-        for k, v in sorted(s.get("with", {}).items()):
-            print("with_" + k + "=" + str(v))
-for n in ("record", "notify"):
-    print(n + "_environment=" + str("environment" in d["jobs"][n]))
-for n, job in d["jobs"].items():
-    print("job_" + n + "_actions_write=" + str(job.get("permissions", {}).get("actions") == "write"))
-    for s in job.get("steps", []):
-        if "rollback" in s.get("with", {}):
-            print("step_input_rollback=" + n)
-        if "actions/step@" in str(s.get("uses")) and s.get("with", {}).get("step") == "rollback":
-            print("hook_rollback=" + n)
-    if "rollback" in job.get("outputs", {}):
-        print("job_output_rollback=" + n)' "${DEPLOY_WORKFLOW}" > "${WORK}/rollback-job" 2>/dev/null || true
-  # assert
-  check_has "deploy record has no environment" "${WORK}/rollback-job" "record_environment=False"
-  check_has "deploy notify declares environment" "${WORK}/rollback-job" "notify_environment=True"
-  check_has "deploy record permissions" "${WORK}/rollback-job" "record_permissions=actions:write,contents:read,deployments:write"
-  check_has "deploy record has actions write" "${WORK}/rollback-job" "job_record_actions_write=True"
-  check_lacks "deploy notify has no actions write" "${WORK}/rollback-job" "job_notify_actions_write=True"
-  check_lacks "deploy verify has no actions write" "${WORK}/rollback-job" "job_verify_actions_write=True"
-  check_lacks "deploy rollout has no actions write" "${WORK}/rollback-job" "job_rollout_actions_write=True"
-  check_has "deploy workflow permissions are read-only plus id-token" "${WORK}/rollback-job" "workflow_permissions=contents:read,id-token:write"
-  check_has "deploy record exposes status output" "${WORK}/rollback-job" "record_output_status=\${{ steps.rollback.outputs.status }}"
-  check_has "deploy record exposes target output" "${WORK}/rollback-job" "record_output_target=\${{ steps.rollback.outputs.target }}"
-  check_has "deploy record exposes detail output" "${WORK}/rollback-job" "record_output_detail=\${{ steps.rollback.outputs.detail }}"
-  check_has "deploy declares rollback_of" "${WORK}/rollback-job" "rollback_of_default=''"
-  check_has "deploy rollback step uses the rollback action" "${WORK}/rollback-job" "uses=br4zz4/pipelines/actions/rollback@v6"
-  check_has "deploy rollback environment" "${WORK}/rollback-job" "with_environment=\${{ inputs.environment }}"
-  check_has "deploy rollback module" "${WORK}/rollback-job" "with_module=\${{ inputs.module }}"
-  check_has "deploy rollback tag" "${WORK}/rollback-job" "with_tag=\${{ inputs.tag }}"
-  check_has "deploy rollback previous" "${WORK}/rollback-job" "with_previous=\${{ needs.preflight.outputs.previous }}"
-  check_has "deploy rollback token" "${WORK}/rollback-job" "with_token=\${{ github.token }}"
-  check_lacks "deploy rollback has no step hook" "${WORK}/rollback-job" "hook_rollback"
-  check_lacks "deploy has no rollback step input" "${WORK}/rollback-job" "step_input_rollback"
-  check_lacks "deploy has no rollback job output named rollback" "${WORK}/rollback-job" "job_output_rollback"
-  check_lacks "deploy has no rollback-point" "${DEPLOY_WORKFLOW}" "rollback-point"
-  check_lacks "deploy has no ROLLBACK_POINT" "${DEPLOY_WORKFLOW}" "ROLLBACK_POINT"
-}
-
-deploy_rollback_preflight() {
-  # arrange
-  PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I -c 'import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-for s in d["jobs"]["preflight"]["steps"]:
-    n = s.get("name")
-    if n == "requirements":
+pre = d["jobs"]["preflight"]
+for n in ("older", "newest"):
+    print(n + "_out=" + str(pre["outputs"].get(n)))
+for s in pre["steps"]:
+    if s.get("name") == "requirements":
         print("strict=" + str(s["with"].get("strict")))
-    if n == "rollback target":
-        print("target_uses=" + str(s.get("uses")))
-        print("target_if=" + str(s.get("if")))
-        for k, v in sorted(s["with"].items()):
-            print("target_" + k + "=" + str(v))
-    if n == "apply needed":
-        print("force=" + str(s["with"].get("force")))' "${DEPLOY_WORKFLOW}" > "${WORK}/rollback-pre" 2>/dev/null || true
+    if s.get("name") == "warning":
+        print("warning_if=" + str(s.get("if")))
+        sys.stderr.write(s["run"])' "${DEPLOY_WORKFLOW}" > "${WORK}/older-jobs" 2>"${WORK}/warning.sh" || true
+  : > "${WORK}/summary"
+  TAG=core.1 NEWEST=core.2 ENVIRONMENT=staging GITHUB_STEP_SUMMARY="${WORK}/summary" sh "${WORK}/warning.sh" > "${WORK}/warning.out" 2>&1 || true
+  sentence="core.1 is older than core.2, the newest release deployed to staging. The infrastructure stays as core.2 left it and the database is not reverted."
   # assert
-  check_has "deploy preflight requirements strict" "${WORK}/rollback-pre" "strict=\${{ inputs.rollback_of == '' }}"
-  check_has "deploy rollback target resolves" "${WORK}/rollback-pre" "target_uses=br4zz4/pipelines/actions/resolve@v6"
-  check_has "deploy rollback target runs on rollback_of" "${WORK}/rollback-pre" "target_if=inputs.rollback_of != ''"
-  check_has "deploy rollback target environment" "${WORK}/rollback-pre" "target_environment=\${{ inputs.environment }}"
-  check_has "deploy rollback target module" "${WORK}/rollback-pre" "target_module=\${{ inputs.module }}"
-  check_has "deploy rollback target tag" "${WORK}/rollback-pre" "target_tag=\${{ inputs.tag }}"
-  check_has "deploy apply needed forced on rollback" "${WORK}/rollback-pre" "force=\${{ inputs.rollback_of != '' }}"
+  check_has "deploy preflight outputs older" "${WORK}/older-jobs" "older_out=\${{ steps.apply.outputs.older }}"
+  check_has "deploy preflight outputs newest" "${WORK}/older-jobs" "newest_out=\${{ steps.apply.outputs.newest }}"
+  check_has "deploy requirements stay strict" "${WORK}/older-jobs" "strict=None"
+  check_has "deploy warns only on an older release" "${WORK}/older-jobs" "warning_if=steps.apply.outputs.older == 'true'"
+  check_has "deploy warning annotation" "${WORK}/warning.out" "::warning title=infra not applied::${sentence}"
+  check_has "deploy warning in the summary" "${WORK}/summary" "${sentence}"
 }
 
 deploy_outcome_run() {
@@ -1542,29 +1485,34 @@ for s in d["jobs"]["notify"]["steps"]:
 }
 
 deploy_outcome_case() {
-  label="${1}"; verify="${2}"; of="${3}"; tag="${4}"; rdetail="${5}"; want_status="${6}"; want_detail="${7}"; rstatus="${8:-}"; rexpected="${9:-false}"
+  label="${1}"; verify="${2}"; previous="${3}"; older="${4}"; want_status="${5}"; want_detail="${6}"; want_command="${7}"
   # arrange
   : > "${WORK}/outcome.out"
+  : > "${WORK}/outcome.env"
+  : > "${WORK}/outcome.summary"
   # act
-  env VERIFY="${verify}" ROLLBACK_OF="${of}" TAG="${tag}" ROLLBACK_DETAIL="${rdetail}" ROLLBACK_STATUS="${rstatus}" ROLLBACK_EXPECTED="${rexpected}" GITHUB_OUTPUT="${WORK}/outcome.out" sh "${WORK}/outcome.sh" >/dev/null 2>&1 || true
+  env VERIFY="${verify}" TAG=core.2 ENVIRONMENT=staging PREVIOUS="${previous}" OLDER="${older}" NEWEST=core.9 \
+    GITHUB_OUTPUT="${WORK}/outcome.out" GITHUB_ENV="${WORK}/outcome.env" GITHUB_STEP_SUMMARY="${WORK}/outcome.summary" \
+    sh "${WORK}/outcome.sh" >/dev/null 2>&1 || true
   # assert
   if [ "$(grep '^status=' "${WORK}/outcome.out")" = "status=${want_status}" ]; then ok "deploy outcome ${label} status"; else ko "deploy outcome ${label} status: $(cat "${WORK}/outcome.out")"; fi
   if [ "$(grep '^detail=' "${WORK}/outcome.out")" = "detail=${want_detail}" ]; then ok "deploy outcome ${label} detail"; else ko "deploy outcome ${label} detail: $(cat "${WORK}/outcome.out")"; fi
+  check_has "deploy outcome ${label} NOTIFY_STATUS" "${WORK}/outcome.env" "NOTIFY_STATUS=${want_status}"
+  if [ -n "${want_command}" ]; then
+    check_has "deploy outcome ${label} shows the command" "${WORK}/outcome.summary" "${want_command}"
+  else
+    check_lacks "deploy outcome ${label} shows no command" "${WORK}/outcome.summary" "gh workflow run"
+  fi
 }
 
 deploy_outcome() {
   deploy_outcome_run
-  deploy_outcome_case "plain success" success "" core.1 "" ok ""
-  deploy_outcome_case "rollback success" success core.2 core.1 "" "rolled back" "core.1 after core.2 failed"
-  deploy_outcome_case "dispatched uses detail" failure "" core.2 "rolling back to core.1" failed "rolling back to core.1" dispatched true
-  deploy_outcome_case "skipped uses detail" failure "" core.2 "rollback skipped: core.3 is queued" failed "rollback skipped: core.3 is queued" skipped true
-  deploy_outcome_case "none uses detail" failure "" core.2 "no previous release" failed "no previous release" none true
-  deploy_outcome_case "dispatch failed" failure "" core.2 "" failed "rollback dispatch failed" "" true
-  deploy_outcome_case "dispatch failed ignores stale detail" failure "" core.2 "rolling back to core.1" failed "rollback dispatch failed" "" true
-  deploy_outcome_case "apply failure has no detail" failure "" core.2 "" failed "" "" false
-  deploy_outcome_case "skipped verify" skipped "" core.2 "" failed "" "" false
-  deploy_outcome_case "rollback failure" failure core.2 core.1 "" failed "rollback of core.2 failed" "" false
-  deploy_outcome_case "rollback failure ignores expected" failure core.2 core.1 "" failed "rollback of core.2 failed" "" true
+  deploy_outcome_case "success" success core.1 false ok "" ""
+  deploy_outcome_case "success of an older release" success core.1 true ok "infra not applied: older than core.9" ""
+  deploy_outcome_case "failure" failure core.1 false failed "last green release: core.1" "gh workflow run deploy.yml --ref core.1 -f environment=staging"
+  deploy_outcome_case "failure of the last green release" failure core.2 false failed "last green release: core.2" ""
+  deploy_outcome_case "failure without a green release" failure "" false failed "no earlier green release" ""
+  deploy_outcome_case "skipped verify" skipped "" false failed "no earlier green release" ""
 }
 
 deploy_apply_gating() {
@@ -1584,11 +1532,11 @@ print("record_if=" + str(d["jobs"]["record"].get("if")))' "${DEPLOY_WORKFLOW}" >
   check_has "deploy preflight apply needed step id" "${WORK}/gating" "step_id=apply"
   check_has "deploy preflight apply needed action" "${WORK}/gating" "step_uses=br4zz4/pipelines/actions/apply-needed@v6"
   check_has "deploy preflight apply output" "${WORK}/gating" "pre_out=\${{ steps.apply.outputs.needed }}"
-  check_has "deploy apply is conditional and never runs on a rollback" "${WORK}/gating" "apply_if=\${{ needs.preflight.outputs.apply == 'true' && inputs.rollback_of == '' }}"
+  check_has "deploy apply is conditional" "${WORK}/gating" "apply_if=\${{ needs.preflight.outputs.apply == 'true' }}"
   for j in deployment migrate rollout verify; do
     check_has "deploy ${j} survives skipped apply" "${WORK}/gating" "${j}_if=\${{ !failure() && !cancelled() }}"
   done
-  check_has "deploy record runs only after a deployment" "${WORK}/gating" "record_if=\${{ always() && needs.deployment.result != 'skipped' }}"
+  check_has "deploy record also records a failed apply" "${WORK}/gating" "record_if=\${{ always() && (needs.deployment.result != 'skipped' || needs.apply.result == 'failure' || needs.apply.result == 'cancelled') }}"
 }
 
 contract_documents_optional_hooks() {
@@ -1667,7 +1615,7 @@ deploy_record_dispatches_promote_on_staging_success() {
   check_has "record has a promote step" "${step}" "- name: promote"
   check_has "promote step runs only on staging" "${step}" "inputs.environment == 'staging'"
   check_has "promote step requires promote_enabled" "${step}" "inputs.promote_enabled"
-  check_has "promote step skips rollbacks" "${step}" "inputs.rollback_of == ''"
+  check_has "promote step skips an older release" "${step}" "needs.preflight.outputs.older != 'true'"
   check_has "promote step requires verify success" "${step}" "needs.verify.result == 'success'"
   check_has "promote step dispatches promote.yml" "${step}" "gh workflow run promote.yml"
   check_has "promote step passes the tag input" "${step}" '-f tag="${TAG}"'
@@ -3336,9 +3284,8 @@ deploy_optional_job rollout
 deploy_restricted_only_where_environment
 build_image_hook_runs_the_code_side
 deploy_graph
-deploy_rollback_condition
-deploy_rollback_job
-deploy_rollback_preflight
+deploy_without_rollback
+deploy_older_release
 deploy_outcome
 deploy_apply_gating
 contract_documents_optional_hooks

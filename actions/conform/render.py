@@ -41,8 +41,7 @@ REMOVED_KEYS = ("autofix", "fix", "tenant", "sentry")
 DEFAULT_ENVIRONMENTS = ("staging", "production")
 ALLOWED_ENVIRONMENTS = (DEFAULT_ENVIRONMENTS, ("production",))
 RUN_NAME = (
-    "run-name: ${{{{ inputs.rollback_to != '' && format('{{0}} · rollback · {{1}} (from {{2}})', inputs.environment || '{default}', inputs.rollback_to, github.ref_name)"
-    " || format('{{0}} · {{1}}', github.event_name == 'push' && '{default}' || inputs.environment || '{default}', github.ref_name) }}}}"
+    "run-name: ${{{{ format('{{0}} · {{1}}', github.event_name == 'push' && '{default}' || inputs.environment || '{default}', github.ref_name) }}}}"
 )
 TAG_GLOB = "'*.[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].*'"
 
@@ -607,7 +606,6 @@ def releases_job(project, ref):
         "      tag: ${{ steps.releases.outputs.tag }}",
         "      code_dir: ${{ steps.releases.outputs.code_dir }}",
         "      infra_dir: ${{ steps.releases.outputs.infra_dir }}",
-        "      rollback_of: ${{ steps.releases.outputs.rollback_of }}",
         "    steps:",
     ]
     lines += checkout(["fetch-depth: 0", "fetch-tags: true", "persist-credentials: false"])
@@ -617,7 +615,6 @@ def releases_job(project, ref):
         f"        uses: {PIPELINES}/actions/releases@{ref}",
         "        with:",
         "          environment: ${{ inputs.environment }}",
-        "          rollback_to: ${{ inputs.rollback_to }}",
     ]
     if default_environment(project) != DEFAULT_ENVIRONMENTS[0]:
         lines.append(f"          default_environment: {default_environment(project)}")
@@ -641,7 +638,6 @@ def deploy_job(project, ref):
         f"      environment: ${{{{ {rs}.environment }}}}",
         f"      code_dir: ${{{{ {rs}.code_dir }}}}",
         f"      infra_dir: ${{{{ {rs}.infra_dir }}}}",
-        f"      rollback_of: ${{{{ {rs}.rollback_of }}}}",
     ]
     if project["promote"] is not None:
         lines += ["      require_promoted: ${{ !inputs.force }}", "      promote_enabled: true"]
@@ -672,11 +668,6 @@ def render_deploy(project, ref):
         f"        default: {default}",
         "        type: choice",
         f"        options: [ {', '.join(project['environments'])} ]",
-        "      rollback_to:",
-        "        description: Release to roll back to; set by a failed deploy",
-        "        required: false",
-        "        default: ''",
-        "        type: string",
     ]
     if project["promote"] is not None:
         lines += [

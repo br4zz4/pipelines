@@ -24,6 +24,5 @@ jobs:
       environment: production
       code_dir: modules/app/code
       infra_dir: modules/app/infra
-      rollback_of: ''
     secrets:
       WARD_KEY_RESTRICTED: ${{ secrets.WARD_KEY_APP_RESTRICTED }}
