@@ -1,0 +1,11 @@
+{
+  "modules": {
+    "core": {}
+  },
+  "replace_pending": [
+    "build"
+  ],
+  "cancel": [
+    "build"
+  ]
+}

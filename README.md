@@ -47,7 +47,7 @@ flowchart LR
   `build/<module>.YYYY-MM-DD.NNN`; the build runs the `build` hook under that name (the hook
   receives it as `TAG`) and the `release` step publishes the release tag only after the image was built,
   then deletes the build tag. Pushing the release tag is the order to deploy staging. A build tag
-  left behind marks a build that did not succeed; builds of the same module queue and run in order; `"cancel": ["build"]` in the registry makes the newer one cancel the older one.
+  left behind marks a build that did not succeed; builds of the same module queue and run in order; in the registry, `"replace_pending": ["build"]` keeps only the newest one waiting behind the running one, and `"cancel": ["build"]` makes the newer one cancel the older one.
 - **There is no automatic rollback.** A failed deploy stays as it failed and shows the command that deploys the last
   green release. Deploying a release older than the newest one recorded in the environment skips `apply` and warns.
 - **Staging and production are the same track.** Only `environment` differs, and

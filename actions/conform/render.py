@@ -176,9 +176,31 @@ def cancel_config(registry):
     return list(config)
 
 
+REPLACE_PENDING_KINDS = ("build",)
+
+
+def replace_pending_config(registry, cancel):
+    if "replace_pending" not in registry:
+        return []
+    config = registry["replace_pending"]
+    accepted = f"accepted: {', '.join(REPLACE_PENDING_KINDS)}"
+    if not isinstance(config, list):
+        raise RenderError(f"replace_pending: must be a list of workflows ({accepted})")
+    for kind in config:
+        if kind not in REPLACE_PENDING_KINDS:
+            raise RenderError(f"replace_pending: unknown workflow {json.dumps(kind)} ({accepted})")
+        if config.count(kind) > 1:
+            raise RenderError(f"replace_pending: duplicate '{kind}' ({accepted})")
+        if kind in cancel:
+            raise RenderError(f"replace_pending: '{kind}' is also in cancel, keep it in only one of them")
+    return list(config)
+
+
 def concurrency_policy(project, kind):
     if kind in project["cancel"]:
         return ["      cancel-in-progress: true"]
+    if kind in project["replace_pending"]:
+        return ["      cancel-in-progress: false"]
     return ["      cancel-in-progress: false", "      queue: max"]
 
 
@@ -277,6 +299,7 @@ def load_project(root):
             raise RenderError(f"'{key}' was removed: delete it from .github/modules.json")
     runners, runners_declared = runners_config(registry)
     cancel = cancel_config(registry)
+    replace_pending = replace_pending_config(registry, cancel)
     environments = environments_config(registry)
     promote = promote_config(registry, environments)
     modules = registry.get("modules") or {}
@@ -318,6 +341,7 @@ def load_project(root):
         "runners": runners,
         "runners_declared": runners_declared,
         "cancel": cancel,
+        "replace_pending": replace_pending,
         "environments": environments,
     }
 

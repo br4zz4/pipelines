@@ -1134,6 +1134,34 @@ for case in cancel-not-list cancel-unknown cancel-duplicate; do
   fi
 done
 
+echo "# replace_pending: the newest build replaces the pending one, the running one finishes"
+fx=replace-pending-build
+status=0
+"${PY}" "${RENDER}" --root "${FIXTURES}/${fx}" --out "${WORK}/${fx}" >/dev/null 2>&1 || status=$?
+if [ "${status}" -eq 0 ] && props "${WORK}/${fx}" core:postgres engine: events:postgres,redis gateway: --code-dir events=services/events --replace-pending build; then
+  pass "${fx} satisfies every property with replace_pending build"
+else
+  fail "${fx} satisfies every property with replace_pending build (status=${status})"
+fi
+for pair in "build:false none " "deploy:false max " "promote:false max "; do
+  kind="${pair%%:*}"; want="${pair#*:}"
+  if [ "$(conc "${fx}/${kind}.yml" "${kind}" | tr '\n' ' ')" = "${want}" ]; then
+    pass "${fx} ${kind}.yml ${kind} job concurrency is: ${want}"
+  else
+    fail "${fx} ${kind}.yml ${kind} job concurrency is: ${want}"
+  fi
+done
+for case in replace-pending-not-list replace-pending-unknown replace-pending-duplicate replace-pending-with-cancel; do
+  status=0
+  "${PY}" "${RENDER}" --root "${FIXTURES}/invalid/${case}" --out "${WORK}/inv-${case}" \
+    >/dev/null 2>"${WORK}/err-${case}" || status=$?
+  if [ "${status}" -eq 2 ] && head -n 1 "${WORK}/err-${case}" | grep -q '^render: replace_pending: ' && [ ! -e "${WORK}/inv-${case}/pr.yml" ]; then
+    pass "invalid ${case} exits 2 with 'render: replace_pending:' and writes nothing"
+  else
+    fail "invalid ${case} exits 2 with 'render: replace_pending:' and writes nothing (status=${status})"
+  fi
+done
+
 echo "# tenant: key removed"
 mk_tenant() {
   src="${1}"
