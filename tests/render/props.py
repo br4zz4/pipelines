@@ -82,7 +82,7 @@ def steps(block):
     return items
 
 
-def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, cancel=()):
+def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, cancel=(), replace_pending=()):
     modules_dir = modules_dir or {}
     timeouts = timeouts or {}
     failures = []
@@ -360,7 +360,10 @@ def check(directory, modules, cache_local=(), modules_dir=None, timeouts=None, c
     concurrency = build_job.get("concurrency") or {}
     build_module = " || ".join([f"startsWith(github.ref_name, 'build/{m}.') && '{m}'" for m in names] + ["'unknown'"])
     want_build_concurrency = {"group": f"build-${{{{ {build_module} }}}}"}
-    want_build_concurrency.update({"cancel-in-progress": True} if "build" in cancel else {"cancel-in-progress": False, "queue": "max"})
+    if "build" in replace_pending:
+        want_build_concurrency["cancel-in-progress"] = False
+    else:
+        want_build_concurrency.update({"cancel-in-progress": True} if "build" in cancel else {"cancel-in-progress": False, "queue": "max"})
     if concurrency != want_build_concurrency:
         fail(f"build.yml: build concurrency {concurrency!r} != {want_build_concurrency!r}")
     if build_job.get("uses") != "br4zz4/pipelines/.github/workflows/build.yml@v6":
@@ -411,7 +414,8 @@ def main():
     modules_dir = {}
     timeouts = {}
     cancel = []
-    flags = ("--cache-local", "--code-dir", "--timeout", "--cancel")
+    replace_pending = []
+    flags = ("--cache-local", "--code-dir", "--timeout", "--cancel", "--replace-pending")
     while any(flag in args for flag in flags):
         for flag in flags:
             if flag not in args:
@@ -423,6 +427,8 @@ def main():
                 cache_local += value.split(",")
             elif flag == "--cancel":
                 cancel += value.split(",")
+            elif flag == "--replace-pending":
+                replace_pending += value.split(",")
             elif flag == "--code-dir":
                 key, _, path = value.partition("=")
                 modules_dir[key] = path
@@ -434,7 +440,7 @@ def main():
     for spec in args[1:]:
         name, _, services = spec.partition(":")
         modules[name] = [s for s in services.split(",") if s]
-    failures = check(directory, modules, cache_local, modules_dir, timeouts, cancel)
+    failures = check(directory, modules, cache_local, modules_dir, timeouts, cancel, replace_pending)
     for failure in failures:
         print(failure)
     sys.exit(1 if failures else 0)

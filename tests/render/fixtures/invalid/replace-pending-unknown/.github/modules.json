@@ -1,0 +1,8 @@
+{
+  "modules": {
+    "core": {}
+  },
+  "replace_pending": [
+    "deploy"
+  ]
+}

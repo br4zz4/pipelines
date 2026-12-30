@@ -1,0 +1,6 @@
+{
+  "modules": {
+    "core": {}
+  },
+  "replace_pending": "build"
+}
