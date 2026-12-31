@@ -46,7 +46,7 @@ The "runner key" is the key of `runners` in `.github/modules.json` that picks th
 | job | what it does | runner key | timeout | do not |
 |---|---|---|---|---|
 | `deploy / prepare` | `conform`; checks the release tag; in production waits for the green record of staging; decides whether `apply` runs | `prepare` | 15 min | move a release tag to another commit, or dispatch on a branch |
-| `deploy / ship` | hooks `apply` → `deployment` ∥ `migrate` → `rollout` → `verify`, all in one job. The only job with `environment:` | `ship` | 60 min | expect an automatic rollback, or a database revert when deploying an older release |
+| `deploy / ship` | hooks `start` → `apply` → `deployment` ∥ `migrate` → `rollout` → `verify`, all in one job. The only job with `environment:` | `ship` | 60 min | expect an automatic rollback, or a database revert when deploying an older release |
 | `deploy / record` | writes `success` or `failure` in GitHub Deployments, dispatches the promote after a green staging deploy, runs the hook `notify` | `record` | 10 min | use `notify` to undo a deploy, or expect the restricted secret in it |
 
 ### `promote.yml` — only with the `promote` key
@@ -101,7 +101,7 @@ modules/<m>/code/ci/checks/build.sh
 modules/<m>/infra/mise.toml        toolchain of the infra side
 modules/<m>/infra/ci/checks/validate.sh · plan.sh
 modules/<m>/infra/ci/deploy/apply.sh · deployment.sh · verify.sh
-modules/<m>/infra/ci/deploy/migrate.sh · rollout.sh · notify.sh      (optional)
+modules/<m>/infra/ci/deploy/start.sh · migrate.sh · rollout.sh · notify.sh      (optional)
 ```
 
 `lint`, `audit`, `test`, `regression` and `e2e` may also be `ci/checks/<step>.sh`; `run/<step>`
@@ -111,7 +111,7 @@ wins when both exist. `test.diff` lives only in `run/`.
 
 - It runs with its side directory (`code/` or `infra/`) as the working directory.
 - Exit 0 is green, anything else is red.
-- Every hook is mandatory except `migrate`, `rollout` and `notify` (and `regression`/`e2e` without
+- Every hook is mandatory except `start`, `migrate`, `rollout` and `notify` (and `regression`/`e2e` without
   `promote`). With nothing to do, print why and exit 0.
 - Any other `.sh` in `ci/checks/` or `ci/deploy/` fails `conform`. Helpers go outside `ci/` (`lib/`).
 - It must run on macOS and Linux if the project also runs it locally.
@@ -138,7 +138,7 @@ echo "nothing to validate: this module has no infrastructure"
 | `ENVIRONMENT` | `test`, `staging` or `production` |
 | `CI_CACHE_DIR` | folder kept between runs; check hooks also get `BUNDLE_PATH`, `npm_config_cache`, `GOCACHE` and the rest of `actions/hook/cache-env.tsv` pointing inside it |
 | `TEST_WORKERS` | how many processes the tests may use (default 4) |
-| `TAG` | release name (`build`, deploy hooks, `regression`, `e2e`, `notify`) |
+| `TAG` | release name (`build`, deploy hooks including `start`, `regression`, `e2e`, `notify`) |
 | `PREVIOUS_TAG` | last green release of the environment, deploy hooks; may be empty, or newer than `TAG` |
 | `BASE_SHA` | `test` in a pull request: the merge-base. Empty means run everything |
 | `TARGET_URL` | `e2e`: the release URL |
@@ -162,11 +162,12 @@ Anything else the hook needs is exported by the project's `setup`.
 | `migrate` | bring the schema up to `TAG` | runs beside `deployment`: not the same files or lock; does nothing when the database is ahead | drop or rename what the previous release still uses, or run seeds |
 | `rollout` | move traffic to `TAG` | only after `deployment` and `migrate` passed | build or migrate |
 | `verify` | prove the environment serves `TAG` | writes `url=` (and `release_url=` with `promote`) | exit 0 without checking which release is serving |
+| `start` | tell that the deploy started | runs before `apply`; never fails the deploy; the script has 2 min | change infrastructure or wait for the deploy |
 | `notify` | tell whoever must know | runs after success and failure; never reverts | revert, or fail the deploy because a message did not go out |
 | `regression` | the whole suite and the slow tests | `promote` only | select tests by diff |
 | `e2e` | real tests against `TARGET_URL` | `promote` only; tests live in `<code>/e2e/` | write secrets to `failures.md`, or test a fixed URL |
 
-`notify` also receives `DEPLOY_RESULT`, `NOTIFY_KIND`, `NOTIFY_STATUS`, `NOTIFY_DETAIL`, `RUN_URL` and
+`start` also receives `RUN_URL`. `notify` also receives `DEPLOY_RESULT`, `NOTIFY_KIND`, `NOTIFY_STATUS`, `NOTIFY_DETAIL`, `RUN_URL` and
 `RELEASE_URL`.
 
 `regression` and `e2e` may write `<code>/tmp/artifacts/failures.md` (test, assertion, stack, no

@@ -27,7 +27,7 @@ A project has four workflows, plus `promote.yml` when the registry asks for it, 
 | pull request | `pr.yml` | `prepare` (conform, detect) → per changed module `<module> / lint · audit · test · plan`, all in parallel → `check` |
 | push main | `main.yml` | `split` (conform, detect, one **build tag** `build/<module>.YYYY-MM-DD.NNN` per changed module, each starting `build.yml` by dispatch) → `<module> / warm` (only when the cache key is missing) |
 | dispatch on a build tag | `build.yml` | one run per module: `build / prepare` → `build / checks` (only what the pull request did not prove) → `build / image` (builds, publishes the release tag, starts the staging deploy by dispatch, deletes the build tag) |
-| dispatch on a release tag | `deploy.yml` | staging (production with `"environments": ["production"]`): `deploy / prepare` → `deploy / ship` (`apply` only when it matters → `deployment` ∥ `migrate` → `rollout` → `verify`) → `deploy / record` (`migrate`, `rollout` and `notify` are optional hooks) |
+| dispatch on a release tag | `deploy.yml` | staging (production with `"environments": ["production"]`): `deploy / prepare` → `deploy / ship` (`start`, then `apply` only when it matters → `deployment` ∥ `migrate` → `rollout` → `verify`) → `deploy / record` (`start`, `migrate`, `rollout` and `notify` are optional hooks) |
 | dispatch | `deploy.yml` | production: the same track, on the ref; **never builds** |
 | dispatch on an older release | `deploy.yml` | going back: the same track without `apply`; the database is not reverted and the run says so |
 

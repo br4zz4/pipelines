@@ -67,7 +67,7 @@ The run, one per module, started by a Build tag: `prepare`, then the checks of t
 _Avoid_: CI, main track, pipeline
 
 **Deploy**:
-The same track for staging and production: `prepare`, `ship` (`apply`, `deployment` with `migrate`, `rollout`, `verify`) and `record` (which also notifies). A failure dispatches nothing; staging is triggered by the tag push, production by a dispatch on a release tag (default `staging`, choosable `production`).
+The same track for staging and production: `prepare`, `ship` (`start`, `apply`, `deployment` with `migrate`, `rollout`, `verify`) and `record` (which also notifies). A failure dispatches nothing; staging is triggered by the tag push, production by a dispatch on a release tag (default `staging`, choosable `production`).
 _Avoid_: promote
 
 **Deployment**:

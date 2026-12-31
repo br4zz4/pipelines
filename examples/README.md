@@ -33,7 +33,7 @@ this file with `python3 conform.py --root . --mode write`.
 2. `code/ci/checks/*.sh` into `modules/<module>/code/ci/checks/`,
    `infra/ci/checks/*.sh` into `modules/<module>/infra/ci/checks/`, and
    `infra/ci/deploy/*.sh` into `modules/<module>/infra/ci/deploy/`.
-   The vocabulary is closed and every hook is mandatory except `migrate`, `rollout` and `notify`; a module with nothing
+   The vocabulary is closed and every hook is mandatory except `start`, `migrate`, `rollout` and `notify`; a module with nothing
    to do keeps a script that prints why and exits 0:
 
 | side | context | hook | job (GitHub UI) | what it does |
@@ -46,6 +46,7 @@ this file with `python3 conform.py --root . --mode write`.
 | infra | `deploy` | `deployment` | step of `deploy / ship` | release the image; never touches infrastructure |
 | infra | `deploy` | `verify` | step of `deploy / ship` | check the environment as it runs; writes `url=<url>` |
 | infra | `deploy` | `migrate` | step of `deploy / ship` | optional; run migrations alongside `deployment`, `skipping` without the script |
+| infra | `deploy` | `start` | step of `deploy / ship` | optional; tell that the deploy started, `skipping` without the script |
 | infra | `deploy` | `rollout` | step of `deploy / ship` | optional; shift traffic, `skipping` without the script |
 | infra | `deploy` | `notify` | step of `deploy / record` | optional; tell whoever must know, `skipping` without the script |
 
