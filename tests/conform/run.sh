@@ -224,6 +224,28 @@ if [ "${STATUS}" -eq 0 ]; then
 else
   fail "infra migrate.sh and rollout.sh are accepted: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
 fi
+new_case opt7
+printf '#!/bin/sh\n' > "${CASE}/modules/core/infra/ci/deploy/start.sh"
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ]; then
+  pass "infra start.sh is accepted"
+else
+  fail "infra start.sh is accepted: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+new_case opt8
+rm -f "${CASE}/modules/core/infra/ci/deploy/start.sh"
+conform check "${CASE}"
+if [ "${STATUS}" -eq 0 ]; then
+  pass "infra without start.sh is accepted"
+else
+  fail "infra without start.sh is accepted: status=${STATUS} out=$(tr '\n' ' ' < "${OUT}")"
+fi
+new_case opt9
+printf '#!/bin/sh\n' > "${CASE}/modules/core/code/ci/checks/start.sh"
+expect_violation "start.sh in a code dir is rejected" "${CASE}" "start.sh"
+new_case opt10
+printf '#!/bin/sh\n' > "${CASE}/modules/core/infra/ci/deploy/begin.sh"
+expect_violation "begin.sh in a deploy dir is still rejected" "${CASE}" "begin.sh"
 new_case opt4
 rm -f "${CASE}/modules/core/infra/ci/deploy/notify.sh"
 conform check "${CASE}"

@@ -926,7 +926,7 @@ for jid, j in d["jobs"].items():
     print(jid + ".steps=" + " ".join(str(s.get("name")) for s in j["steps"]))
     for s in j["steps"]:
         at = jid + "." + str(s.get("name"))
-        for key in ("uses", "if", "id", "timeout-minutes"):
+        for key in ("uses", "if", "id", "timeout-minutes", "continue-on-error"):
             if key in s:
                 print(at + "." + key + "=" + str(s[key]))
         for k, v in sorted((s.get("with") or {}).items()):
@@ -1019,10 +1019,10 @@ for s in d["jobs"]["prepare"]["steps"]:
 
 deploy_ship() {
   deploy_dump
-  deploy_has "ship steps in order" "ship.steps=checkout apply deployment migrate rollout verify artifacts"
+  deploy_has "ship steps in order" "ship.steps=checkout start apply deployment migrate rollout verify artifacts"
   deploy_has "ship checks out the tag" "ship.checkout.with.ref=\${{ needs.prepare.outputs.tag }}"
   deploy_has "ship checkout has submodules" "ship.checkout.with.submodules=recursive"
-  for s in apply rollout verify; do
+  for s in start apply rollout verify; do
     deploy_has "ship ${s} uses the step action" "ship.${s}.uses=br4zz4/pipelines/actions/step@v6"
     deploy_has "ship ${s} hook" "ship.${s}.with.step=${s}"
     deploy_has "ship ${s} side" "ship.${s}.with.side=infra"
@@ -1030,6 +1030,11 @@ deploy_ship() {
     deploy_has "ship ${s} tag" "ship.${s}.with.tag=\${{ needs.prepare.outputs.tag }}"
     deploy_has "ship ${s} previous-tag" "ship.${s}.with.previous-tag=\${{ needs.prepare.outputs.previous }}"
   done
+  deploy_has "start never blocks the deploy" "ship.start.continue-on-error=True"
+  deploy_has "start timeout is the apply timeout" "ship.start.timeout-minutes=\${{ inputs.timeout_steps }}"
+  deploy_has "start RUN_URL is the notify one" "ship.start.env.RUN_URL=\${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}"
+  deploy_has "start hook is limited to 120 seconds" "ship.start.env.HOOK_TIMEOUT=120"
+  check_lacks "start runs unconditionally" "${WORK}/deploy-dump" "ship.start.if="
   deploy_has "apply only when needed" "ship.apply.if=needs.prepare.outputs.apply == 'true'"
   check_lacks "rollout runs only after every earlier step passed" "${WORK}/deploy-dump" "ship.rollout.if="
   check_lacks "verify runs only after every earlier step passed" "${WORK}/deploy-dump" "ship.verify.if="
@@ -3469,8 +3474,114 @@ print("mode=" + str(d["inputs"]["mode"]["default"]))'
   # act
   yaml_eval "${expr}" "${STEP_ACTION}" > "${WORK}/step-gates"
   # assert
-  for line in "ungated=" "once=missing,toolchain,cache,cache-save" "run_only=rubocop-cache,hook,rubocop-cache-save,cache-save" "setup_only=save" "mode=run"; do
+  for line in "ungated=" "once=missing,toolchain,cache,mark,cache-save" "run_only=rubocop-cache,hook,rubocop-cache-save,cache-save" "setup_only=save" "mode=run"; do
     if grep -qxF -- "${line}" "${WORK}/step-gates"; then ok "step action ${line}"; else ko "step action ${line}: $(cat "${WORK}/step-gates")"; fi
+  done
+}
+
+step_marks_after_cache_before_packages() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+names = [s.get("name") for s in d["runs"]["steps"]]
+print("mark_after_cache=" + str(names.index("mark") > names.index("cache")))
+print("mark_before_packages=" + str(names.index("mark") < names.index("packages")))'
+  # act
+  got="$(yaml_eval "${expr}" "${STEP_ACTION}")"
+  # assert
+  case "${got}" in *"mark_after_cache=True"*) ok "mark runs after cache";; *) ko "mark runs after cache: '${got}'";; esac
+  case "${got}" in *"mark_before_packages=True"*) ok "mark runs before packages";; *) ko "mark runs before packages: '${got}'";; esac
+}
+
+step_scripts_for_start() {
+  # arrange
+  m="$(mkmodule start-absent)"
+  : > "${WORK}/present.out"
+  # act
+  status=0
+  (cd "${m}" && env STEP=start MODE=run GITHUB_OUTPUT="${WORK}/present.out" sh "${ROOT}/actions/step/present.sh") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "present.sh start without script exits 0" "${status}" 0
+  check_has "present.sh start without script is absent" "${WORK}/present.out" "present=false"
+  # arrange
+  m="$(mkmodule start-hook-absent)"
+  # act
+  status=0
+  (cd "${m}" && env STEP=start sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook.sh start without script exits 0" "${status}" 0
+  check_has "hook.sh start without script skips" "${WORK}/out" "skipping"
+}
+
+step_ready_only_reads_the_marker() {
+  # arrange
+  rt="$(new_dir ready-tmp)"
+  : > "${WORK}/ready.out"
+  # act
+  env GITHUB_OUTPUT="${WORK}/ready.out" RUNNER_TEMP="${rt}" MODULE=core SIDE=infra sh "${ROOT}/actions/step/ready.sh"
+  env GITHUB_OUTPUT="${WORK}/ready.out" RUNNER_TEMP="${rt}" MODULE=core SIDE=infra sh "${ROOT}/actions/step/ready.sh"
+  # assert
+  if [ "$(grep -c '^first=true$' "${WORK}/ready.out")" -eq 2 ]; then ok "ready.sh twice without mark says first=true both times"; else ko "ready.sh twice without mark says first=true both times: $(cat "${WORK}/ready.out")"; fi
+  # arrange
+  env RUNNER_TEMP="${rt}" MODULE=core SIDE=infra sh "${ROOT}/actions/step/mark.sh"
+  : > "${WORK}/ready.out"
+  # act
+  env GITHUB_OUTPUT="${WORK}/ready.out" RUNNER_TEMP="${rt}" MODULE=core SIDE=infra sh "${ROOT}/actions/step/ready.sh"
+  # assert
+  check_has "ready.sh after mark.sh says first=false" "${WORK}/ready.out" "first=false"
+}
+
+hook_timeout_limits_the_script() {
+  # arrange
+  m="$(mkmodule hook-timeout)"
+  printf '#!/bin/sh\nsleep 5\n' > "${m}/ci/deploy/start.sh"
+  start="$(date +%s)"
+  # act
+  status=0
+  (cd "${m}" && env STEP=start HOOK_TIMEOUT=1 sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  elapsed=$(( $(date +%s) - start ))
+  # assert
+  check_nonzero "hook with HOOK_TIMEOUT=1 kills a script that sleeps 5s" "${status}"
+  if [ "${elapsed}" -lt 5 ]; then ok "hook with HOOK_TIMEOUT=1 returns in under 5s"; else ko "hook with HOOK_TIMEOUT=1 returns in under 5s: took ${elapsed}s"; fi
+  # arrange
+  m="$(mkmodule hook-no-timeout)"
+  printf '#!/bin/sh\necho finished\n' > "${m}/ci/deploy/start.sh"
+  # act
+  status=0
+  (cd "${m}" && env -u HOOK_TIMEOUT STEP=start sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook without HOOK_TIMEOUT runs the script" "${status}" 0
+  check_has "hook without HOOK_TIMEOUT output" "${WORK}/out" "finished"
+  # act
+  status=0
+  (cd "${m}" && env STEP=start HOOK_TIMEOUT=abc sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook with a non numeric HOOK_TIMEOUT exits 1" "${status}" 1
+  check_has "hook with a non numeric HOOK_TIMEOUT says why" "${WORK}/out" "::error::HOOK_TIMEOUT"
+}
+
+hook_vocabulary_agrees() {
+  # arrange
+  expr='import sys, re
+sys.path.insert(0, sys.argv[1] + "/actions/conform")
+import conform, render
+hook = open(sys.argv[1] + "/actions/hook/hook.sh").read()
+present = open(sys.argv[1] + "/actions/step/present.sh").read()
+def optional_of(text):
+    m = re.search(r"^\s*([a-z|]+)\)\s+CONTEXT=deploy; OPTIONAL=1", text, re.M)
+    return set(m.group(1).split("|"))
+def present_of(text):
+    m = re.search(r"^\s*((?:[a-z]+ \| )+[a-z]+)\)\n\s+if \[ ! -f", text, re.M)
+    return set(m.group(1).split(" | "))
+deploy = set(conform.HOOK_DIRS["infra"]["deploy"])
+print("optional=" + str(set(conform.OPTIONAL_HOOKS) == optional_of(hook) == present_of(present)))
+print("ship_keys=" + str(set(render.SHIP_KEYS) == (deploy - {"notify"})))
+print("optional_in_deploy=" + str(set(conform.OPTIONAL_HOOKS) <= deploy))'
+  # act
+  got="$(python3 -I -c "${expr}" "${ROOT}" 2>&1)"
+  # assert
+  for line in "optional=True" "ship_keys=True" "optional_in_deploy=True"; do
+    case "${got}" in *"${line}"*) ok "hook vocabulary agrees: ${line}";; *) ko "hook vocabulary agrees: ${line}: '${got}'";; esac
   done
 }
 
@@ -3515,6 +3626,11 @@ step_has_no_ward_inputs
 step_order_is_setup_before_hook
 callers_pass_only_known_step_inputs
 step_gates_every_step_on_presence
+step_marks_after_cache_before_packages
+step_scripts_for_start
+step_ready_only_reads_the_marker
+hook_timeout_limits_the_script
+hook_vocabulary_agrees
 
 echo "${PASSED} passed, ${FAILED} failed"
 [ "${FAILED}" -eq 0 ]
