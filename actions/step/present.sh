@@ -15,7 +15,7 @@ case "${MODE}" in
 esac
 
 case "${STEP}" in
-  migrate | rollout | notify)
+  migrate | rollout | notify | start)
     if [ ! -f "ci/deploy/${STEP}.sh" ]; then
       echo "no ci/deploy/${STEP}.sh in $(pwd): skipping (optional hook)"
       echo "present=false" >> "${GITHUB_OUTPUT}"

@@ -25,7 +25,7 @@ JOB_KEYS = (
 # A module calls its checks in a job of its own name, and a skipped caller still publishes a
 # check under that name: a module may not be called like a job of the pipeline.
 RESERVED_MODULES = ("prepare", "check", "split")
-SHIP_KEYS = ("apply", "deployment", "migrate", "rollout", "verify")
+SHIP_KEYS = ("start", "apply", "deployment", "migrate", "rollout", "verify")
 REPLACED_RUNNER_KEYS = {
     **dict.fromkeys(("conform", "detect", "changes", "target", "reuse", "preflight"), "prepare"),
     "gate": "check",
@@ -34,7 +34,7 @@ REPLACED_RUNNER_KEYS = {
     **dict.fromkeys(SHIP_KEYS, "ship"),
     "notify": "record",
 }
-SHIP_NOTE = "; apply, deployment, migrate, rollout and verify run in one job, so its runner must reach everything they need"
+SHIP_NOTE = "; start, apply, deployment, migrate, rollout and verify run in one job, so its runner must reach everything they need"
 REMOVED_RUNNER_KEYS = ("small", "mid", "large", "nano", "production", "fallback")
 CODE_CHECKS = ("lint", "audit", "test")
 DEFAULT_TIMEOUT_MINUTES = 5

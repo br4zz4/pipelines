@@ -5,7 +5,7 @@
 #
 #   prepare ─► ship ─► record
 #
-# `ship` runs apply, deployment with migrate, rollout and verify in one job, so its
+# `ship` runs start, apply, deployment with migrate, rollout and verify in one job, so its
 # runner must reach everything those hooks need. A release older than the newest one
 # recorded in the environment is deployed without `apply`, and the run says so.
 # Nothing rolls back by itself: dispatch the deploy of an older release by hand.
@@ -54,7 +54,7 @@ on:
         type: number
         default: 15
       timeout_steps:
-        description: Minutes each of apply and rollout may run before it is cancelled
+        description: Minutes each of start, apply and rollout may run (the start script itself has 2) before it is cancelled
         required: false
         type: number
         default: 10
@@ -155,6 +155,21 @@ jobs:
         with:
           submodules: recursive
           ref: ${{ needs.prepare.outputs.tag }}
+      - name: start
+        continue-on-error: true
+        timeout-minutes: ${{ inputs.timeout_steps }}
+        uses: br4zz4/pipelines/actions/step@v6
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HOOK_TIMEOUT: 120
+        with:
+          module: ${{ needs.prepare.outputs.module }}
+          side: infra
+          dir: ${{ needs.prepare.outputs.infra_dir }}
+          step: start
+          environment: ${{ inputs.environment }}
+          tag: ${{ needs.prepare.outputs.tag }}
+          previous-tag: ${{ needs.prepare.outputs.previous }}
       - name: apply
         if: needs.prepare.outputs.apply == 'true'
         timeout-minutes: ${{ inputs.timeout_steps }}
