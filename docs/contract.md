@@ -16,7 +16,7 @@ modules/<m>/code/ci/checks/{lint,audit,test}.sh   still accepted when run/<step>
 modules/<m>/code/ci/checks/build.sh
 modules/<m>/infra/mise.toml           toolchain of the infra side
 modules/<m>/infra/ci/checks/{validate,plan}.sh
-modules/<m>/infra/ci/deploy/{apply,deployment,migrate,rollout,verify}.sh
+modules/<m>/infra/ci/deploy/{start,apply,deployment,migrate,rollout,verify}.sh
 ```
 
 ## Registry — `.github/modules.json`
@@ -73,10 +73,11 @@ A module name matches `[a-z][a-z0-9_]*`: it is the tag prefix and part of a job 
 | infra | `validate` | step of `<module> / plan` (`build / checks / plan`) | `test` |
 | infra | `plan` | step of `<module> / plan` (`build / checks / plan`) | `staging` |
 | infra | `apply`, `deployment`, `verify` | steps of `deploy / ship` | `staging` or `production` |
-| infra | `migrate`, `rollout` (optional) | steps of `deploy / ship` | `staging` or `production` |
+| infra | `start`, `migrate`, `rollout` (optional) | steps of `deploy / ship` | `staging` or `production` |
 | infra | `notify` (optional) | step of `deploy / record` and of `promote / notify` | `staging` or `production` |
 
-- **Every hook is mandatory, except `migrate`, `rollout` and `notify`.** Those three are optional: without the script the step prints `skipping` and passes, with no toolchain nor `setup`, so a project whose `deployment` does everything keeps working.
+- **Every hook is mandatory, except `start`, `migrate`, `rollout` and `notify`.** Those four are optional: without the script the step prints `skipping` and passes, with no toolchain nor `setup`, so a project whose `deployment` does everything keeps working.
+- **`start` never fails the deploy.** It is the first step of `ship`, before `apply`, and it receives `MODULE`, `ENVIRONMENT`, `TAG`, `PREVIOUS_TAG` and `RUN_URL` (the run that is deploying). Its script has 2 minutes (`HOOK_TIMEOUT`) and the step has the `timeout_steps` ceiling; an error or a timeout leaves the step as a tolerated failure and `apply` follows. The toolchain marker is written only after the toolchain and the cache are in place, so a `start` that fails earlier leaves the install to the next hook.
 - **Every other hook is mandatory.** A missing script fails the step
   (`::error::missing ci/checks/<hook>.sh`, or `missing run/<hook> or ci/checks/<hook>.sh` for lint/audit/test, or `ci/deploy/<hook>.sh`). A module with nothing to do keeps a script
   that prints why and exits 0.
@@ -154,7 +155,7 @@ The pipeline knows jobs, never machine sizes. The project picks the runner label
 | `split` | `main` |
 | `warm` | `<module> / warm` |
 | `image` | `build / image` |
-| `ship` | `deploy / ship`: `apply`, `deployment`, `migrate`, `rollout` and `verify` |
+| `ship` | `deploy / ship`: `start`, `apply`, `deployment`, `migrate`, `rollout` and `verify` |
 | `record` | `deploy / record` and `promote / notify` |
 | `regression`, `e2e`, `promote` | the jobs of `promote` with those names |
 
@@ -260,7 +261,7 @@ was cancelled or failed stays.
 
 ```
 deploy / prepare ─► deploy / ship ─► deploy / record
-                    apply ─► deployment ∥ migrate ─► rollout ─► verify
+                    start ─► apply ─► deployment ∥ migrate ─► rollout ─► verify
 ```
 
 | event | environment | releases |
@@ -389,11 +390,12 @@ the version in use (`python3 conform.py --root . --mode write`). The `fix` mode 
 The pipelines own the **order** of the jobs and what each one must **achieve**; the hooks of the project own **how**. The pipeline
 names no provider, no registry and no secret store.
 
-Deploy order: `prepare` → `ship` (`apply` → `deployment` ∥ `migrate` → `rollout` → `verify`) → `record`.
+Deploy order: `prepare` → `ship` (`start` → `apply` → `deployment` ∥ `migrate` → `rollout` → `verify`) → `record`.
 
 | step | hook | what it must achieve |
 |---|---|---|
 | `prepare` | — | the tag is a release, points at the commit of the run, and (production) is recorded green in the previous environment |
+| `start` | `start` (optional) | tells that the deploy started; first step of `ship`, never fails the deploy |
 | `apply` | `apply` | the infrastructure matches the release's infra side; "nothing to apply" is a success. Never runs on an older release |
 | `deployment` | `deployment` | the environment points at `TAG`. It must be able to raise any release, older ones included, and it runs before `verify` |
 | `migrate` | `migrate` (optional) | the schema is ready for `TAG`, in parallel with `deployment`; does nothing when the database is ahead of `TAG` |

@@ -10,6 +10,7 @@ TOGETHER="${ROOT}/actions/together/together.py"
 SAVE="${ROOT}/actions/step/save.py"
 PRESENT="${ROOT}/actions/step/present.sh"
 READY="${ROOT}/actions/step/ready.sh"
+MARK="${ROOT}/actions/step/mark.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 
@@ -222,7 +223,7 @@ present() {
   STATUS=0
   (cd "${SIDE}" && env GITHUB_OUTPUT="${CASE}/present.out" STEP="${1}" MODE="${2:-run}" sh "${PRESENT}") > "${CASE}/present.log" 2>&1 || STATUS=$?
 }
-for step in migrate rollout notify; do
+for step in migrate rollout notify start; do
   present "${step}"
   is "${step} without script is absent" "$(cat "${CASE}/present.out")" "present=false"
   has "${step} without script says why" "${CASE}/present.log" "no ci/deploy/${step}.sh in ${SIDE}: skipping (optional hook)"
@@ -246,8 +247,13 @@ ready() {
   env GITHUB_OUTPUT="${CASE}/ready.out" RUNNER_TEMP="${RT}" MODULE="${1}" SIDE="${2}" sh "${READY}"
   cat "${CASE}/ready.out"
 }
+mark() {
+  env RUNNER_TEMP="${RT}" MODULE="${1}" SIDE="${2}" sh "${MARK}"
+}
 is "the first hook of a side prepares" "$(ready core infra)" "first=true"
-is "the second one does not" "$(ready core infra)" "first=false"
+is "reading twice without mark still prepares" "$(ready core infra)" "first=true"
+mark core infra
+is "after mark the next one does not" "$(ready core infra)" "first=false"
 is "the other side prepares" "$(ready core code)" "first=true"
 is "another module prepares" "$(ready gateway infra)" "first=true"
 

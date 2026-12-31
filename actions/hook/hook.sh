@@ -3,8 +3,9 @@
 # Otherwise runs ci/<context>/<step>.sh, relative to the module side directory.
 # Context is derived from the step name: checks for quality steps, deploy for
 # deployment steps. Every hook is mandatory — a step with nothing to do keeps a
-# script that says why and exits 0 — except migrate, rollout and notify, which are optional
-# and skipped when the script is missing.
+# script that says why and exits 0 — except migrate, rollout, notify and start, which are
+# optional and skipped when the script is missing. When HOOK_TIMEOUT (seconds) is set, the
+# script is killed after that long.
 set -eu
 
 STEP="${STEP:?STEP is not set}"
@@ -24,7 +25,7 @@ export CI_CACHE_DIR
 case "$STEP" in
   lint|audit|test|regression|e2e|build|validate|plan|deps) CONTEXT=checks ;;
   apply|deployment|verify)                 CONTEXT=deploy ;;
-  migrate|rollout|notify)               CONTEXT=deploy; OPTIONAL=1 ;;
+  migrate|rollout|notify|start)         CONTEXT=deploy; OPTIONAL=1 ;;
   *) echo "::error::unknown step '$STEP' — not in any hook vocabulary"; exit 1 ;;
 esac
 
@@ -98,8 +99,26 @@ fi
 
 OUTPUT_LOG="tmp/artifacts/output.log"
 
+LIMIT=""
+if [ -n "${HOOK_TIMEOUT:-}" ]; then
+  case "${HOOK_TIMEOUT}" in
+    *[!0-9]* | 0*) echo "::error::HOOK_TIMEOUT must be a positive number of seconds, got '${HOOK_TIMEOUT}'"; exit 1 ;;
+  esac
+  if command -v timeout >/dev/null 2>&1; then
+    LIMIT="${HOOK_TIMEOUT}"
+  else
+    echo "::warning::timeout is not available on this runner: the hook runs without the ${HOOK_TIMEOUT}s limit"
+  fi
+fi
+
 launch() {
-  if [ -x "$1" ]; then
+  if [ -n "$LIMIT" ]; then
+    if [ -x "$1" ]; then
+      timeout -k 10 "$LIMIT" "./$1"
+    else
+      timeout -k 10 "$LIMIT" sh "$1"
+    fi
+  elif [ -x "$1" ]; then
     "./$1"
   else
     sh "$1"

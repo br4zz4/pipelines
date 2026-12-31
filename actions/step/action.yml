@@ -105,6 +105,14 @@ runs:
         key: ${{ inputs.module }}-${{ inputs.side }}-${{ hashFiles(format('{0}/mise.toml', inputs.dir), format('{0}/**/*.lock', inputs.dir), format('{0}/**/go.sum', inputs.dir)) }}
         restore-keys: ${{ inputs.module }}-${{ inputs.side }}-
 
+    - name: mark
+      if: steps.present.outputs.present == 'true' && steps.ready.outputs.first == 'true'
+      shell: bash
+      env:
+        MODULE: ${{ inputs.module }}
+        SIDE: ${{ inputs.side }}
+      run: sh "${{ github.action_path }}/mark.sh"
+
     - name: packages
       if: steps.present.outputs.present == 'true'
       uses: br4zz4/pipelines/actions/packages@v6

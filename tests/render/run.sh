@@ -1064,8 +1064,8 @@ check "runners that is not an object exits 2 and writes nothing" \
   sh -c '[ "$1" -eq 2 ] && [ "$(head -n 1 "$2")" = "render: runners: must be an object of job -> runner label" ] && [ ! -e "$3/pr.yml" ]' sh "${status}" "${WORK}/err-not-object" "${WORK}/inv-not-object"
 
 echo "# runners by job: a v5 key names its v6 key"
-SHIP_NOTE="; apply, deployment, migrate, rollout and verify run in one job, so its runner must reach everything they need"
-for pair in conform:prepare detect:prepare changes:prepare target:prepare reuse:prepare preflight:prepare gate:check validate:plan build:image release:image apply:ship deployment:ship migrate:ship rollout:ship verify:ship notify:record; do
+SHIP_NOTE="; start, apply, deployment, migrate, rollout and verify run in one job, so its runner must reach everything they need"
+for pair in conform:prepare detect:prepare changes:prepare target:prepare reuse:prepare preflight:prepare gate:check validate:plan build:image release:image start:ship apply:ship deployment:ship migrate:ship rollout:ship verify:ship notify:record; do
   key="${pair%%:*}"
   new="${pair##*:}"
   note=""
