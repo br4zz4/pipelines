@@ -152,17 +152,24 @@ jobs:
         with:
           submodules: recursive
           fetch-depth: 0
+          fetch-tags: true
       - name: base
         id: base
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          RELEASE_TAG: ${{ inputs.base }}
         run: |
+          sha=
           if [ "${EVENT}" = "pull_request" ] && [ -n "${BASE}" ]; then
-            echo "sha=$(git merge-base "${BASE}" HEAD)" >> "${GITHUB_OUTPUT}"
-          else
-            echo "sha=" >> "${GITHUB_OUTPUT}"
+            sha=$(git merge-base "${BASE}" HEAD)
+          elif [ -n "${RELEASE_TAG}" ]; then
+            if ! sha=$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}" 2>/dev/null); then
+              echo "::warning::base ${RELEASE_TAG} not found"
+              sha=
+            fi
           fi
+          echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
       - name: test
         uses: br4zz4/pipelines/actions/step@v6
         with:
@@ -173,6 +180,7 @@ jobs:
           environment: test
           base-sha: ${{ steps.base.outputs.sha }}
           diff-only: ${{ inputs.diff_only }}
+          context: ${{ inputs.context }}
   plan:
     name: plan
     if: ${{ inputs.infra == 'true' && inputs.skip_plan != 'true' }}
