@@ -3589,7 +3589,7 @@ callers_pass_only_known_step_inputs() {
   # arrange
   expr='import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
-allowed = {"mode", "module", "side", "dir", "step", "environment", "tag", "previous-tag", "base-sha", "diff-only", "target-url", "scrub-token"}
+allowed = {"mode", "module", "side", "dir", "step", "environment", "tag", "previous-tag", "base-sha", "diff-only", "target-url", "scrub-token", "context"}
 bad = []
 for jid, j in d["jobs"].items():
     for s in j.get("steps", []):

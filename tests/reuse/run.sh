@@ -157,6 +157,9 @@ if scenario.startswith("tree"):
     add_tree(head10, "side-tree-other" if scenario == "tree-other" else "side-tree-head")
     if scenario == "tree-error":
         config["fail_trees"] = True
+for entry in list(commits.values()):
+    for request in entry.get("pulls", []):
+        commits.setdefault(request["head"]["sha"], {"parents": [], "files": [], "pulls": []})
 with open(path, "w", encoding="utf-8") as handle:
     json.dump(config, handle)
 PY
@@ -226,7 +229,7 @@ write_config tree
 STEPS="${CODE_STEPS}" SHA="${SHA_PR10}"
 run_reuse
 check_all "tree proof" true lint audit test
-check_reason "tree proof" "PR #10 tested the tree of modules/core/code/ at aaaa10a"
+check_reason "tree proof" "PR #10 tested the tree of modules/core/code/ at 1010101"
 
 echo "# the pull request tested another tree of the side"
 write_config tree-other
