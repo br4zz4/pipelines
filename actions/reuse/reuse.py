@@ -133,6 +133,15 @@ def first_parent_range():
     return chain
 
 
+def tree_of(commit, side_dir):
+    return None
+
+
+def prove_tree(chain):
+    steps = [step for step in STEPS.split(",") if step]
+    return {step: False for step in steps}, "no tree proof"
+
+
 def decide():
     steps = [step for step in STEPS.split(",") if step]
     if not BASE:

@@ -56,6 +56,16 @@ on:
         required: false
         type: string
         default: 'true'
+      base:
+        description: 'Last release tag of the build; the test hook receives its commit as BASE_SHA. Empty keeps the merge-base of the pull request'
+        required: false
+        type: string
+        default: ''
+      context:
+        description: "'pr' or 'build'; exported to the test hook as CHECK_CONTEXT"
+        required: false
+        type: string
+        default: 'pr'
       timeout_minutes:
         description: 'Minutes each of lint, audit and test may run before the job is cancelled; a project that needs more raises it'
         required: false
