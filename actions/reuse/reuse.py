@@ -5,11 +5,19 @@ A commit that landed through a pull request carries the change that request
 tested, so main would run the same steps a second time. This action answers
 "may main skip them?" and says why.
 
-It never compares shas: a squash or rebase merge writes a new one. The pull
-request is found through the API, and the steps count as proved only when the
-merge landed and every step is green on the request's head **and** every file
-of the landed commit has the same content the request tested. A doubt of any
-kind answers `false`, and an error answers `false`, so the steps run.
+It never compares commit shas: a squash or rebase merge writes a new one. The
+pull requests are found through the API, and two proofs are tried in order:
+
+1. Tree proof: walking the first-parent chain from `SHA` back to `BASE` (only
+   `SHA` when `BASE` is empty), the first merged pull request whose head has
+   the same git tree of `SIDE_DIR` as `SHA` and is green on every step proves
+   them all ("PR #<n> tested the tree of <side_dir>/ at <sha7>").
+2. Commit proof: every commit of the chain that touches `SIDE_DIR` landed
+   through a merged pull request green on every step whose files have the
+   same content the request tested.
+
+A doubt of any kind answers `false`, and an error answers `false`, so the
+steps run.
 """
 
 import json
@@ -84,6 +92,14 @@ def request_blobs(number):
     return {entry["filename"]: entry.get("sha") for entry in pages(f"/repos/{REPOSITORY}/pulls/{number}/files")}
 
 
+def green_steps(request, steps):
+    prefix = CHECK_PREFIX or f"{MODULE} / check"
+    state = conclusions(request["head"]["sha"])
+    # A pull request from another repository, or a deleted one, is green without running plan.
+    foreign = (request["head"].get("repo") or {}).get("full_name") != REPOSITORY
+    return {step for step in steps if not (step == "plan" and foreign) and state.get(f"{prefix} / {step}") == "success"}
+
+
 def prove(sha, landed=None):
     steps = [step for step in STEPS.split(",") if step]
     landed = commit_blobs(sha) if landed is None else landed
@@ -93,21 +109,16 @@ def prove(sha, landed=None):
         return proved, f"no merged pull request delivered {sha[:7]}"
 
     reasons = []
-    prefix = CHECK_PREFIX or f"{MODULE} / check"
     for request in merged:
-        number, head = request["number"], request["head"]["sha"]
+        number = request["number"]
         tested = request_blobs(number)
         if tested != landed:
             differing = sorted(set(tested) ^ set(landed)) or [path for path in landed if tested[path] != landed[path]]
             reasons.append(f"PR #{number} tested other content ({', '.join(differing[:3])})")
             continue
-        state = conclusions(head)
-        # A pull request from another repository, or a deleted one, is green without running plan.
-        foreign = (request["head"].get("repo") or {}).get("full_name") != REPOSITORY
+        green = green_steps(request, steps)
         for step in steps:
-            if step == "plan" and foreign:
-                continue
-            proved[step] = proved[step] or state.get(f"{prefix} / {step}") == "success"
+            proved[step] = proved[step] or step in green
         missing = [step for step in steps if not proved[step]]
         if missing:
             reasons.append(f"PR #{number} is not green on {', '.join(missing)}")
@@ -133,13 +144,56 @@ def first_parent_range():
     return chain
 
 
+def tree_of(commit, side_dir):
+    tree = call(f"/repos/{REPOSITORY}/commits/{commit}")["commit"]["tree"]["sha"]
+    for segment in [part for part in side_dir.split("/") if part]:
+        entries = call(f"/repos/{REPOSITORY}/git/trees/{tree}").get("tree") or []
+        tree = next((entry["sha"] for entry in entries if entry.get("path") == segment and entry.get("type") == "tree"), None)
+        if tree is None:
+            return None
+    return tree
+
+
+def prove_tree(chain):
+    steps = [step for step in STEPS.split(",") if step]
+    unproved = {step: False for step in steps}
+    side = f"{SIDE_DIR or 'the repository'}/"
+    target = tree_of(SHA, SIDE_DIR)
+    if target is None:
+        return unproved, f"{side} does not exist at {SHA[:7]}"
+
+    reasons, seen = [], set()
+    for sha in chain:
+        for request in call(f"/repos/{REPOSITORY}/commits/{sha}/pulls"):
+            number = request["number"]
+            if not request.get("merged_at") or number in seen:
+                continue
+            seen.add(number)
+            if tree_of(request["head"]["sha"], SIDE_DIR) != target:
+                continue
+            missing = [step for step in steps if step not in green_steps(request, steps)]
+            if missing:
+                reasons.append(f"PR #{number} tested the tree of {side} but is not green on {', '.join(missing)}")
+                continue
+            return {step: True for step in steps}, f"PR #{number} tested the tree of {side} at {SHA[:7]}"
+    return unproved, "; ".join(reasons) or f"no merged pull request tested the tree of {side} at {SHA[:7]}"
+
+
 def decide():
     steps = [step for step in STEPS.split(",") if step]
     if not BASE:
+        if SIDE_DIR:
+            proved, reason = prove_tree([SHA])
+            if all(proved.values()):
+                return proved, reason
         return prove(SHA)
 
     side = f"{SIDE_DIR}/" if SIDE_DIR else ""
     chain = first_parent_range()
+    if chain:
+        proved, reason = prove_tree(chain)
+        if all(proved.values()):
+            return proved, reason
     if not chain:
         return {step: False for step in steps}, f"no commits found in {BASE}..{SHA[:7]}"
 

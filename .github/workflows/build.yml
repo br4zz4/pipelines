@@ -100,6 +100,8 @@ jobs:
       skip_audit: ${{ needs.prepare.outputs.skip_audit }}
       skip_test: ${{ needs.prepare.outputs.skip_test }}
       skip_plan: ${{ needs.prepare.outputs.skip_plan }}
+      base: ${{ needs.prepare.outputs.base }}
+      context: build
       timeout_minutes: ${{ fromJSON(needs.prepare.outputs.timeout_minutes) }}
       runners: ${{ inputs.runners }}
     secrets:
