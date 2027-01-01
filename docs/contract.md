@@ -93,7 +93,11 @@ A module name matches `[a-z][a-z0-9_]*`: it is the tag prefix and part of a job 
   Either may write `<code_dir>/tmp/artifacts/failures.md` (test names, assertion, stack; no secret): it goes,
   masked and truncated to 20 000 characters, into the Critical issue. `tmp/artifacts/` exists only on the runner.
 - The `test` hook of a pull request receives `BASE_SHA`, the merge-base with the base branch; it is empty on `main`
-  and on dispatch, and an empty value means run everything. What counts as impacted is the project's decision.
+  and on dispatch, and an empty value means run everything. In `build` it is the commit of the last release
+  (empty only when there is no release yet); `CHECK_CONTEXT` (`pr` or `build`) tells the hook which of the two it is
+  running in. What counts as impacted is the project's decision.
+  When a merged, green pull request tested a side tree identical to the one of the `build` HEAD, `reuse.py` proves
+  it by tree and the build reuses that lint, audit and test instead of running them again.
   The `diff_only` input of `checks.yml` (default `true`) picks the script: `true` runs `run/test.diff`, mandatory (a
   missing file fails the step, and `conform` warns about it ahead of time); `false` runs `run/test`. `regression` and `e2e` are not affected.
   `modules.<m>.code.timeout_minutes` (default `5`, at most `60`) caps each of `lint`, `audit` and `test` of the
