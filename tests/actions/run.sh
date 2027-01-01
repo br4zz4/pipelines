@@ -3632,5 +3632,162 @@ step_ready_only_reads_the_marker
 hook_timeout_limits_the_script
 hook_vocabulary_agrees
 
+hook_receives_check_context() {
+  for context in pr build; do
+    # arrange
+    m="$(mkrun hook-check-context-${context})"
+    printf '#!/bin/sh\necho "context=${CHECK_CONTEXT} base=${BASE_SHA}"\n' > "${m}/run/test.diff"
+    chmod 755 "${m}/run/test.diff"
+    # act
+    status=0
+    (cd "${m}" && env STEP=test DIFF_ONLY=true CHECK_CONTEXT="${context}" BASE_SHA=rel123 sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+    # assert
+    check_status "hook test.diff ${context} context run" "${status}" 0
+    check_has "hook test.diff receives CHECK_CONTEXT=${context} and BASE_SHA" "${WORK}/out" "context=${context} base=rel123"
+  done
+  # arrange
+  m="$(mkrun hook-check-context-unset)"
+  printf '#!/bin/sh\necho "context=[${CHECK_CONTEXT:-}]"\n' > "${m}/run/test.diff"
+  chmod 755 "${m}/run/test.diff"
+  # act
+  status=0
+  (cd "${m}" && env -u CHECK_CONTEXT STEP=test DIFF_ONLY=true sh "${HOOK}") >"${WORK}/out" 2>"${WORK}/err" || status=$?
+  # assert
+  check_status "hook test.diff without context run" "${status}" 0
+  check_has "hook test.diff without context sees it empty" "${WORK}/out" "context=[]"
+}
+
+step_exports_check_context() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+i = d["inputs"].get("context")
+print("context=" + ("MISSING" if i is None else repr(i.get("default"))))
+for s in d["runs"]["steps"]:
+    if s.get("name") in ("hook", "save"):
+        print(s["name"] + "=" + str((s.get("env") or {}).get("CHECK_CONTEXT", "MISSING")))'
+  # act
+  got="$(yaml_eval "${expr}" "${STEP_ACTION}")"
+  printf '%s\n' "${got}" > "${WORK}/step-context"
+  # assert
+  check_has "step declares context input defaulting to empty" "${WORK}/step-context" "context=''"
+  check_has "step exports CHECK_CONTEXT to the hook" "${WORK}/step-context" 'hook=${{ inputs.context }}'
+  check_has "step exports CHECK_CONTEXT when saving the environment" "${WORK}/step-context" 'save=${{ inputs.context }}'
+}
+
+checks_workflow_passes_context_to_step() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+on = d.get(True, d.get("on"))
+i = on["workflow_call"]["inputs"]
+print("context=" + repr(i["context"]["default"]) + " base=" + repr(i["base"]["default"]))
+out = {}
+for s in d["jobs"]["test"]["steps"]:
+    if "actions/step@" in str(s.get("uses")):
+        out[s["with"]["step"]] = (s["with"].get("context", "MISSING"), s["with"].get("base-sha", "MISSING"))
+print(repr(out))'
+  # act
+  got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/checks.yml")"
+  printf '%s\n' "${got}" > "${WORK}/checks-context"
+  # assert
+  check_has "checks defaults context to pr and base to empty" "${WORK}/checks-context" "context='pr' base=''"
+  check_has "checks test step passes the context input and the base sha" "${WORK}/checks-context" "{'test': ('\${{ inputs.context }}', '\${{ steps.base.outputs.sha }}')}"
+}
+
+build_workflow_passes_base_and_context() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+w = d["jobs"]["checks"]["with"]
+print("base=" + str(w.get("base", "MISSING")))
+print("context=" + str(w.get("context", "MISSING")))'
+  # act
+  got="$(yaml_eval "${expr}" "${BUILD_WORKFLOW}")"
+  printf '%s\n' "${got}" > "${WORK}/build-context"
+  # assert
+  check_has "build passes the release base to checks" "${WORK}/build-context" 'base=${{ needs.prepare.outputs.base }}'
+  check_has "build runs checks in the build context" "${WORK}/build-context" "context=build"
+}
+
+checks_base_step_resolves_the_sha() {
+  # arrange
+  r="$(new_dir base-step)"
+  cat > "${r}/extract.py" <<'PYX'
+import json, sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+step = [s for s in d["jobs"]["test"]["steps"] if s.get("id") == "base"][0]
+open(sys.argv[2], "w").write(step["run"])
+roles = {}
+for key, value in (step.get("env") or {}).items():
+    value = str(value)
+    if "github.event_name" in value:
+        roles["event"] = key
+    elif "pull_request.base.sha" in value:
+        roles["pr"] = key
+    elif "inputs.base" in value:
+        roles["tag"] = key
+json.dump(roles, open(sys.argv[3], "w"))
+PYX
+  PATH="/tmp/pyyaml-venv/bin:${PATH}" python3 -I "${r}/extract.py" "${ROOT}/.github/workflows/checks.yml" "${r}/step.sh" "${r}/roles.json"
+  (
+    cd "${r}" && git init -q repo && cd repo &&
+    git config user.email t@example.com && git config user.name t &&
+    git commit -q --allow-empty -m c1 && git commit -q --allow-empty -m c2 && git tag rel.1 &&
+    git commit -q --allow-empty -m c3 && git commit -q --allow-empty -m c4
+  )
+  c2="$(git -C "${r}/repo" rev-parse rel.1)"
+  c3="$(git -C "${r}/repo" rev-parse HEAD^)"
+  run_base() {
+    : > "${r}/gho"
+    envs="$(python3 -I - "${r}/roles.json" "${1}" "${2}" "${3}" <<'PYX'
+import json, shlex, sys
+roles = json.load(open(sys.argv[1]))
+values = {"event": sys.argv[2], "pr": sys.argv[3], "tag": sys.argv[4]}
+print(" ".join(shlex.quote(roles[k] + "=" + values[k]) for k in roles))
+PYX
+)"
+    (cd "${r}/repo" && eval "env GITHUB_OUTPUT='${r}/gho' ${envs} bash '${r}/step.sh'") >"${r}/out" 2>&1 || true
+  }
+  # act
+  run_base pull_request "${c3}" ""
+  # assert
+  check_has "base step keeps the merge-base of a pull request" "${r}/gho" "sha=${c3}"
+  # act
+  run_base push "" "rel.1"
+  # assert
+  check_has "base step resolves the release tag to its commit" "${r}/gho" "sha=${c2}"
+  # act
+  run_base push "" "rel.404"
+  # assert
+  check_has "base step leaves the sha empty when the tag is missing" "${r}/gho" "sha="
+  check_lacks "base step does not invent a sha for a missing tag" "${r}/gho" "sha=${c2}"
+  check_has "base step warns that the tag was not found" "${r}/out" "::warning::base rel.404 not found"
+  # act
+  run_base push "" ""
+  # assert
+  check_has "base step without tag leaves the sha empty" "${r}/gho" "sha="
+  check_lacks "base step without tag writes no commit" "${r}/gho" "sha=${c2}"
+}
+
+checks_checkout_fetches_tags() {
+  # arrange
+  expr='import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+c = [s for s in d["jobs"]["test"]["steps"] if "actions/checkout" in str(s.get("uses"))][0]["with"]
+print("depth=" + str(c.get("fetch-depth")) + " tags=" + str(c.get("fetch-tags")))'
+  # act
+  got="$(yaml_eval "${expr}" "${ROOT}/.github/workflows/checks.yml")"
+  # assert
+  if [ "${got}" = "depth=0 tags=True" ]; then ok "checks test job fetches full history and tags"; else ko "checks test job fetches full history and tags: got '${got}'"; fi
+}
+
+hook_receives_check_context
+step_exports_check_context
+checks_workflow_passes_context_to_step
+build_workflow_passes_base_and_context
+checks_base_step_resolves_the_sha
+checks_checkout_fetches_tags
+
 echo "${PASSED} passed, ${FAILED} failed"
 [ "${FAILED}" -eq 0 ]

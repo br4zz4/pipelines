@@ -137,6 +137,26 @@ elif scenario == "single":
     commits[sha["pr10"]] = {"parents": ["p0"], "files": code10, "pulls": pr(10, head10)}
     config["pull_files"]["10"] = code10
     config["checks"][head10] = green
+if scenario.startswith("tree"):
+    config["range"] = [sha["direct"], sha["pr10"]]
+    config["sha"] = sha["pr10"]
+    commits[sha["direct"]] = {"parents": ["p0"], "files": [{"filename": "modules/core/code/c.rb", "sha": "blobc"}], "pulls": []}
+    commits[sha["pr10"]] = {"parents": [sha["direct"]], "files": code10, "pulls": pr(10, head10)}
+    config["pull_files"]["10"] = code10
+    config["checks"][head10] = dict(green, **{"core / check / test": "failure"}) if scenario == "tree-red" else green
+    config["trees"] = {}
+
+    def add_tree(commit, side_tree):
+        key = commit[:7]
+        config["trees"][f"root-{key}"] = [{"path": "docs", "type": "tree", "sha": f"docs-{key}"}, {"path": "modules", "type": "tree", "sha": f"modules-{key}"}]
+        config["trees"][f"modules-{key}"] = [{"path": "core", "type": "tree", "sha": f"core-{key}"}]
+        config["trees"][f"core-{key}"] = [{"path": "infra", "type": "tree", "sha": f"infra-{key}"}, {"path": "code", "type": "tree", "sha": side_tree}]
+        commits.setdefault(commit, {"parents": [], "files": [], "pulls": []})["tree"] = f"root-{key}"
+
+    add_tree(sha["pr10"], "side-tree-head")
+    add_tree(head10, "side-tree-other" if scenario == "tree-other" else "side-tree-head")
+    if scenario == "tree-error":
+        config["fail_trees"] = True
 with open(path, "w", encoding="utf-8") as handle:
     json.dump(config, handle)
 PY
@@ -200,6 +220,32 @@ SHA="${SHA_PR10}"
 run_reuse
 check_all "direct commit" false lint audit test
 check_reason "direct commit" "d1d1d1d"
+
+echo "# a pull request in the range tested the tree of the side at head"
+write_config tree
+STEPS="${CODE_STEPS}" SHA="${SHA_PR10}"
+run_reuse
+check_all "tree proof" true lint audit test
+check_reason "tree proof" "PR #10 tested the tree of modules/core/code/ at aaaa10a"
+
+echo "# the pull request tested another tree of the side"
+write_config tree-other
+run_reuse
+check_all "tree other" false lint audit test
+check_reason "tree other" "d1d1d1d"
+
+echo "# same tree but the pull request is red on test"
+write_config tree-red
+run_reuse
+check "tree red" test false
+check "tree red" reuse false
+check_reason "tree red" "d1d1d1d"
+
+echo "# api error while reading the tree"
+write_config tree-error
+run_reuse
+check_all "tree error" false lint audit test
+check_reason "tree error" "could not prove the pull request ("
 
 echo "# red pull request"
 write_config red

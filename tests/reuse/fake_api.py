@@ -41,7 +41,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             commit = commits.get(rest[1])
             if commit is None:
                 return self.reply(404, {"message": "no commit"})
-            return self.reply(200, {"sha": rest[1], "files": commit.get("files", [])})
+            body = {"sha": rest[1], "files": commit.get("files", [])}
+            if commit.get("tree"):
+                body["commit"] = {"tree": {"sha": commit["tree"]}}
+            return self.reply(200, body)
+        if rest[0] == "git" and len(rest) == 3 and rest[1] == "trees":
+            if config.get("fail_trees"):
+                return self.reply(500, {"message": "boom"})
+            tree = config.get("trees", {}).get(rest[2])
+            if tree is None:
+                return self.reply(404, {"message": "no tree"})
+            return self.reply(200, {"sha": rest[2], "tree": tree})
         if rest[0] == "commits" and len(rest) == 3 and rest[2] == "pulls":
             commit = commits.get(rest[1])
             if commit is None:
